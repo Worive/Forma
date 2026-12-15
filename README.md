@@ -1,4 +1,4 @@
-# <img src="docs/branding/revolve.svg" width="36" height="36" align="left" alt=""> Forma
+# <img src="docs/branding/revolve-badge.svg" width="32" height="40" align="left" alt=""> Forma
 
 ![Minecraft Forge 1.7.10](https://img.shields.io/badge/Minecraft_Forge-1.7.10-457A46?style=flat-square)
 [![GTNH 2.9.x](https://img.shields.io/badge/GTNH-2.9.x-3467A5?style=flat-square)](https://www.gtnewhorizons.com/version-history/)
