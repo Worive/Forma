@@ -90,20 +90,13 @@ jobs:
         run: |
           tag="$GITHUB_REF_NAME"
           jars=("dist/forma-$tag.jar" "dist/forma-$tag-sources.jar")
-          flags=()
-          if [[ "$tag" == 0.* ]]; then
-            flags+=(--prerelease)
-          fi
 
-          if release=$(gh release view "$tag" --json isPrerelease,assets); then
-            if [[ "$tag" == 0.* ]] && jq -e '.isPrerelease == false' <<< "$release" >/dev/null; then
-              gh release edit "$tag" --prerelease
-            fi
+          if release=$(gh release view "$tag" --json assets); then
             for jar in "${jars[@]}"; do
               if ! jq -e --arg name "${jar##*/}" 'any(.assets[]; .name == $name and .state == "uploaded")' <<< "$release" >/dev/null; then
                 gh release upload "$tag" "$jar"
               fi
             done
           else
-            gh release create "$tag" --verify-tag --title "Forma $tag" --generate-notes "${flags[@]}" "${jars[@]}"
+            gh release create "$tag" --verify-tag --title "Forma $tag" --generate-notes "${jars[@]}"
           fi

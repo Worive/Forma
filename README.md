@@ -9,7 +9,7 @@ A Creative building workspace for **GT New Horizons** on Minecraft 1.7.10. Previ
 > [!WARNING]
 > **Early beta.** Back up your world before editing. Test large changes and builds with modded machines on a copy first. [Undo has limits](docs/PLAYER-GUIDE.md#undo-and-backups).
 
-[Releases](https://github.com/Worive/Forma/releases) · [Player guide](docs/PLAYER-GUIDE.md) · [Development](docs/TESTING.md) · [Report a bug](https://github.com/Worive/Forma/issues/new?template=bug_report.md)
+[Download latest release](https://github.com/Worive/Forma/releases/latest) · [Player guide](docs/PLAYER-GUIDE.md) · [Development](docs/TESTING.md) · [Report a bug](https://github.com/Worive/Forma/issues/new?template=bug_report.md)
 
 ![Forma’s Sculpt & Raise tool overlooking a winding river, spruce forests and snow-covered peaks](docs/branding/alpine-valley.webp)
 

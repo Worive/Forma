@@ -18,7 +18,7 @@ Pull requests into `main` and pushes to `main` run the build, checks and Java 8 
 
 Write clear commit subjects and summarize player-facing changes in [GitHub Releases](https://github.com/Worive/Forma/releases). Link to the comparison between tags for the full commit history.
 
-Publish a GitHub release with a new numeric tag like `0.1.1` (no `v`) to write your own notes, or push the tag directly for generated notes. After checks pass, Actions attaches both JARs, preserving existing notes and uploaded files. All `0.x.x` releases are marked as pre-releases.
+Publish a GitHub release with a new numeric tag like `0.1.1` (no `v`) to write your own notes, or push the tag directly for generated notes. After checks pass, Actions attaches both JARs, preserving existing notes and uploaded files.
 
 ## Game tests
 
