@@ -1,0 +1,44 @@
+# Development
+
+Run from the repository root with Java 25. Set `export VERSION=0.1.0` for local builds.
+
+| Goal | Command |
+| --- | --- |
+| List tasks | `./gradlew tasks --all` |
+| Build | `./gradlew build` |
+| Check | `./gradlew check` |
+| Focused suite | `./gradlew test --tests '*WorkspaceTest'` |
+| Interactive client | `./gradlew runClient25` |
+
+Development clients have a **Forma UI Preview** button on the title screen that uses sample data. Test real edits and rendering in a disposable Creative world with Angelica. See [architecture](ARCHITECTURE.md) and [runtime dependencies](../addon.late.gradle).
+
+## GitHub Actions
+
+Pull requests into `main` and pushes to `main` run the build, checks and Java 8 server tests. The mod and sources JARs are available for seven days.
+
+Pushing a numeric tag like `0.1.0` (no `v`) to `Worive/Forma` runs the same checks and automatically publishes both JARs in a GitHub release. No external publishing credentials are needed.
+
+## Game tests
+
+**Each launch deletes its game and report directories.** Run one process per profile. Defaults are `run/gametest/<profile>` and `build/gametest/<profile>`. To keep earlier evidence, pass `-PgametestReports=build/gametest/<fresh-name>`.
+
+| Profile | Command |
+| --- | --- |
+| Client, Java 8 | `scripts/gametests-headless.sh forma:WorkspaceTests.workspaceImpact` |
+| Server, Java 25 | `./gradlew runServer25 -Pgametests=forma` |
+| Server, Java 8 | `./gradlew runServer -Pgametests=forma` |
+
+The [client launcher](../scripts/gametests-headless.sh) needs Bash, Python 3, Xvfb and libX11. Set `GAMETEST_DISPLAY` to a free display number if needed. For the full 1920×1080 suite and screenshot checks, install Pillow and run
+
+```sh
+scripts/gametests-headless.sh forma
+python3 scripts/check-workspace-visuals.py build/gametest/client
+```
+
+For Java 25 with Angelica, publish an SDL-capable Horizon-QA dev jar to Maven Local and set `HQA_VERSION` to its version.
+
+```sh
+GAMETEST_JAVA=25 scripts/gametests-headless.sh forma:WorkspaceTests.workspaceImpact -PhorizonQaLocalVersion="$HQA_VERSION"
+```
+
+Confirm the intended scenarios in `TEST-horizonqa.xml` and exit code zero in `horizonqa-result.json`. Inspect text, focus and hit targets in the client.

@@ -1,0 +1,64 @@
+package com.worive.forma.client.viewport;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+
+import java.util.BitSet;
+
+import org.junit.Test;
+
+import com.worive.forma.common.core.BlockPos;
+
+public class PreviewSectionsTest {
+
+    @Test
+    public void sparseOrOversizedClipboardDoesNotAllocateItsBoundingBox() {
+        assertNull(PreviewSections.dense(new BlockPos(10000, 50, 10000), 50));
+        assertNull(PreviewSections.dense(new BlockPos(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE), 1));
+        assertNull(PreviewSections.dense(new BlockPos(1023, 255, 1023), Integer.MAX_VALUE));
+    }
+
+    @Test
+    public void flatLightingRequiresEveryExposedFaceToPointOutsideTheClipboard() {
+        for (int height : new int[] { 1, 3 }) {
+            PreviewSections grid = PreviewSections.dense(new BlockPos(4, height - 1, 3), 20 * height);
+            Object[] cells = new Object[grid.volume];
+            java.util.Arrays.fill(cells, Boolean.TRUE);
+            for (int y = 0; y < height; y++) for (int z = 0; z < 4; z++) for (int x = 0; x < 5; x++) {
+                BlockPos p = new BlockPos(x, y, z);
+                assertEquals(x > 0 && x < 4 && y == 1 && z > 0 && z < 3, grid.interior(p));
+                for (int missing = 0; missing < cells.length; missing++) {
+                    int dx = Math.abs(x - missing % 5);
+                    int dy = Math.abs(y - missing / 20);
+                    int dz = Math.abs(z - missing / 5 % 4);
+                    cells[missing] = null;
+                    assertEquals(dx + dy + dz != 1, grid.onlyOuterFaces(cells, p));
+                    cells[missing] = Boolean.TRUE;
+                }
+            }
+        }
+    }
+
+    @Test
+    public void eachChangeInvalidatesExactlyTheSectionsThatCanSampleIt() {
+        PreviewSections grid = PreviewSections.dense(new BlockPos(32, 16, 29), 33 * 17 * 30);
+        assertEquals(12, grid.count);
+        assertEquals(-1, grid.index(33, 0, 0));
+        assertEquals(-1, grid.index(-1, 1, 0));
+        assertEquals(-1, grid.index(0, 17, 0));
+        assertEquals(-1, grid.index(0, 0, 30));
+        int index = 0;
+        for (int y = 0; y <= 16; y++) for (int z = 0; z <= 29; z++) for (int x = 0; x <= 32; x++) {
+            assertEquals(index, grid.index(x, y, z));
+            BitSet actual = new BitSet();
+            grid.invalidate(actual, index++);
+            BitSet expected = new BitSet();
+            for (int i = Math.max(0, x - 1); i <= Math.min(32, x + 1); i++)
+                for (int j = Math.max(0, y - 1); j <= Math.min(16, y + 1); j++)
+                    for (int k = Math.max(0, z - 1); k <= Math.min(29, z + 1); k++)
+                        expected.set(i / 16 + 3 * (k / 16 + 2 * (j / 16)));
+            assertEquals(expected, actual);
+        }
+        assertEquals(grid.volume, index);
+    }
+}

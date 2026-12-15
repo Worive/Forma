@@ -1,0 +1,120 @@
+package com.worive.forma.client.editor;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Set;
+
+import com.worive.forma.client.editor.EditorState.PathPin;
+import com.worive.forma.common.api.BuildRequest;
+import com.worive.forma.common.api.BuildTimeline.Design;
+import com.worive.forma.common.core.BlockPath;
+import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.BlockTransform;
+import com.worive.forma.common.core.Symmetry;
+
+/** Reusable tool settings plus the actual control points. Server terrain snapshots never enter the recipe. */
+final class BuildRecipe {
+
+    private static final int VERSION = 1;
+
+    private BuildRecipe() {}
+
+    static String encode(EditorState state) {
+        if (state.clipsShape() && state.selection.count() > 0) return "";
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeByte(VERSION);
+            out.writeUTF(ToolPreset.capture(state));
+            BlockTransform turn = state.shapeTurn;
+            out.writeByte(turn.x());
+            out.writeByte(turn.y());
+            out.writeByte(turn.z());
+            out.writeByte(state.symmetry.axes());
+            if (state.symmetry.active()) write(out, state.symmetry.sums());
+            if (state.pathMode) {
+                out.writeByte(state.pathPoints.size());
+                out.writeByte(state.focusedPin);
+                for (PathPin pin : state.pathPoints) {
+                    write(out, pin.pos());
+                    out.writeInt(pin.radius());
+                    out.writeInt(pin.incoming());
+                    out.writeInt(pin.outgoing());
+                    out.writeBoolean(pin.material() != null);
+                    if (pin.material() != null) {
+                        out.writeUTF(pin.material().registry);
+                        out.writeByte(pin.material().metadata);
+                    }
+                }
+            } else write(out, state.shapePin);
+        } catch (IOException invalid) {
+            return "";
+        }
+        String text = Base64.getEncoder()
+            .encodeToString(bytes.toByteArray());
+        return text.length() <= BuildRequest.PlaceShape.MAX_RECIPE ? text : "";
+    }
+
+    private static void write(DataOutputStream out, BlockPos pos) throws IOException {
+        out.writeInt(pos.x);
+        out.writeInt(pos.y);
+        out.writeInt(pos.z);
+    }
+
+    private static BlockPos read(DataInputStream in) throws IOException {
+        int x = in.readInt(), y = in.readInt(), z = in.readInt();
+        if (Math.abs((long) x) > 60000000 || Math.abs((long) z) > 60000000 || y < -1024 || y > 4096)
+            throw new IOException("Invalid control point");
+        return new BlockPos(x, y, z);
+    }
+
+    static ShapeDraft decode(Design model, List<Material> materials) {
+        if (model.recipe()
+            .length() > BuildRequest.PlaceShape.MAX_RECIPE) return null;
+        try (DataInputStream in = new DataInputStream(
+            new ByteArrayInputStream(
+                Base64.getDecoder()
+                    .decode(model.recipe())))) {
+            if (in.readUnsignedByte() != VERSION) return null;
+            EditorState state = new EditorState();
+            state.tool(Tool.SHAPE);
+            if (ToolPreset.apply(in.readUTF(), state, materials) != Tool.SHAPE || state.material == null) return null;
+            int x = in.readByte(), y = in.readByte(), z = in.readByte();
+            if (Math.abs(x) > 3 || Math.abs(y) > 3 || Math.abs(z) > 3) return null;
+            state.shapeTurn = new BlockTransform(x, y, z);
+            int planes = in.readUnsignedByte();
+            if (planes > 7) return null;
+            if (planes != 0) state.symmetry = new Symmetry(read(in), planes);
+            if (!state.pathMode) state.shapePin = read(in);
+            else {
+                int count = in.readUnsignedByte();
+                state.focusedPin = in.readByte();
+                if (count < 2 || count > BlockPath.MAX_POINTS || state.focusedPin < -1 || state.focusedPin >= count)
+                    return null;
+                List<PathPin> points = new ArrayList<>();
+                List<BlockPos> coords = new ArrayList<>();
+                for (int i = 0; i < count; i++) {
+                    BlockPos point = read(in);
+                    if (!BlockPath.canAppend(coords, point)) return null;
+                    coords.add(point);
+                    BlockPath.Pin geometry = new BlockPath.Pin(point, in.readInt(), in.readInt(), in.readInt());
+                    Material local = in.readBoolean()
+                        ? ToolPreset.resolve(materials, in.readUTF(), in.readUnsignedByte())
+                        : null;
+                    points.add(new PathPin(point, geometry.radius(), local, geometry.incoming(), geometry.outgoing()));
+                }
+                state.pathPoints = List.copyOf(points);
+            }
+            if (in.available() != 0) return null;
+            if (state.clipsShape()) state.toggleShapeClipping();
+            return new ShapeDraft(state, Set.copyOf(model.air()));
+        } catch (IOException | IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+}

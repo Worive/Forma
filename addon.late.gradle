@@ -1,0 +1,123 @@
+// Match the GTNH 2.9.2 runtime for local tests of lighting, chunk storage, and rendering.
+def formaRenderer = configurations.create("formaRenderer") {
+    canBeConsumed = false
+    transitive = false
+}
+
+dependencies {
+    add("formaRenderer", "com.github.GTNewHorizons:Angelica:2.2.46:dev")
+    add("java17Dependencies", rfg.deobf("maven.modrinth:archaicfix:0.8.2"))
+    add("java17Dependencies", rfg.deobf("maven.modrinth:bugtorch:1.3.1"))
+    add("java17Dependencies", "com.github.GTNewHorizons:CoreTweaks:0.3.4.8-GTNH:dev")
+    add("java17Dependencies", "com.falsepattern:chunkapi-mc1.7.10:0.8.4:dev")
+    add("java17Dependencies", "com.falsepattern:endlessids-mc1.7.10:1.7.4:dev")
+    add("java17Dependencies", "com.falsepattern:falsepatternlib-mc1.7.10:1.12.2:dev")
+}
+
+configurations.named("java17Dependencies") {
+    resolutionStrategy.force(
+        "com.github.GTNewHorizons:lwjgl3ify:3.1.0",
+        "com.github.GTNewHorizons:Hodgepodge:2.7.227",
+        "com.github.GTNewHorizons:GTNHLib:0.11.58",
+        "com.github.GTNewHorizons:GTNHExtLib:1.0.6"
+    )
+}
+
+configurations.named("java17PatchDependencies") {
+    resolutionStrategy.force("com.github.GTNewHorizons:lwjgl3ify:3.1.0")
+}
+
+// GTNH disables ArchaicFix's skin fix because Hodgepodge patches the same class.
+def archaicFixSettings = [enablePhosphor: true, fixSkinMemoryLeak: false]
+[17, 21, 25].each { javaVersion ->
+    tasks.named("runClient${javaVersion}", JavaExec) {
+        classpath(formaRenderer)
+    }
+    ["runClient", "runServer"].each { run ->
+        tasks.named("${run}${javaVersion}", JavaExec) {
+            doFirst { JavaExec launch ->
+                File config = new File(launch.workingDir, "config/archaicfix.cfg")
+                String original = config.isFile() ? config.getText("UTF-8") : ""
+                String updated = original
+                if (!(updated =~ /(?m)^[ \t]*general[ \t]*\{/)) updated += "\ngeneral {\n}\n"
+                archaicFixSettings.each { key, enabled ->
+                    def option = ~/(?m)^([ \t]*B:${key}[ \t]*=[ \t]*)(?:true|false)([ \t]*)$/
+                    if (updated =~ option) {
+                        updated = updated.replaceAll(option) { line, prefix, suffix -> "${prefix}${enabled}${suffix}" }
+                    } else {
+                        updated = updated.replaceFirst(/(?m)^([ \t]*general[ \t]*\{)/, "\$1\n    B:${key}=${enabled}")
+                    }
+                }
+                if (updated != original) {
+                    config.parentFile.mkdirs()
+                    config.setText(updated, "UTF-8")
+                }
+            }
+        }
+    }
+}
+
+def gametests = providers.gradleProperty("gametests")
+[client: "runClient", client25: "runClient25", server: "runServer", server25: "runServer25"].each { side, name ->
+    tasks.named(name, JavaExec) {
+        if (side == "client25" && gametests.present && !providers.gradleProperty("horizonQaLocalVersion").present) {
+            doFirst {
+                throw new GradleException("runClient25 game tests need an SDL-capable -PhorizonQaLocalVersion=<version>.")
+            }
+            return
+        }
+        if (side.endsWith("25") && !gametests.present) return
+        classpath(tasks.named("downgradeGametestClasses").map { it.outputCollection }, tasks.named("processGametestResources"))
+        if (!gametests.present) return
+        File gameDir = file("run/gametest/$side")
+        File reports = file(providers.gradleProperty("gametestReports").getOrElse("build/gametest/$side"))
+        workingDir = gameDir
+        // FalsePatternLib stores libraries here, outside the disposable world and config.
+        systemProperty("minecraft.sharedDataDir", file("run/gametest/cache/$side").absolutePath)
+        jvmArgs("-Dhorizonqa.mode=ci", "-Dhorizonqa.tests=${gametests.get()}", "-Dhorizonqa.reportDir=$reports")
+        if (side.startsWith("client")) jvmArgs("-Dhorizonqa.client=true")
+        doLast {
+            File result = new File(reports, "horizonqa-result.json")
+            if (!result.isFile() || !new File(reports, "TEST-horizonqa.xml").isFile()) {
+                throw new GradleException("Incomplete Horizon-QA reports in $reports")
+            }
+            if (new groovy.json.JsonSlurper().parse(result).exitCode != 0) {
+                throw new GradleException("Horizon-QA reported a failure in $result")
+            }
+        }
+        // Suppress Swing download windows even when the loader checks cached jars.
+        // LWJGL creates its own native window for client input.
+        systemProperty("java.awt.headless", "true")
+        doFirst {
+            gameDir.deleteDir()
+            gameDir.mkdirs()
+            reports.deleteDir()
+            if (!side.startsWith("client")) {
+                new File(gameDir, "eula.txt").text = "eula=true\n"
+                new File(gameDir, "server.properties").text = "online-mode=false\nserver-ip=127.0.0.1\nserver-port=0\n"
+            }
+        }
+    }
+}
+
+// Declare downgraded test outputs before compilation so a fresh checkout also discovers tests.
+["downgradeMainClasses", "downgradeTestClasses"].each { taskName ->
+    tasks.named(taskName) {
+        outputs.dirs(outputMap.values())
+    }
+}
+
+// NO-SOURCE skips Test's own actions. Fail check if the unit suite produced no results.
+def unitReports = tasks.named("test", Test).get().reports.junitXml.outputLocation.get().asFile
+tasks.named("check") {
+    doLast {
+        if (!unitReports.listFiles()?.any { it.name.startsWith("TEST-") && it.name.endsWith(".xml") }) {
+            throw new GradleException("No unit test reports found")
+        }
+    }
+}
+
+// Ship the same notices in the mod and its source archive.
+def formaNotices = files("LICENSE", "COPYING", "ASSET-NOTICES.md")
+tasks.named("processResources") { from(formaNotices) }
+tasks.named("sourcesJar") { from(formaNotices) }

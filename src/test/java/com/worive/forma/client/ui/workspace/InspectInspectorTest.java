@@ -1,0 +1,100 @@
+package com.worive.forma.client.ui.workspace;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import com.worive.forma.client.editor.EditorState;
+import com.worive.forma.client.editor.EditorState.Inspection;
+import com.worive.forma.client.editor.EditorState.Target;
+import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.TextEdit;
+import com.worive.forma.client.ui.core.Widget;
+import com.worive.forma.client.ui.widget.Button;
+import com.worive.forma.common.core.BlockPos;
+
+public class InspectInspectorTest {
+
+    @Test
+    public void copiesOnlyCurrentPinnedBlock() {
+        EditorState state = new EditorState();
+        Widget actions = new Widget();
+        StringBuilder clipboard = new StringBuilder();
+        InspectInspector inspector = new InspectInspector(state, new TextEdit.Clipboard() {
+
+            @Override
+            public String read() {
+                return clipboard.toString();
+            }
+
+            @Override
+            public void write(String value) {
+                clipboard.replace(0, clipboard.length(), value);
+            }
+        }, actions);
+        Button copy = (Button) actions.childrenView()
+            .get(0);
+        BlockPos at = new BlockPos(-17, 64, 32);
+        Target chest = new Target(at, "Chest", "minecraft:chest", 2);
+        state.inspection = new Inspection(chest, 0, "Plains (#1)", 0, 15, "net.minecraft.tileentity.TileEntityChest");
+        Rect panel = new Rect(0, 0, 256, inspector.contentHeight());
+        Rect footer = new Rect(0, panel.bottom(), panel.width, 26);
+
+        inspector.layout(panel, true, true, footer);
+        assertFalse(copy.visible);
+        assertFalse(copy.press());
+        assertEquals("", inspector.status(true));
+        state.editPin = at;
+        inspector.layout(panel, true, true, footer);
+        assertTrue(copy.press());
+        assertEquals("minecraft:chest", clipboard.toString());
+
+        state.editPin = new BlockPos(-16, 64, 32);
+        assertFalse(copy.press());
+        assertEquals("Pinned chunk is unavailable", inspector.status(false));
+        assertEquals("minecraft:chest", clipboard.toString());
+    }
+
+    @Test
+    public void measurementsStartBelowTheTabsAndRemovalTargetsTheFocusedPin() {
+        EditorState state = new EditorState();
+        Widget actions = new Widget();
+        InspectInspector inspector = new InspectInspector(state, null, actions);
+        state.measuring = true;
+        Rect panel = new Rect(0, 0, 224, 400);
+        Rect footer = new Rect(0, 400, 114, 28);
+        inspector.layout(panel, true, true, footer);
+        Button remove = (Button) actions.childrenView()
+            .get(1);
+        assertEquals(29, inspector.contentHeight());
+        assertEquals(
+            2,
+            inspector.childrenView()
+                .stream()
+                .filter(w -> w.visible)
+                .count());
+        assertTrue(remove.visible);
+        assertFalse(remove.press());
+        assertFalse(
+            remove.tooltip(0, 0)
+                .isEmpty());
+        BlockPos first = new BlockPos(-1, 64, 0);
+        state.addMeasurePin(first);
+        assertEquals("Pick a second block to measure", inspector.status(false));
+        for (int i = 0; i < 10; i++) state.addMeasurePin(new BlockPos(i, 65, 1));
+        state.addMeasurePin(first);
+        inspector.layout(panel, true, true, footer);
+        assertEquals("Total distance between consecutive block centers", inspector.tooltip(100, 50));
+        assertEquals("Remove pin 1", remove.label.get());
+        assertTrue(remove.press());
+        assertEquals(new BlockPos(0, 65, 1), state.focusedPin());
+        assertEquals(10, state.measurePins.size());
+        assertEquals("", inspector.status(false));
+        state.measuring = false;
+        inspector.layout(panel, true, true, footer);
+        assertFalse(remove.visible);
+        assertFalse(remove.press());
+    }
+}

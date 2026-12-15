@@ -1,0 +1,47 @@
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+// The pinned Java 8 test runtime can be replaced with a local SDL-capable build for Java 25.
+def localQa = providers.gradleProperty("horizonQaLocalVersion")
+def horizonQa = localQa.present ? "com.github.GTNewHorizons:Horizon-QA:${localQa.get()}:dev" :
+    "com.github.GTNewHorizons.Horizon-QA:build:ee433b3cbd:dev"
+
+repositories {
+    if (localQa.present) {
+        exclusiveContent {
+            forRepository { mavenLocal() }
+            filter { includeVersion("com.github.GTNewHorizons", "Horizon-QA", localQa.get()) }
+        }
+    }
+    exclusiveContent {
+        forRepository {
+            maven {
+                url = "https://jitpack.io"
+                // JitPack's Gradle metadata types RFG's deobfuscation attribute as a string, which breaks resolution.
+                metadataSources { mavenPom(); artifact(); ignoreGradleMetadataRedirection() }
+            }
+        }
+        filter { includeGroup("com.github.GTNewHorizons.Horizon-QA") }
+    }
+}
+
+dependencies {
+    gametestImplementation(horizonQa)
+    runtimeOnlyNonPublishable(horizonQa)
+}
+
+// The convention downgrades only main and test classes.
+tasks.register("downgradeGametestClasses", xyz.wagyourtail.jvmdg.gradle.task.files.DowngradeFiles) {
+    inputCollection = sourceSets.gametest.output.classesDirs
+    // DowngradeFiles detects existing inputs, so declare the output directories before a clean build compiles them.
+    outputs.dirs(outputMap.values())
+    classpath = sourceSets.gametest.compileClasspath
+    downgradeTo = JavaVersion.VERSION_1_8
+    // FML scans class directories and fails on the Java 21 copies a multi-release output keeps.
+    multiReleaseOriginal = false
+    multiReleaseVersions = []
+}

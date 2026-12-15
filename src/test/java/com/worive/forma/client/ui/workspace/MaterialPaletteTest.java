@@ -1,0 +1,417 @@
+package com.worive.forma.client.ui.workspace;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import java.text.NumberFormat;
+import java.util.List;
+import java.util.stream.Stream;
+
+import org.junit.Test;
+
+import com.worive.forma.client.editor.ColorMath;
+import com.worive.forma.client.editor.EditorState;
+import com.worive.forma.client.editor.EditorState.MixEntry;
+import com.worive.forma.client.editor.EditorState.PatternMode;
+import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.MaterialColors;
+import com.worive.forma.client.editor.MaterialSets;
+import com.worive.forma.client.editor.MaterialSets.Entry;
+import com.worive.forma.client.editor.Tool;
+import com.worive.forma.client.ui.core.Input;
+import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.Widget;
+import com.worive.forma.client.ui.widget.Button;
+import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.Cuboid;
+
+public class MaterialPaletteTest {
+
+    private final Material white = new Material("White", "minecraft:wool", 0, null);
+    private final Material red = new Material("Red", "minecraft:wool", 14, null);
+    private final Material stone = new Material("Stone", "minecraft:stone", 0, null);
+    private final EditorState state = new EditorState();
+    private final MaterialSets sets = MaterialSets.inMemory();
+    private final Widget root = new Widget();
+    private final Input input = new Input(root);
+    private final SelectionBlocks selection = new SelectionBlocks(
+        state.selection,
+        pos -> (pos.x == 0 ? white : red).block(),
+        List.of(white, red, stone),
+        NumberFormat.getIntegerInstance());
+    private final MaterialPalette palette = new MaterialPalette(
+        state,
+        input,
+        null,
+        List.of(white, red, stone),
+        NumberFormat.getIntegerInstance(),
+        sets,
+        selection,
+        new Toasts(),
+        this::openPicker,
+        input::closePopup);
+    private final OutputPatternInspector output = root.add(new OutputPatternInspector(state, input, null, palette));
+
+    @Test
+    public void colorDockPreviewsUntilChosenAndReranksWhenSwitchingPalettes() {
+        var materials = List.of(white, red, stone);
+        for (Material m : materials) {
+            int rgb = m == white ? 0xffffff : m == red ? 0xff0000 : 0x888888;
+            m.sample = new MaterialColors.Sample(
+                rgb,
+                ColorMath.lab(rgb),
+                "cube",
+                "Smooth",
+                true,
+                true,
+                true,
+                true,
+                false,
+                t -> 0);
+        }
+        state.tool(Tool.RECOLOR);
+        var origin = new BlockPos(0, 0, 0);
+        state.selection.commit(new Cuboid(origin, origin), false);
+        state.recolor.tick(state.selection, p -> white.block(), b -> "Wall");
+        root.bounds = new Rect(0, 0, 300, 620);
+        RecolorBrowser browser = root.add(palette.recolor);
+        browser.layout(root.bounds);
+        PaletteGrid grid = (PaletteGrid) browser.childrenView()
+            .stream()
+            .filter(PaletteGrid.class::isInstance)
+            .findFirst()
+            .orElseThrow();
+        assertSame(white, grid.candidate());
+        int x = grid.bounds.x + 50, y = grid.bounds.y + 12;
+        assertNull(browser.preview(x, y, 0));
+        assertSame(stone, browser.preview(x, y, 160));
+        assertNull(state.recolor.request(state.selection, null));
+        assertNull(browser.preview(-1, -1, 200));
+        input.down(x, y, 0);
+        input.up(x, y, 0);
+        assertEquals(
+            stone.block(),
+            state.recolor.active()
+                .output());
+        browser.layout(root.bounds);
+        assertSame(stone, grid.candidate());
+        state.recolor.set(red.block());
+        browser.layout(root.bounds);
+        assertSame(red, grid.candidate());
+        state.recolor.active().locked = true;
+        browser.layout(root.bounds);
+        assertFalse(grid.visible);
+        assertNull(browser.preview(x, y, 400));
+        assertNull(browser.preview(x, y, 700));
+    }
+
+    private void openPicker() {
+        input.openPopup(palette);
+        palette.focusSearch();
+    }
+
+    private void layout() {
+        root.bounds = new Rect(0, 0, 500, 500);
+        output.layout(root.bounds);
+        if (input.popupOpen()) palette.layout(root.bounds);
+    }
+
+    private Stream<Button> buttons(Widget parent) {
+        return parent.childrenView()
+            .stream()
+            .filter(child -> child.visible)
+            .flatMap(child -> child instanceof Button button ? Stream.of(button) : buttons(child));
+    }
+
+    private Button button(String label) {
+        layout();
+        return buttons(input.clickable()).filter(button -> label.equals(button.label.get()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("Missing button " + label));
+    }
+
+    private void selectSet(int row) {
+        layout();
+        int y = palette.bounds.y + 32 + row * MaterialSetList.ROW;
+        input.down(20, y, 0);
+        input.up(20, y, 0);
+    }
+
+    @Test
+    public void pairsUseOutputOrderWithoutChangingTheSavedMix() {
+        state.tool = Tool.FILL;
+        state.replacing = true;
+        state.replaceSources.add(new EditorState.MatchEntry(white));
+        state.replaceSources.add(new EditorState.MatchEntry(red));
+        output.addMaterial(red);
+        output.addMaterial(white);
+        state.fillMix.get(0).weight = 7;
+        state.patternMode = PatternMode.GRADIENT;
+        assertTrue(button("Pairs").press());
+        assertTrue(state.pairOutputs());
+        assertEquals(
+            1,
+            state.outputPattern()
+                .entries()
+                .get(0)
+                .weight());
+        assertEquals(
+            red.block(),
+            state.outputPattern()
+                .entries()
+                .get(0)
+                .material()
+                .block());
+        layout();
+        assertFalse(buttons(root).anyMatch(b -> "Gradient".equals(b.label.get())));
+        assertTrue(button("Weighted").press());
+        assertFalse(state.pairOutputs());
+        assertEquals(7, state.fillMix.get(0).weight);
+        assertTrue(button("Depth").press());
+        assertEquals(
+            PatternMode.DEPTH,
+            MaterialSets.Pattern.capture(state)
+                .mode());
+        assertTrue(button("Wear").press());
+        assertEquals(
+            PatternMode.WEAR,
+            MaterialSets.Pattern.capture(state)
+                .mode());
+    }
+
+    @Test
+    public void samplingUsesOnlyFinishedCountsAndCanBeSavedAsAnOrdinarySet() {
+        state.tool = Tool.PAINT;
+        state.material = stone;
+        state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), new BlockPos(3, 0, 0)), false);
+        output.openSets();
+        assertTrue(palette.samplingSelection());
+        assertFalse(button("Sample selection").press());
+        assertSame(stone, state.material);
+        selection.tick(true);
+        assertTrue(button("Sample selection").press());
+        assertFalse(input.popupOpen());
+        assertTrue(state.usesFillMix());
+        assertEquals(
+            List.of(new Entry(red.block(), 3), new Entry(white.block(), 1)),
+            palette.outputSets()
+                .current()
+                .get());
+        assertEquals(
+            "3:1",
+            sets.save(
+                "Trim",
+                palette.outputSets()
+                    .current()
+                    .get())
+                .ratio());
+        assertEquals(List.of(red.block(), white.block()), sets.recent());
+    }
+
+    @Test
+    public void outputSaveAndLoadRestoreThePatternAcrossToolsWithoutSiteCoordinates() {
+        sets.save("Stonework", List.of(new Entry(stone.block(), 1)));
+        state.tool = Tool.FILL;
+        state.weightedFill = true;
+        state.patternMode = PatternMode.GRADIENT;
+        state.patternSeed = -9876;
+        state.gradientSpherical = true;
+        state.gradientDither = 9;
+        state.gradientFrom = new BlockPos(4, 5, 6);
+        state.gradientTo = new BlockPos(2, 1, 0);
+        output.addMaterial(white);
+        output.addMaterial(red);
+        state.fillMix.get(0).weight = 7;
+
+        output.openSets();
+        selectSet(0);
+        assertTrue(button("Overwrite").press());
+        assertTrue(button("Confirm overwrite").press());
+        assertEquals(
+            "7:1",
+            sets.find("Stonework")
+                .ratio());
+        state.tool = Tool.PAINT;
+        state.weightedFill = false;
+        state.fillMix.clear();
+        state.gradientPicking = 1;
+        state.patternMode = PatternMode.RANDOM;
+        state.patternSeed = 42;
+        state.gradientSpherical = false;
+        state.gradientDither = 0;
+        output.openSets();
+        selectSet(0);
+        assertTrue(button("Load").press());
+        assertTrue(state.usesFillMix());
+        assertEquals(PatternMode.GRADIENT, state.patternMode);
+        assertEquals(-9876, state.patternSeed);
+        assertEquals(9, state.gradientDither);
+        assertTrue(state.gradientSpherical);
+        assertEquals(0, state.gradientPicking);
+        assertNull(state.gradientFrom);
+        assertNull(state.gradientTo);
+        assertNull(state.outputPattern());
+        assertEquals(7, state.fillMix.get(0).weight);
+    }
+
+    @Test
+    public void patternOnOneBlockReopensAsAMixOnlyInOutputFields() {
+        var pattern = new MaterialSets.Pattern(PatternMode.CLUSTERED, 42, 17, false, 0);
+        sets.save("Rough", List.of(new Entry(white.block(), 1)), pattern);
+        sets.save("Old", List.of(new Entry(stone.block(), 3), new Entry(red.block(), 1)));
+        state.tool = Tool.SHAPE;
+        output.openSets();
+        selectSet(0);
+        assertTrue(button("Load").press());
+        assertEquals(PatternMode.RANDOM, state.patternMode);
+        assertSame(white, state.material);
+
+        state.tool = Tool.DEFORM;
+        output.openSets();
+        selectSet(0);
+        assertTrue(button("Load").press());
+        assertTrue(state.usesFillMix());
+        assertEquals(17, state.clusterScale);
+        assertEquals(42, state.patternSeed);
+        output.openSets();
+        selectSet(1);
+        assertTrue(button("Load").press());
+        assertEquals(PatternMode.CLUSTERED, state.patternMode);
+        assertEquals(17, state.clusterScale);
+        assertEquals(42, state.patternSeed);
+        assertEquals(2, state.fillMix.size());
+    }
+
+    @Test
+    public void savedSingleWeightedRowRetainsItsRatioForTheNextBlock() {
+        sets.save("Wool", List.of(new Entry(white.block(), 5)));
+        state.tool = Tool.PAINT;
+        output.openSets();
+        selectSet(0);
+        assertTrue(button("Load").press());
+        assertTrue(state.usesFillMix());
+        assertEquals(5, state.fillMix.get(0).weight);
+        assertSame(white, state.fillMix.get(0).material);
+    }
+
+    @Test
+    public void savedMixLoadsInPaintAndGenerateWithItsOrderWeightsAndRecentVariants() {
+        sets.save("Wool", List.of(new Entry(white.block(), 3), new Entry(red.block(), 1)));
+        sets.used(stone.block());
+        for (Tool tool : List.of(Tool.PAINT, Tool.DEFORM, Tool.FILL)) {
+            state.tool = tool;
+            state.weightedFill = false;
+            state.fillMix.clear();
+            output.openSets();
+            selectSet(0);
+            assertTrue(button("Load").press());
+            assertFalse(input.popupOpen());
+            assertTrue(state.usesFillMix());
+            assertEquals(
+                sets.find("Wool")
+                    .entries(),
+                palette.outputSets()
+                    .current()
+                    .get());
+            assertEquals(List.of(white.block(), red.block(), stone.block()), sets.recent());
+            state.fillMix.get(1).weight = 0;
+            assertTrue(
+                palette.outputSets()
+                    .current()
+                    .get()
+                    .isEmpty());
+        }
+    }
+
+    @Test
+    public void switchingFromSetsToBlocksAddsRecentVariantsToTheVisibleMix() {
+        state.tool = Tool.PAINT;
+        state.weightedFill = true;
+        state.material = stone;
+        output.addMaterial(white);
+        sets.usedAll(List.of(white.block(), red.block()));
+        output.openSets();
+        assertTrue(button("Sets").active.getAsBoolean());
+        assertTrue(button("Blocks").press());
+        layout();
+        List<Button> tiles = buttons(input.clickable()).filter(b -> b.help.startsWith("Recent"))
+            .toList();
+        assertFalse(
+            tiles.get(0)
+                .press());
+        assertTrue(
+            tiles.get(1)
+                .press());
+        assertSame(red, state.fillMix.get(1).material);
+        assertSame(stone, state.material);
+        assertEquals(List.of(red.block(), white.block()), sets.recent());
+    }
+
+    @Test
+    public void singleBlockFieldsLeaveTheMixAloneAndChangingARowChecksDuplicates() {
+        sets.save("Stone", List.of(new Entry(stone.block(), 1)));
+        sets.save("White wool", List.of(new Entry(white.block(), 1)));
+        sets.save("Both", List.of(new Entry(white.block(), 1), new Entry(red.block(), 1)));
+        state.weightedFill = true;
+        output.addMaterial(white);
+        output.addMaterial(red);
+        state.fillMix.get(1).weight = 5;
+        state.tool = Tool.SHAPE;
+        output.openSets();
+        selectSet(0);
+        assertTrue(button("Load").press());
+        assertSame(stone, state.material);
+        state.tool = Tool.FILL;
+        assertTrue(state.usesFillMix());
+        assertTrue(button("Red").press());
+        assertTrue(button("Blocks").active.getAsBoolean());
+        assertTrue(button("Sets").press());
+        selectSet(2);
+        assertFalse(button("Load").press());
+        selectSet(1);
+        assertFalse(button("Load").press());
+        selectSet(0);
+        assertTrue(button("Load").press());
+        assertSame(stone, state.fillMix.get(1).material);
+        assertEquals(5, state.fillMix.get(1).weight);
+    }
+
+    @Test
+    public void draggingAndReversingMoveWholeGradientRowsWithoutMovingPins() {
+        state.tool = Tool.PAINT;
+        state.weightedFill = true;
+        state.patternMode = PatternMode.GRADIENT;
+        state.gradientFrom = new BlockPos(0, 64, 0);
+        state.gradientTo = new BlockPos(0, 80, 0);
+        output.addMaterial(white);
+        output.addMaterial(red);
+        output.addMaterial(stone);
+        MixEntry first = state.fillMix.get(0);
+        first.weight = 4;
+        Rect from = button("White").bounds;
+        Rect to = button("Stone").bounds;
+        input.down(from.x + 5, from.y + 5, 0);
+        input.move(to.x + 5, to.y + 5);
+        assertSame(
+            white,
+            input.dragging()
+                .payload());
+        input.up(to.x + 5, to.y + 5, 0);
+        assertSame(first, state.fillMix.get(2));
+        assertSame(red, state.fillMix.get(0).material);
+        assertTrue(button("Reverse").press());
+        assertSame(first, state.fillMix.get(0));
+        assertEquals(4, first.weight);
+        assertSame(red, state.fillMix.get(2).material);
+        assertEquals(new BlockPos(0, 64, 0), state.gradientFrom);
+        assertEquals(new BlockPos(0, 80, 0), state.gradientTo);
+        state.gradientDither = 2;
+        assertTrue(button("Reseed").enabled.getAsBoolean());
+        state.gradientPicking = 1;
+        assertTrue(button("Single").press());
+        assertEquals(0, state.gradientPicking);
+    }
+}

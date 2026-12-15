@@ -1,0 +1,317 @@
+package com.worive.forma.client.ui.workspace;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import java.text.NumberFormat;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import org.junit.Test;
+
+import com.worive.forma.client.editor.EditorState;
+import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.ui.core.Input;
+import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.UiKey;
+import com.worive.forma.client.ui.core.Widget;
+import com.worive.forma.client.ui.widget.Button;
+import com.worive.forma.client.ui.widget.TextField;
+import com.worive.forma.common.core.BlockPath;
+import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.Shape;
+import com.worive.forma.common.core.Shape.Type;
+
+public class ShapeInspectorTest {
+
+    @Test
+    public void arrowKeysStepLinkedAndSeparateDimensions() {
+        EditorState state = new EditorState();
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 322, 490);
+        Input input = new Input(root);
+        Button place = new Button("Place shape", null, () -> {});
+        place.enabled = () -> state.shapePin != null;
+        ShapeInspector inspector = root.add(new ShapeInspector(state, input, null, null, place));
+        inspector.layout(18, 100, 286, root.bounds, true, true, Rect.EMPTY);
+
+        tab(input, 6, false);
+        input.key(UiKey.UP, '\0', false, false);
+        assertEquals(4, state.shape.width());
+        assertEquals(4, state.shape.depth());
+
+        tab(input, 2, true);
+        input.key(UiKey.SPACE, ' ', false, false);
+        inspector.layout(18, 100, 286, root.bounds, true, true, Rect.EMPTY);
+        tab(input, 6, false);
+        input.key(UiKey.DOWN, '\0', false, false);
+        assertEquals(4, state.shape.width());
+        assertEquals(3, state.shape.depth());
+
+        tab(input, 6, true);
+        input.key(UiKey.SPACE, ' ', false, false);
+        assertEquals(4, state.shape.depth());
+    }
+
+    @Test
+    public void shapeMenuKeepsItsLastOptionReachableInAShortViewport() {
+        EditorState state = new EditorState();
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 322, 230);
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("Place", null, () -> {})));
+        inspector.layout(18, 122, 286, root.bounds, true, true, Rect.EMPTY);
+
+        input.down(150, 167, 0);
+        input.up(150, 167, 0);
+        tab(input, Type.values().length - 1, false);
+        input.key(UiKey.ENTER, '\0', false, false);
+
+        assertEquals(Type.ELLIPSE, state.shape.type());
+    }
+
+    @Test
+    public void openingCountCanGrowANarrowWallWithoutLosingItsPin() {
+        EditorState state = new EditorState();
+        state.setShapeType(Type.DOOR_WALL);
+        state.shape = state.shape.withBays(1);
+        ShapeInspector.resize(state, 0, 3);
+        BlockPos pin = new BlockPos(9, 64, 5);
+        state.shapePin = pin;
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 322, 420);
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("Place", null, () -> {})));
+        inspector.layout(0, 0, 286, root.bounds, true, true, Rect.EMPTY);
+        Widget openings = inspector.childrenView()
+            .stream()
+            .filter(row -> row.visible && row instanceof NumberSlider)
+            .findFirst()
+            .orElseThrow();
+        input.focus(openings);
+        input.key(UiKey.RIGHT, '\0', false, false);
+        assertEquals(2, state.shape.bays());
+        assertEquals(5, state.shape.width());
+        assertEquals(5, ShapeInspector.minimum(state.shape, 0));
+        assertEquals(3, ShapeInspector.minimum(state.shape, 1));
+        assertSame(pin, state.shapePin);
+    }
+
+    @Test
+    public void changingBayCountKeepsThePinAndWidensNarrowArcades() {
+        EditorState state = new EditorState();
+        state.setShapeType(Type.ARCADE);
+        BlockPos pin = new BlockPos(5, 65, 7);
+        state.shapePin = pin;
+        Widget root = new Widget();
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("Place", null, () -> {})));
+        inspector.layout(0, 0, 286, new Rect(0, 0, 300, 540), true, true, Rect.EMPTY);
+        assertTrue(
+            inspector.childrenView()
+                .stream()
+                .noneMatch(
+                    row -> row.visible && row instanceof Button button && "Separate X/Z".equals(button.label.get())));
+        Widget bays = inspector.childrenView()
+            .stream()
+            .filter(row -> row.visible && row instanceof NumberSlider)
+            .findFirst()
+            .orElseThrow();
+        input.focus(bays);
+        for (int i = 0; i < 4; i++) input.key(UiKey.RIGHT, '\0', false, false);
+        assertEquals(7, state.shape.bays());
+        assertEquals(29, state.shape.width());
+        assertEquals(1, state.shape.depth());
+        assertSame(pin, state.shapePin);
+    }
+
+    @Test
+    public void invalidDraftCannotPlaceTheOldSizeOnBlurAndPresetFieldsStayCurrent() {
+        EditorState state = new EditorState();
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 322, 490);
+        Input input = new Input(root);
+        Button place = root.add(new Button("Place shape", null, () -> { throw new AssertionError("Placed"); }));
+        ShapeInspector inspector = root.add(new ShapeInspector(state, input, null, null, place));
+        Rect shelf = new Rect(10, 430, 280, 30);
+        state.shape = new Shape(Type.RECTANGLE, Shape.Fill.SOLID, Shape.Anchor.CENTER, 7, 9, 7);
+        inspector.layout(18, 30, 226, root.bounds, true, true, shelf);
+        TextField width = inspector.childrenView()
+            .stream()
+            .filter(w -> w.visible && w instanceof TextField)
+            .map(TextField.class::cast)
+            .findFirst()
+            .orElseThrow();
+        assertEquals("7", width.value());
+        assertEquals("7 × 1 × 7 blocks", inspector.actionStatus(true, NumberFormat.getInstance()));
+        input.focus(width);
+        width.set("101");
+        inspector.layout(18, 30, 226, root.bounds, true, true, shelf);
+        assertTrue(place.visible);
+        assertFalse(place.enabled.getAsBoolean());
+        assertTrue(
+            inspector.actionStatus(false, NumberFormat.getInstance())
+                .contains("1–100"));
+        input.down(20, 440, 0);
+        input.up(20, 440, 0);
+        assertEquals("7", width.value());
+        inspector.layout(18, 30, 226, root.bounds, true, true, shelf);
+        assertTrue(place.enabled.getAsBoolean());
+    }
+
+    @Test
+    public void pinResetsAreIndependentAndDeckEditsPreserveHiddenRadiusAndTangents() {
+        EditorState state = new EditorState();
+        Widget root = new Widget();
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("", null, () -> {})));
+        state.pathMode = true;
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        state.addPathPoint(new BlockPos(0, 0, 0));
+        state.addPathPoint(new BlockPos(4, 0, 0));
+        state.setFocusedPinRadius(2);
+        state.setFocusedPinStrength(true, 150);
+        state.setFocusedPinMaterial(brick);
+        inspector.layout(0, 0, 226, Rect.EMPTY, true, true, Rect.EMPTY);
+        Button clip = button(inspector, "Clip to selection");
+        int clipY = clip.bounds.y;
+        Button resetRadius = button(inspector, b -> b.help.equals("Use the path radius at this pin"));
+        Button resetBlock = button(inspector, b -> b.help.equals("Use the path block at this pin"));
+        button(inspector, "Road").press();
+        state.deckEdge = brick;
+        inspector.layout(0, 0, 226, Rect.EMPTY, true, true, Rect.EMPTY);
+        assertFalse(resetRadius.visible);
+        assertEquals(clipY, clip.bounds.y);
+        assertTrue(button(inspector, b -> b.help.equals("Use each pin’s material for its edges and curbs")).press());
+        assertNull(state.deckEdge);
+        assertSame(brick, state.pinMaterial(1));
+        assertTrue(resetBlock.press());
+        assertSame(state.material, state.pinMaterial(1));
+        assertEquals(
+            2,
+            state.focusedPathPin()
+                .radius());
+        button(inspector, "Round").press();
+        inspector.layout(0, 0, 226, Rect.EMPTY, true, true, Rect.EMPTY);
+        assertTrue(resetRadius.visible);
+        assertTrue(resetRadius.press());
+        assertEquals(
+            BlockPath.Pin.INHERIT,
+            state.focusedPathPin()
+                .radius());
+        assertEquals(
+            150,
+            state.focusedPathPin()
+                .incoming());
+        assertFalse(resetRadius.enabled.getAsBoolean());
+        button(inspector, "Previous").press();
+        button(inspector, "Delete").press();
+        assertEquals(
+            new BlockPos(4, 0, 0),
+            state.focusedPathPin()
+                .pos());
+    }
+
+    @Test
+    public void switchingFootprintsPreservesWidePinsAndDeckSettingsEvenWhenStairsAreUnavailable() {
+        EditorState state = new EditorState();
+        Widget root = new Widget();
+        ShapeInspector inspector = new ShapeInspector(
+            state,
+            new Input(root),
+            null,
+            null,
+            new Button("", null, () -> {}));
+        state.pathMode = true;
+        state.material = new Material("Stone bricks", "minecraft:stonebrick", 0, null);
+        state.path = new BlockPath(2, false, true);
+        state.addPathPoint(new BlockPos(0, 5, 0));
+        state.addPathPoint(new BlockPos(4, 7, 0));
+        state.setFocusedPinRadius(3);
+        var pins = state.pathPoints;
+        inspector.layout(0, 0, 226, Rect.EMPTY, true, true, Rect.EMPTY);
+        assertTrue(button(inspector, "Road").press());
+        state.deck = new PathDeck(4, true);
+        state.deckEdge = state.material;
+        inspector.layout(0, 0, 226, Rect.EMPTY, true, true, Rect.EMPTY);
+        assertTrue(button(inspector, "Stairs").press());
+        inspector.layout(0, 0, 226, Rect.EMPTY, true, true, Rect.EMPTY);
+        assertTrue(state.stepping());
+        assertNull(state.deck);
+        assertTrue(
+            state.pathCells(256)
+                .keySet()
+                .stream()
+                .allMatch(pos -> pos.z == 0));
+        state.setFocusedPinMaterial(new Material("Glass", "minecraft:glass", 0, null));
+        assertEquals("Glass has no vanilla stairs and slab", inspector.actionStatus(false, NumberFormat.getInstance()));
+        assertTrue(button(inspector, "Round").press());
+        state.setFocusedPinMaterial(null);
+        assertEquals(pins, state.pathPoints);
+        assertEquals(1, state.focusedPin);
+        assertEquals(new BlockPath(2, false, true), state.path);
+        assertTrue(button(inspector, "Road").press());
+        assertEquals(new PathDeck(4, true), state.deck);
+        assertSame(state.material, state.deckEdge);
+    }
+
+    @Test
+    public void maskedDeckUsesOnlyCompletePreviewCounts() {
+        EditorState state = new EditorState();
+        Widget root = new Widget();
+        ShapeInspector inspector = new ShapeInspector(
+            state,
+            new Input(root),
+            null,
+            null,
+            new Button("", null, () -> {}));
+        NumberFormat numbers = NumberFormat.getInstance();
+        state.pathMode = true;
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.deck = new PathDeck(1, false);
+        state.globalMask.maxY = 10;
+        state.affected = 200;
+        BlockPos start = new BlockPos(0, 0, 0);
+        state.addPathPoint(start);
+        assertTrue(
+            inspector.actionStatus(false, numbers)
+                .contains("second pin"));
+        state.addPathPoint(new BlockPos(1, 0, 0));
+        assertTrue(
+            inspector.actionStatus(false, numbers)
+                .contains("load"));
+        state.previewMaskedDeck(Map.of());
+        assertTrue(
+            inspector.actionStatus(false, numbers)
+                .contains("mask"));
+        state.previewMaskedDeck(Map.of(start, state.material.block()));
+        assertEquals("2 pins · 1 preview block", inspector.actionStatus(false, numbers));
+    }
+
+    private static Button button(ShapeInspector inspector, String label) {
+        return button(inspector, b -> label.equals(b.label.get()));
+    }
+
+    private static Button button(ShapeInspector inspector, Predicate<Button> matches) {
+        return inspector.childrenView()
+            .stream()
+            .filter(w -> w.visible && w instanceof Button)
+            .map(Button.class::cast)
+            .filter(matches)
+            .findFirst()
+            .orElseThrow();
+    }
+
+    private static void tab(Input input, int count, boolean backwards) {
+        for (int i = 0; i < count; i++) input.key(UiKey.TAB, '\0', backwards, false);
+    }
+}

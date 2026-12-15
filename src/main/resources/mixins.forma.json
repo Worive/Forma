@@ -1,0 +1,33 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "package": "com.worive.forma.mixin",
+  "refmap": "mixins.forma.refmap.json",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "server.ChunkLightingMixin",
+    "server.EditDropsMixin",
+    "server.FallingBlockMixin",
+    "server.FlowingLiquidMixin",
+    "server.GregTechPowerfailMixin",
+    "server.HistoryPlacementMixin",
+    "server.JournalSaveMixin",
+    "server.LeafDecayMixin",
+    "server.PlacedBlockMixin",
+    "server.PlayerManagerMixin",
+    "server.PlayerInstanceMixin",
+    "server.RandomTickSpeedMixin",
+    "server.StillLiquidMixin"
+  ],
+  "client": [
+    "client.AngelicaChunkRendererMixin",
+    "client.AngelicaRenderSectionManagerMixin",
+    "client.BlockMixin",
+    "client.EntityRendererMixin",
+    "client.FramebufferMixin",
+    "client.GuiAchievementMixin",
+    "client.ItemRendererMixin",
+    "client.RenderBlocksMixin",
+    "client.TileEntityRendererDispatcherMixin"
+  ]
+}

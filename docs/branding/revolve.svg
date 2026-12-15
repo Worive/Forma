@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="-50 -50 100 100">
+  <title>Forma</title>
+  <defs>
+    <path id="arm" d="M0 -50 38.53813 -27.75 20.3516 -17.25 0 -29 -20.3516 -17.25 -38.53813 -27.75Z"/>
+  </defs>
+  <use xlink:href="#arm" fill="#A1F4AF"/>
+  <use xlink:href="#arm" transform="rotate(120)" fill="#FE8C87"/>
+  <use xlink:href="#arm" transform="rotate(240)" fill="#89B7FF"/>
+  <path fill="#FFFFFF" d="M0 -18 15.58846 -9V9L0 18 -15.58846 9V-9Z"/>
+</svg>

@@ -1,0 +1,85 @@
+name: Build and test
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+            21
+            25
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          build-scan-publish: false
+      - name: Set build version
+        run: |
+          version="0.0.0-ci.${GITHUB_SHA:0:8}"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="$GITHUB_REF_NAME"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Prepare Minecraft
+        run: ./gradlew --no-scan --build-cache setupCIWorkspace
+      - name: Build and check
+        run: xvfb-run -a ./gradlew --no-scan --build-cache build sourcesJar
+      - name: Run dedicated server tests
+        run: ./gradlew --no-scan runServer -Pgametests=forma
+      - name: Check release files
+        run: |
+          for jar in "build/libs/forma-$VERSION.jar" "build/libs/forma-$VERSION-sources.jar"; do
+            unzip -tq "$jar"
+            for notice in LICENSE COPYING ASSET-NOTICES.md; do
+              unzip -p "$jar" "$notice" | cmp "$notice" -
+            done
+            for notice in assets/forma/fonts/{Inter,JetBrainsMono}-OFL.txt assets/forma/icons/material-symbols-LICENSE.txt; do
+              unzip -p "$jar" "$notice" | cmp "src/main/resources/$notice" -
+            done
+          done
+          unzip -p "build/libs/forma-$VERSION.jar" mcmod.info |
+            jq -e '.modList[0] | .modid == "forma" and .version == env.VERSION'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forma
+          path: |
+            build/libs/forma-${{ env.VERSION }}.jar
+            build/libs/forma-${{ env.VERSION }}-sources.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    if: github.repository == 'Worive/Forma' && github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forma
+          path: dist
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            "dist/forma-$GITHUB_REF_NAME.jar" "dist/forma-$GITHUB_REF_NAME-sources.jar"

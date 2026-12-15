@@ -1,0 +1,21 @@
+{
+	"modListVersion": 2,
+	"modList": [{
+		"modid": "${modId}",
+		"name": "${modName}",
+		"description": "A Creative building editor for GT New Horizons. Shape terrain, transform selections and reuse schematics.",
+		"version": "${modVersion}",
+		"mcversion": "${minecraftVersion}",
+		"url": "https://github.com/Worive/Forma",
+		"updateUrl": "",
+		"authorList": ["Forma contributors"],
+		"credits": "",
+		"logoFile": "assets/forma/logo.png",
+		"screenshots": [],
+		"parent": "",
+		"requiredMods": [],
+		"dependencies": [],
+		"dependants": [],
+		"useDependencyInformation": false
+	}]
+}

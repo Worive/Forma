@@ -1,0 +1,6437 @@
+package com.worive.forma.client;
+
+import static com.worive.forma.client.FormaUi.assertClosed;
+import static com.worive.forma.client.FormaUi.camera;
+import static com.worive.forma.client.FormaUi.editor;
+import static com.worive.forma.client.FormaUi.state;
+import static com.worive.forma.client.FormaUi.workspace;
+
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.world.EnumSkyBlock;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
+import net.minecraft.world.storage.WorldInfo;
+
+import org.lwjgl.input.Keyboard;
+
+import com.gtnewhorizons.horizonqa.api.GameTestHelper;
+import com.gtnewhorizons.horizonqa.api.TestPos;
+import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
+import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
+import com.gtnewhorizons.horizonqa.api.client.ClickTarget;
+import com.gtnewhorizons.horizonqa.api.client.ClientScenario;
+import com.gtnewhorizons.horizonqa.api.client.ClientTarget;
+import com.gtnewhorizons.horizonqa.api.client.ClientTest;
+import com.gtnewhorizons.horizonqa.client.LwjglInput;
+import com.worive.forma.client.editor.CameraViews;
+import com.worive.forma.client.editor.EditorState;
+import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.MaterialSets;
+import com.worive.forma.client.editor.Tool;
+import com.worive.forma.client.editor.ToolPreferences;
+import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.ScreenMetrics;
+import com.worive.forma.client.ui.widget.Slider;
+import com.worive.forma.client.ui.widget.TextField;
+import com.worive.forma.client.ui.workspace.Workspace;
+import com.worive.forma.client.viewport.MoveHiding;
+import com.worive.forma.client.viewport.PathTargets;
+import com.worive.forma.common.api.BuildRequest.BlockEntities;
+import com.worive.forma.common.api.BuildRequest.Erase;
+import com.worive.forma.common.api.BuildRequest.Fill;
+import com.worive.forma.common.api.BuildRequest.Flood;
+import com.worive.forma.common.api.BuildRequest.Formula;
+import com.worive.forma.common.api.OutputPattern;
+import com.worive.forma.common.api.WorldProperties;
+import com.worive.forma.common.core.BlockClipboard;
+import com.worive.forma.common.core.BlockPath;
+import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.BlockTransform;
+import com.worive.forma.common.core.BlockVariant;
+import com.worive.forma.common.core.Cuboid;
+import com.worive.forma.common.core.Expression;
+import com.worive.forma.common.core.Measure;
+import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.SelectionShapes;
+import com.worive.forma.common.core.Shape;
+import com.worive.forma.common.core.Symmetry;
+import com.worive.forma.common.core.Terrain;
+import com.worive.forma.server.WorldEnvironment;
+
+import cpw.mods.fml.common.Loader;
+
+@GameTestHolder(value = "forma", clientOnly = true)
+public final class WorkspaceTests {
+
+    private static final ClientTarget WORLD_PROPERTIES = FormaUi
+        .button("workspace.world-properties", b -> "World properties".equals(b.help));
+    private static final int PLATFORM_SIZE = 5;
+    private static final int HOVER_HEIGHT = 7;
+    private static final float LOOKING_DOWN = 85;
+    private static final int MAX_FLIGHT_SPEED_STEPS = 100;
+    private static final int NOON = 6000;
+    private static final int FLOAT_HEIGHT = 4;
+
+    @GameTest(timeoutTicks = 900)
+    public static void orthographicForeground(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos p = platform.center;
+        lookingDownAtPlatform(helper).click(FormaUi.label("View"))
+            .click(FormaUi.label("Orthographic"))
+            .client("look diagonally across the platform from ground level", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                c.afterTest(() -> screen.state().guides.orthographic = false);
+                camera(screen)
+                    .restoreView(new EditorState.CameraView(p.x + 0.5, p.y + 1.5, p.z + 0.5, 35, 40, true, 0));
+            })
+            .capture("orthographic-low")
+            .awaitClient("both sides of the eye plane are visible and pickable", c -> {
+                var scene = c.screen(EditorScreen.class)
+                    .viewport();
+                PathTargets.assertTopPick(scene, new BlockPos(platform.last.x, p.y, platform.first.z));
+                PathTargets.assertTopPick(scene, new BlockPos(platform.first.x, p.y, platform.last.z));
+            })
+            .client("pull back and reverse direction", c -> {
+                var camera = camera(c.screen(EditorScreen.class));
+                camera.restoreView(new EditorState.CameraView(p.x + 0.5, p.y + 4, p.z + 0.5, -145, 60, true, 0));
+                camera.zoom(0, 0, -3);
+            })
+            .capture("orthographic-reverse")
+            .awaitClient("zoom and rotation keep the same blocks pickable", c -> {
+                var scene = c.screen(EditorScreen.class)
+                    .viewport();
+                PathTargets.assertTopPick(scene, new BlockPos(platform.last.x, p.y, platform.first.z));
+                PathTargets.assertTopPick(scene, new BlockPos(platform.first.x, p.y, platform.last.z));
+            })
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Orthographic"))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void faceDetailsAndCutaway(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("expand the box", c -> {
+            EditorState state = state(c.screen(EditorScreen.class));
+            state.selection.commit(new Cuboid(platform.first, platform.last.add(new BlockPos(0, 2, 0))), false);
+            c.afterTest(() -> {
+                state.guides.orthographic = false;
+                state.isolated = false;
+            });
+        })
+            .click(FormaUi.button("Select menu", b -> "Select".equals(b.label.get()) && b.help.isEmpty()))
+            .click(FormaUi.label("Modify selection…"))
+            .click(FormaUi.label("Up"))
+            .capture("face-detail")
+            .click(FormaUi.label("Bevel"))
+            .awaitClient("top is three by three", c -> assertCount(c.screen(), 59))
+            .click(FormaUi.button("Select menu", b -> "Select".equals(b.label.get()) && b.help.isEmpty()))
+            .click(FormaUi.label("Undo selection"))
+            .awaitClient("selection undo restores full box", c -> assertCount(c.screen(), 75))
+            .click(FormaUi.button("Select menu", b -> "Select".equals(b.label.get()) && b.help.isEmpty()))
+            .click(FormaUi.label("Modify selection…"))
+            .click(FormaUi.label("Up"))
+            .click(FormaUi.label("Inset face"))
+            .awaitClient("inset keeps one face", c -> assertCount(c.screen(), 9))
+            .click(FormaUi.button("Select menu", b -> "Select".equals(b.label.get()) && b.help.isEmpty()))
+            .click(FormaUi.label("Undo selection"))
+            .server("add a contrasting layer", () -> {
+                helper.setBlock(2, 1, 2, Blocks.gold_block);
+                helper.afterTest(() -> helper.setBlock(2, 1, 2, Blocks.air));
+            })
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Orthographic"))
+            .client("frame the parallel projection", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                camera(screen).lookAlong(0, 90);
+                camera(screen).frame(state(screen).selection.outlines(), null);
+            })
+            .capture("orthographic")
+            .awaitClient("orthographic pick sees the gold block", c -> {
+                EditorScreen s = c.screen(EditorScreen.class);
+                if (!platform.at(2, 2)
+                    .equals(PathTargets.pickCenter(s.viewport()))) throw new AssertionError("Wrong top cell");
+            })
+            .awaitClient("equal screen positions regardless of depth", c -> {
+                EditorScreen s = c.screen(EditorScreen.class);
+                BlockPos p = platform.first;
+                Point near = gripPoint(s, p.x + 0.5, p.y + 2, p.z + 0.5);
+                Point far = gripPoint(s, p.x + 0.5, p.y, p.z + 0.5);
+                if (near == null || far == null || near.distance(far) > 2)
+                    throw new AssertionError(near + " vs " + far);
+            })
+            .click(FormaUi.label("Isolate"))
+            .click(FormaUi.label("Cutaway"))
+            .click(
+                FormaUi.widget(
+                    "layers to hide",
+                    w -> w instanceof TextField field && field.help.startsWith("Layers to hide")))
+            .key(Keyboard.KEY_2, '2')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient(
+                "hide the top two layers",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).guides.cutaway.layers() != 2)
+                        throw new AssertionError("Wrong layer count");
+                })
+            .capture("cutaway")
+            .escape()
+            .awaitClient("cutaway picks through gold and preserves selection", c -> {
+                assertCount(c.screen(), 75);
+                if (!platform.center.equals(
+                    PathTargets.pickCenter(
+                        c.screen(EditorScreen.class)
+                            .viewport())))
+                    throw new AssertionError("Hidden layer stopped the pick ray");
+            })
+            .click(FormaUi.label("Show world"))
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Orthographic"))
+            .server("no writes", () -> {
+                platform.assertAll(Blocks.stone);
+                helper.assertBlockPresent(Blocks.gold_block, 2, 1, 2);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void extrudeSelectionFace(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        for (int i = 0; i < 5; i++) helper.setBlock(2, 0, i, Blocks.brick_block);
+        double x = platform.center.x + 1, y = platform.center.y + 0.5, z = platform.center.z + 0.5;
+        selectPlatform(lookingDownAtPlatform(helper), platform).click(FormaUi.label("Guides"))
+            .capture("guides-menu")
+            .click(FormaUi.label("Drag step · 1 block"))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("grab a three-wide box", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                c.afterTest(() -> { while (state.guides.dragStep() != 1) state.guides.cycleDragStep(); });
+                if (state.guides.dragStep() != 2) throw new AssertionError("Expected two-block steps");
+                var oldStep = state.stackStep;
+                int copies = state.stackCopies;
+                var mode = state.stackMode;
+                boolean both = state.stackBothSides;
+                c.afterTest(() -> {
+                    LwjglInput.release();
+                    state.stackMode = mode;
+                    state.stackBothSides = both;
+                    state.setStackStep(oldStep);
+                    state.setStackCopies(copies);
+                    state.handles = EditorState.Handles.ALL;
+                });
+                state.selection.commit(new Cuboid(platform.first, platform.block(2, 4)), false);
+                state.handles = EditorState.Handles.RESIZE;
+            })
+            .capture("extrude-source")
+            .client("hold Shift while releasing the face", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Point start = gripPoint(screen, x, y, z);
+                Point end = gripPoint(screen, x + 1.25, y, z);
+                if (start == null || end == null) throw new AssertionError("Face outside view");
+                LwjglInput.mouse(screen, start.x, start.y, 0, true);
+                LwjglInput.key(screen, Keyboard.KEY_LSHIFT, '\0', true);
+                LwjglInput.mouse(screen, end.x, end.y, 0, false);
+                LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', false);
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.tool != Tool.STACK || state.stackCopies != 2
+                    || !state.stackStep()
+                        .equals(new BlockPos(1, 0, 0))
+                    || state.selection.count() != 5)
+                    throw new AssertionError(
+                        state.tool + " " + state.stackCopies + " " + state.stackStep() + " " + state.selection.count());
+            })
+            .capture("extrude")
+            .server("no writes before confirmation", () -> helper.assertBlockPresent(Blocks.stone, 3, 0, 2))
+            .click(FormaUi.label("Stack 2 copies"))
+            .awaitServer("two layers extruded", () -> {
+                for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) {
+                    helper.assertBlockPresent(i >= 2 ? Blocks.brick_block : Blocks.stone, i, 0, j);
+                }
+            })
+            .click(FormaUi.help("undo extrusion", "Undo the last edit"))
+            .awaitServer("one undo restores the wall", () -> {
+                for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) {
+                    helper.assertBlockPresent(i == 2 ? Blocks.brick_block : Blocks.stone, i, 0, j);
+                }
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void directManipulation(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos pin = platform.at(2, 2);
+        BlockPos pivot = pin.add(new BlockPos(-1, 1, -1));
+        Cuboid expected = new Cuboid(pivot.add(new BlockPos(-2, -1, 0)), pivot.add(new BlockPos(0, 0, 3)));
+        helper.afterTest(
+            () -> {
+                for (BlockPos pos : expected) helper.getWorld()
+                    .setBlockToAir(pos.x, pos.y, pos.z);
+            });
+        double x = platform.last.x + 1, y = platform.last.y + 0.5, z = platform.last.z + 1;
+        ClientTarget edge = ClientTarget
+            .point("positive XZ edge", window -> gripPoint(editor(window), x, y, z), window -> true);
+        ClientTarget face = ClientTarget.point(
+            "positive X face",
+            window -> gripPoint(editor(window), pin.x + 2, pin.y + 1, pin.z + 0.5),
+            window -> true);
+        selectPlatform(lookingDownAtPlatform(helper), platform).key(Keyboard.KEY_H, 'h')
+            .capture("box-grips")
+            .drag(edge)
+            .to(window -> gripPoint(editor(window), x + 1, y, z + 1))
+            .overFrames(8)
+            .client("one edge drag is a single undoable selection change", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                Cuboid box = state.selection.activeBox();
+                if (state.handles != EditorState.Handles.RESIZE || !box.min.equals(platform.first)
+                    || !box.max.equals(platform.last.add(new BlockPos(1, 0, 1))))
+                    throw new AssertionError("Unexpected resized bounds " + box.min + " to " + box.max);
+                state.selection.undo();
+                if (!platform.last.equals(state.selection.activeBox().max))
+                    throw new AssertionError("Drag added more than one selection change");
+                Shape saved = state.shape;
+                boolean separate = state.separateShapeXZ;
+                boolean path = state.pathMode;
+                Material material = state.material;
+                workspace(screen).selectTool(Tool.SHAPE);
+                state.pathMode = false;
+                boolean clipped = state.clipsShape();
+                if (clipped) state.toggleShapeClipping();
+                c.afterTest(() -> {
+                    state.clearShape();
+                    state.shape = saved;
+                    state.separateShapeXZ = separate;
+                    if (clipped) state.toggleShapeClipping();
+                    state.pathMode = path;
+                    state.material = material;
+                    state.frame.local = false;
+                    state.handles = EditorState.Handles.ALL;
+                });
+                state.shape = new Shape(Shape.Type.BOX, Shape.Fill.SOLID, Shape.Anchor.BASE_CENTER, 3, 2, 3);
+                state.separateShapeXZ = false;
+                state.shapePin = pin;
+                state.target = new EditorState.Target(platform.center, "Stone Bricks", "minecraft:stonebrick", 0);
+                workspace(screen).pickMaterial();
+            })
+            .key(Keyboard.KEY_H, 'h')
+            .drag(face)
+            .to(window -> gripPoint(editor(window), pin.x + 3, pin.y + 1, pin.z + 0.5))
+            .overFrames(8)
+            .client("the dragged face fixes the opposite side", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                Cuboid bounds = state.shape.bounds(state.shapePin);
+                if (!bounds.min.equals(pin.add(new BlockPos(-1, 0, -1))) || state.shape.width() != 4
+                    || !state.separateShapeXZ
+                    || state.shape.depth() != 3)
+                    throw new AssertionError("Resized shape " + state.shape + " at " + state.shapePin);
+                transformChord(c, Keyboard.KEY_P, 'p');
+                List<Workspace.Shortcut> hints = EditorShortcut.footer(
+                    state,
+                    c.screen(EditorScreen.class)
+                        .builds(),
+                    false,
+                    false,
+                    Keyboard.KEY_RSHIFT);
+                if (hints.size() != 3 || !hints.get(0)
+                    .action()
+                    .equals("Pick pivot")
+                    || !hints.get(1)
+                        .action()
+                        .equals("Use center")
+                    || !hints.get(2)
+                        .action()
+                        .equals("Cancel"))
+                    throw new AssertionError("Unexpected pivot hints " + hints);
+            })
+            .click(pathPoint("choose a top corner pivot", pivot))
+            .client("turn about the picked block", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.frame.custom() || state.frame.picking) throw new AssertionError("No pivot");
+                transformChord(c, Keyboard.KEY_R, 'r');
+            })
+            .key(Keyboard.KEY_L, 'l')
+            .awaitClient("pivot remains fixed after quarter turn", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                Cuboid source = state.shape.bounds(state.shapePin);
+                if (state.shapeTurn.identity() || !state.frame.local
+                    || !pivot.equals(state.frame.landed(source, state.shapeTurn))
+                    || !state.shapeBlocks(state.shapePin, 256)
+                        .contains(pivot))
+                    throw new AssertionError(
+                        "Expected pivot " + pivot
+                            + ", got "
+                            + state.frame.landed(source, state.shapeTurn)
+                            + " at "
+                            + state.shapePin
+                            + " under "
+                            + state.shapeTurn);
+            })
+            .capture("local-pivot")
+            .client("start a second pick", c -> transformChord(c, Keyboard.KEY_P, 'p'))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("Escape retains the first pivot and the shape", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.frame.picking || !state.frame.custom() || state.shapePin == null)
+                    throw new AssertionError("Lost preview or pivot");
+                List<BlockPos> preview = state.shapeBlocks(state.shapePin, 256);
+                if (preview.size() != expected.volume()) throw new AssertionError("Wrong preview size");
+                for (BlockPos pos : expected) if (!preview.contains(pos)) throw new AssertionError("Missing " + pos);
+            })
+            .click(FormaUi.label("Place shape"))
+            .awaitServer(
+                "each preview block is placed",
+                () -> assertManipulatedShape(helper, expected, Blocks.stonebrick))
+            .awaitClient("placement releases the pivot", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.shapePinned() || state.frame.custom()) throw new AssertionError("Pivot still active");
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo clears the placed shape", () -> assertManipulatedShape(helper, expected, Blocks.air))
+            .succeed();
+    }
+
+    private static void assertManipulatedShape(GameTestHelper helper, Cuboid box, Block expected) {
+        for (BlockPos pos : box) {
+            if (helper.getWorld()
+                .getBlock(pos.x, pos.y, pos.z) != expected)
+                throw new AssertionError("Expected " + expected + " at " + pos);
+        }
+    }
+
+    private static Point gripPoint(EditorScreen screen, double x, double y, double z) {
+        if (screen == null) return null;
+        Rect bounds = PathTargets.point(screen.viewport(), pathMetrics(screen), x, y, z);
+        Rectangle area = bounds == null ? null : FormaUi.toScreen(screen, workspace(screen), bounds);
+        return area == null ? null : new Point(area.x + area.width / 2, area.y + area.height / 2);
+    }
+
+    private static void transformChord(ClientTest c, int key, char character) {
+        LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', true);
+        LwjglInput.key(c.screen(), key, character, true);
+        LwjglInput.key(c.screen(), key, character, false);
+        LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', false);
+    }
+
+    @GameTest(timeoutTicks = 1000)
+    public static void constructionGuides(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform)
+            .click(
+                FormaUi.widget(
+                    "viewport height",
+                    widget -> widget instanceof TextField field && field.help.startsWith("Selection Y ·")))
+            .key(Keyboard.KEY_3, '3')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .client("resize from corner A", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                Cuboid box = state.selection.activeBox();
+                if (box == null || !box.cornerA.equals(platform.first) || box.max.y != platform.first.y + 2)
+                    throw new AssertionError("Viewport size did not reach the active selection");
+                c.afterTest(() -> {
+                    state.guides.clear();
+                    state.guides.snap = false;
+                });
+            })
+            .click(FormaUi.label("Guides"))
+            .click(FormaUi.label("Construction plane"))
+            .rightClick(FormaUi.block("anchor to top face", platform.first))
+            .click(FormaUi.label("Guides"))
+            .click(FormaUi.label("Snap to edges"))
+            .rightClick(FormaUi.block("snap to center", platform.center))
+            .client("place above the surface", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!platform.at(2, 2)
+                    .equals(state.first))
+                    throw new AssertionError(
+                        "Expected the upper plane at " + platform.at(2, 2) + ", got " + state.first);
+            })
+            .rightClick(FormaUi.block("snap to edge", platform.last))
+            .awaitClient("both points on the same plane", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                Cuboid box = state.selection.activeBox();
+                if (box == null || !box.min.equals(platform.at(2, 2))
+                    || !box.max.equals(platform.at(4, 4))
+                    || state.guides.hover == null
+                    || !state.guides.snap) throw new AssertionError("Plane and selection diverged");
+            })
+            .capture("construction-guides")
+            .client("distribute from minimum corner", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                int copies = state.stackCopies;
+                EditorState.StackMode mode = state.stackMode;
+                BlockPos step = state.stackStep;
+                c.afterTest(() -> {
+                    state.stackMode = mode;
+                    state.stackCopies = copies;
+                    state.setStackStep(step);
+                });
+                workspace(screen).selectTool(Tool.STACK);
+                state.stackMode = EditorState.StackMode.LINE;
+                state.stackCopies = 2;
+            })
+            .rightClick(FormaUi.block("last copy", platform.first))
+            .client("fit the copies and change the spacing", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!new BlockPos(-1, 0, -1).equals(state.stackStep()))
+                    throw new AssertionError("Two-copy step " + state.stackStep());
+                state.stackCopies = 1;
+                if (!new BlockPos(-2, 0, -2).equals(state.stackStep()))
+                    throw new AssertionError("Single copy lost its endpoint");
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void distantViewports(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos far = new BlockPos(platform.center.x + 384, platform.center.y, platform.center.z);
+        WorldServer world = helper.getWorld();
+        world.setBlock(far.x, far.y, far.z, Blocks.gold_block);
+        helper.afterTest(() -> world.setBlockToAir(far.x, far.y, far.z));
+        lookingDownAtPlatform(helper).click(FormaUi.label("View"))
+            .click(FormaUi.label("Multiple viewports"))
+            .click(FormaUi.help("add", "Add viewport"))
+            .client("new tab", c -> {
+                Workspace ui = workspace((EditorScreen) c.screen());
+                if (ui.views.active() != 1 || ui.views.count() != 1) throw new AssertionError("Expected new tab");
+            })
+            .click(FormaUi.help("close", "Close active viewport"))
+            .click(FormaUi.help("split", "Split side by side"))
+            .client("aim inactive camera beyond player view distance", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                if (workspace(screen).views.open(1)) throw new AssertionError("Closed tab retained");
+                camera(screen).select(workspace(screen).views.tab(1));
+                camera(screen)
+                    .restoreView(new EditorState.CameraView(far.x + 0.5, far.y + 5, far.z + 0.5, 0, 90, true, 0));
+                camera(screen).select(0);
+            })
+            .awaitClient("both camera areas loaded", c -> {
+                Minecraft mc = Minecraft.getMinecraft();
+                if (mc.theWorld.getBlock(far.x, far.y, far.z) != Blocks.gold_block
+                    || mc.theWorld.getBlock(platform.center.x, platform.center.y, platform.center.z) != Blocks.stone)
+                    throw new AssertionError("Missing camera chunk");
+            })
+            .server("edit distant block", () -> world.setBlock(far.x, far.y, far.z, Blocks.diamond_block))
+            .awaitClient("inactive camera receives block changes", c -> {
+                if (Minecraft.getMinecraft().theWorld.getBlock(far.x, far.y, far.z) != Blocks.diamond_block)
+                    throw new AssertionError("Missing distant update");
+            })
+            .capture("distant")
+            .click(FormaUi.help("focus far", "Activate viewport 3"))
+            .awaitServer("player follows distant camera", () -> {
+                if (Math.abs(
+                    ((net.minecraft.entity.player.EntityPlayerMP) world.playerEntities.get(0)).managedPosX - far.x) > 2)
+                    throw new AssertionError("Waiting for camera change");
+            })
+            .client("original terrain remains visible", c -> {
+                if (Minecraft.getMinecraft().theWorld.getBlock(platform.center.x, platform.center.y, platform.center.z)
+                    != Blocks.stone) throw new AssertionError("Original terrain unloaded");
+            })
+            .capture("refocused")
+            .click(FormaUi.help("focus near", "Activate viewport 1"))
+            .awaitServer("player returns to first camera", () -> {
+                if (Math.abs(
+                    ((net.minecraft.entity.player.EntityPlayerMP) world.playerEntities.get(0)).managedPosX
+                        - platform.center.x)
+                    > 2) throw new AssertionError("Waiting for camera return");
+            })
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Multiple viewports"))
+            .awaitClient("hidden camera releases distant chunk", c -> {
+                if (!(Minecraft.getMinecraft().theWorld
+                    .getChunkFromBlockCoords(far.x, far.z) instanceof net.minecraft.world.chunk.EmptyChunk))
+                    throw new AssertionError("Hidden camera still loaded");
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void viewportTabs(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).rightClick(FormaUi.catalogRow(Tool.SHAPE))
+            .awaitClient("pinning keeps Select active", c -> assertTool(c.screen(), Tool.BOX))
+            .capture("favorite-shape")
+            .rightClick(
+                FormaUi.button("unpin Shape", b -> b.help.startsWith(Tool.SHAPE.title + "\tRight-click to unpin")))
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Multiple viewports"))
+            .click(FormaUi.widget("quad", w -> "Four views".equals(w.tooltip(0, 0))))
+            .awaitClient(
+                "four panes",
+                c -> {
+                    if (workspace((EditorScreen) c.screen()).views.count() != 4)
+                        throw new AssertionError("Expected quad");
+                })
+            .capture("quad")
+            .key(Keyboard.KEY_F4, '\0')
+            .awaitClient("focus uses the whole width", c -> {
+                Workspace ui = workspace(c.screen(EditorScreen.class));
+                if (ui.views.count() != 1 || ui.viewport().x != 0 || ui.viewport().width != ui.input.screen().width)
+                    throw new AssertionError("Expected one full-width camera");
+            })
+            .capture("focus-mode")
+            .escape()
+            .awaitClient("Escape restores the quad and selection", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (workspace(screen).views.count() != 4 || state(screen).selection.count() == 0)
+                    throw new AssertionError("Lost layout or selection");
+            })
+            .rightClick(FormaUi.help("rename second camera", "Activate viewport 2"))
+            .key(Keyboard.KEY_S, 's')
+            .key(Keyboard.KEY_I, 'i')
+            .key(Keyboard.KEY_D, 'd')
+            .key(Keyboard.KEY_E, 'e')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .click(FormaUi.label("side"))
+            .client("turn second camera", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                if (workspace(screen).views.active() != 1) throw new AssertionError("Expected second camera");
+                camera(screen).lookAlong(45, 30);
+            })
+            .click(FormaUi.widget("columns", w -> "Split side by side".equals(w.tooltip(0, 0))))
+            .capture("columns")
+            .click(FormaUi.help("rows", "Split top and bottom"))
+            .capture("rows")
+            .click(FormaUi.help("quad", "Four views"))
+            .rightClick(ClientTarget.of("third pane center", window -> {
+                EditorScreen screen = editor(window);
+                if (screen == null) return null;
+                Workspace ui = workspace(screen);
+                Rectangle area = FormaUi.toScreen(screen, ui, ui.views.pane(2));
+                return new ClickTarget("third pane", area, () -> true);
+            }))
+            .awaitClient("first click picks through the third camera", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                BlockPos first = state(screen).first;
+                if (workspace(screen).views.active() != 2 || first == null || first.y != platform.center.y)
+                    throw new AssertionError("Picked " + first);
+            })
+            .click(FormaUi.help("first camera", "Activate viewport 1"))
+            .awaitClient(
+                "original view retained",
+                c -> {
+                    if (camera((EditorScreen) c.screen()).pitch() < 80) throw new AssertionError("First view moved");
+                })
+            .click(FormaUi.widget("single", w -> "Single view".equals(w.tooltip(0, 0))))
+            .click(FormaUi.help("second camera", "Activate viewport 2"))
+            .awaitClient("second angle retained", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                if (workspace(screen).views.count() != 1 || camera(screen).pitch() != 30)
+                    throw new AssertionError("Second view lost");
+            })
+            .click(FormaUi.help("settings", "Workspace settings"))
+            .click(FormaUi.label("Viewport"))
+            .click(FormaUi.label("Multiple viewports"))
+            .click(FormaUi.label("3D view cube"))
+            .capture("viewport-settings")
+            .click(FormaUi.label("Done"))
+            .awaitClient("second camera fills the viewport", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Workspace ui = workspace(screen);
+                if (ui.activeViewport().y != ui.viewport().y || ui.views.active() != 1 || camera(screen).pitch() != 30)
+                    throw new AssertionError("Expected the active camera without tabs");
+            })
+            .capture("without-tabs-or-cube")
+            .client(
+                "restore appearance",
+                c -> workspace(c.screen(EditorScreen.class)).restoreInterface(ToolPreferences.Interface.DEFAULT))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void keyboardToolPresets(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        int[] expected = new int[1];
+        ClientScenario scenario = lookingDownAtPlatform(helper).client("prepare weighted Paint", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            Material material = state.material;
+            int size = state.brushSize;
+            boolean weighted = state.weightedFill;
+            boolean started = state.fillMixStarted;
+            List<EditorState.MixEntry> mix = List.copyOf(state.fillMix);
+            EditorState.PatternMode mode = state.patternMode;
+            long seed = state.patternSeed;
+            Terrain.Intent intent = state.smoothIntent;
+            c.afterTest(() -> {
+                state.material = material;
+                state.fillMix.clear();
+                state.fillMix.addAll(mix);
+                state.brushSize = size;
+                state.weightedFill = weighted;
+                state.fillMixStarted = started;
+                state.patternMode = mode;
+                state.patternSeed = seed;
+                state.smoothIntent = intent;
+            });
+            workspace(screen).selectTool(Tool.PAINT);
+            state.material = STONE;
+            state.brushSize = 1;
+            state.weightedFill = state.fillMixStarted = true;
+            state.fillMix.clear();
+            state.fillMix.add(new EditorState.MixEntry(new Material("Red wool", "minecraft:wool", 14, null)));
+            state.fillMix.add(new EditorState.MixEntry(new Material("Blue wool", "minecraft:wool", 11, null)));
+            state.fillMix.get(1).weight = 3;
+            state.patternMode = EditorState.PatternMode.RANDOM;
+            state.patternSeed = 42;
+            expected[0] = state.outputPattern()
+                .index(platform.center) == 0 ? 14 : 11;
+        })
+            .click(FormaUi.label("Presets"))
+            .click(FormaUi.help("save Paint", "Save settings in slot 1"))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("prepare Smooth", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                workspace(screen).selectTool(Tool.SMOOTH);
+                EditorState state = state(screen);
+                state.weightedFill = false;
+                state.fillMix.clear();
+                state.smoothIntent = Terrain.Intent.ERODE;
+                state.brushSize = 5;
+            })
+            .click(FormaUi.label("Presets"))
+            .click(FormaUi.help("save Smooth", "Save settings in slot 2"))
+            .key(Keyboard.KEY_ESCAPE, '\0');
+        for (int i = 0; i < 5; i++) {
+            scenario.key(Keyboard.KEY_6, '6')
+                .client("Paint restored", c -> {
+                    assertTool(c.screen(), Tool.PAINT);
+                    EditorState state = state(c.screen(EditorScreen.class));
+                    if (!state.usesFillMix() || state.fillMix.size() != 2
+                        || state.fillMix.get(1).weight != 3
+                        || state.patternSeed != 42
+                        || state.brushSize != 1) throw new AssertionError("Paint settings");
+                    state.smoothIntent = Terrain.Intent.KEEP;
+                })
+                .key(Keyboard.KEY_7, '7')
+                .client("Smooth restored", c -> {
+                    assertTool(c.screen(), Tool.SMOOTH);
+                    assertIntent(c.screen(), Terrain.Intent.ERODE);
+                    if (state(c.screen(EditorScreen.class)).brushSize != 5) throw new AssertionError("Smooth size");
+                });
+        }
+        scenario.server("ten recalls left the platform untouched", () -> platform.assertAll(Blocks.stone))
+            .key(Keyboard.KEY_6, '6')
+            .capture("paint-recalled")
+            .rightClick(FormaUi.block("paint platform", platform.center))
+            .awaitServer("stroke placed the recalled wool variant", () -> {
+                BlockPos pos = platform.center;
+                helper.assertBlockPresent(Blocks.wool, 2, 0, 2);
+                helper.assertEquals(
+                    expected[0],
+                    helper.getWorld()
+                        .getBlockMetadata(pos.x, pos.y, pos.z),
+                    "paint metadata");
+            })
+            .click(FormaUi.member("rail.search", Workspace::toolFilter))
+            .key(Keyboard.KEY_7, '7')
+            .client("focused search consumes the preset key", c -> {
+                assertTool(c.screen(), Tool.PAINT);
+                assertFilter(c.screen(), "7");
+            })
+            .key(Keyboard.KEY_BACK, '\b')
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void worldPropertiesSetStorm(GameTestHelper helper) {
+        WorldServer world = helper.getWorld();
+        WorldInfo info = world.getWorldInfo();
+        long before = world.getWorldTime();
+        boolean raining = info.isRaining();
+        boolean thundering = info.isThundering();
+        helper.afterTest(() -> {
+            world.setWorldTime(before);
+            info.setRaining(raining);
+            info.setThundering(thundering);
+        });
+        FormaUi.openWithoutSelection(
+            ClientTest.scenario(helper)
+                .server("clear weather", () -> {
+                    info.setRaining(false);
+                    info.setThundering(false);
+                }))
+            .capture("workspace")
+            .click(WORLD_PROPERTIES)
+            .awaitClient("Clear sky", c -> FormaUi.assertSelected(c.mainWindow(), "Sunny"))
+            .capture("sunny")
+            .click(FormaUi.label("Rain"))
+            .awaitClient("Rain selected", c -> FormaUi.assertSelected(c.mainWindow(), "Rain"))
+            .capture("rain")
+            .click(FormaUi.label("Storm"))
+            .awaitServer("storm reached the server", () -> {
+                if (!info.isRaining() || !info.isThundering()) {
+                    throw new AssertionError(
+                        "Expected storm, raining=" + info.isRaining() + " thundering=" + info.isThundering());
+                }
+            })
+            .awaitClient("Storm selected in world properties", c -> FormaUi.assertSelected(c.mainWindow(), "Storm"))
+            .capture("storm")
+            .click(FormaUi.help("Clock", "Edit time as"))
+            .key(Keyboard.KEY_9, '9')
+            .key(Keyboard.KEY_0, '0')
+            .key(Keyboard.KEY_0, '0')
+            .key(Keyboard.KEY_0, '0')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitServer("clock accepts ticks", () -> {
+                int time = WorldEnvironment.read(world)
+                    .time();
+                if (time < 9000 || time > 9100) throw new AssertionError("Time of day " + time);
+            })
+            .click(FormaUi.label("Midnight"))
+            .awaitServer("midnight during storm", () -> {
+                int time = WorldEnvironment.read(world)
+                    .time();
+                if (time < 18_000 || time > 18_100) throw new AssertionError("Time of day " + time);
+            })
+            .capture("midnight-storm")
+            .click(FormaUi.label("Sunny"))
+            .awaitClient("Clear night", c -> FormaUi.assertSelected(c.mainWindow(), "Sunny"))
+            .capture("midnight")
+            .key(Keyboard.KEY_RSHIFT, '\0')
+            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void heightmapRoundTripStartsOnlyAPreview(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.setBlock(2, 1, 2, Blocks.stone);
+        helper.afterTest(() -> helper.setBlock(2, 1, 2, Blocks.air));
+        String name = "forma-test-" + java.util.UUID.randomUUID();
+        File folder = new File(Minecraft.getMinecraft().mcDataDir, "heightmaps");
+        File image = new File(folder, name + ".png");
+        boolean createdFolder = !folder.exists();
+        if (image.exists()) throw new AssertionError("Heightmap test file already exists");
+        helper.afterTest(() -> {
+            if (image.exists() && !image.delete()) throw new AssertionError("Could not clean " + image);
+            if (createdFolder) folder.delete(); // Only succeeds if still empty.
+        });
+        selectPlatform(lookingDownAtPlatform(helper), platform).awaitClient("raised center loaded", c -> {
+            BlockPos middle = platform.center;
+            if (Minecraft.getMinecraft().theWorld.getBlock(middle.x, middle.y + 1, middle.z) != Blocks.stone)
+                throw new AssertionError("Center has not reached the client");
+        })
+            .client("include the peak in the active box", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                Material material = state.material;
+                BlockClipboard before = screen.builds()
+                    .clipboard();
+                c.afterTest(() -> {
+                    state.material = material;
+                    screen.builds()
+                        .loadClipboard(before);
+                });
+                state.material = STONE_BRICKS;
+                state.selection.commit(new Cuboid(platform.first, platform.last.add(new BlockPos(0, 1, 0))), false);
+            })
+            .click(FormaUi.label("Schematics"))
+            .click(FormaUi.label("Heightmap…"))
+            .client("name the temporary PNG", c -> {
+                Workspace ui = workspace(c.screen(EditorScreen.class));
+                if (!(ui.input.focusedWidget() instanceof TextField field)) throw new AssertionError("No PNG field");
+                field.set(name);
+            })
+            .capture("heightmap")
+            .click(FormaUi.label("Export active box"))
+            .awaitClient(
+                "PNG exported",
+                c -> { if (!image.isFile() || image.length() == 0) throw new AssertionError("Missing heightmap"); })
+            .click(FormaUi.label("Preview paste"))
+            .awaitClient("stone brick hill in the clipboard", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                assertTool(screen, Tool.CLIPBOARD);
+                BlockClipboard hill = screen.builds()
+                    .clipboard();
+                if (hill == null || !hill.extent.equals(new BlockPos(4, 1, 4)) || hill.cells.size() != 26)
+                    throw new AssertionError("Expected 25 base blocks and a peak");
+                if (hill.cells.stream()
+                    .noneMatch(
+                        cell -> cell.offset.equals(new BlockPos(2, 1, 2)) && cell.block.equals(STONE_BRICKS.block())))
+                    throw new AssertionError("Wrong peak");
+            })
+            .click(FormaUi.button("cancel the heightmap preview", button -> {
+                String label = button.label.get();
+                return "Cancel paste".equals(label) || "Stop placing".equals(label);
+            }))
+            .server("preview and cancel leave the source intact", () -> {
+                platform.assertAll(Blocks.stone);
+                helper.assertBlockPresent(Blocks.stone, 2, 1, 2);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void brushStrokeFeedback(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Point[] point = new Point[1];
+        lookingDownAtPlatform(helper).client("prepare one-block Paint", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            Material material = state.material;
+            int size = state.brushSize;
+            Terrain.Mode sculpt = state.sculptMode;
+            c.afterTest(LwjglInput::release);
+            c.afterTest(() -> {
+                state.material = material;
+                state.brushSize = size;
+                state.sculptMode = sculpt;
+                workspace(screen).restoreInterface(ToolPreferences.Interface.DEFAULT);
+            });
+            workspace(screen).selectTool(Tool.PAINT);
+            state.material = STONE_BRICKS;
+            state.brushSize = 1;
+        })
+            .client("hold the brush over stone", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                point[0] = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.center);
+                if (point[0] == null) throw new AssertionError("Platform center is out of view");
+                LwjglInput.mouse(screen, point[0].x, point[0].y, 1, true);
+            })
+            .awaitClient("one highlighted block in a live stroke", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.stroke != EditorState.Stroke.ACTIVE || state.affected != 1)
+                    throw new AssertionError(state.stroke + " with " + state.affected + " highlighted");
+            })
+            .capture("paint-live")
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("release after cancelling the stroke", c -> {
+                LwjglInput.mouse(c.screen(), point[0].x, point[0].y, 1, false);
+                if (state(c.screen(EditorScreen.class)).stroke != EditorState.Stroke.IDLE)
+                    throw new AssertionError("Stroke did not end");
+            })
+            .server("cancelled stroke left the stone intact", () -> platform.assertAll(Blocks.stone))
+            .client("inspect Raise at high scale", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                workspace(screen).selectTool(Tool.SCULPT);
+                state(screen).sculptMode = Terrain.Mode.RAISE;
+                workspace(screen).scaleStep(3);
+            })
+            .resizeWindow(1280, 720)
+            .awaitClient("compact brush layout", c -> {
+                if (workspace(c.screen(EditorScreen.class)).input.screen().width != 984)
+                    throw new AssertionError("Waiting for compact layout");
+            })
+            .capture("raise-compact")
+            .click(FormaUi.label("Linear"))
+            .awaitClient("linear falloff", c -> FormaUi.assertSelected(c.mainWindow(), "Linear"))
+            .click(FormaUi.label("Flat"))
+            .awaitClient("flat falloff", c -> FormaUi.assertSelected(c.mainWindow(), "Flat"))
+            .click(FormaUi.label("Round"))
+            .click(FormaUi.label("Flatten"))
+            .awaitClient("flatten active", c -> FormaUi.assertSelected(c.mainWindow(), "Flatten"))
+            .capture("flatten-compact")
+            .click(FormaUi.label("Terrace"))
+            .awaitClient("terrace active", c -> FormaUi.assertSelected(c.mainWindow(), "Terrace"))
+            .capture("terrace-compact")
+            .resizeWindow(1920, 1080)
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void smoothIntentAndDistortSettings(GameTestHelper helper) {
+        int[] seed = new int[1];
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .client("open the Smooth Brush", c -> workspace((EditorScreen) c.screen()).selectTool(Tool.SMOOTH))
+            .click(FormaUi.label("Erode"))
+            .awaitClient("Erode chosen", c -> assertIntent(c.screen(), Terrain.Intent.ERODE))
+            .click(FormaUi.label("Build up"))
+            .awaitClient("Build up chosen", c -> assertIntent(c.screen(), Terrain.Intent.BUILD_UP))
+            .capture("smooth-intent")
+            .click(FormaUi.label("Keep volume"))
+            .awaitClient("Keep volume chosen", c -> assertIntent(c.screen(), Terrain.Intent.KEEP))
+            .client("open Generate / Deform", c -> workspace((EditorScreen) c.screen()).selectTool(Tool.DEFORM))
+            .click(FormaUi.label("Distort"))
+            .click(FormaUi.label("Brush"))
+            .awaitClient("Distort brush is ready", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (!state.distorting() || !state.formulaBrush
+                    || state.distort() == null
+                    || !state.distort()
+                        .valid())
+                    throw new AssertionError("Distort brush not ready");
+                seed[0] = state.distortSeed;
+            })
+            .capture("distort")
+            .click(FormaUi.label("New seed"))
+            .awaitClient(
+                "seed changed",
+                c -> {
+                    if (state((EditorScreen) c.screen()).distortSeed == seed[0])
+                        throw new AssertionError("Seed unchanged");
+                })
+            .client("restore Generate", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                state.formulaMode = Formula.Mode.GENERATE;
+                state.formulaBrush = false;
+                state.distortSeed = seed[0];
+            })
+            .key(Keyboard.KEY_RSHIFT, '\0')
+            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void sparseGeneratePreviewReachesBothEndsOfALargeSelection(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        lookingDownAtPlatform(helper).client("generate two thin walls across a large volume", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            String previous = state.generateExpression;
+            Material material = state.material;
+            boolean brush = state.formulaBrush;
+            var mode = state.formulaMode;
+            var coordinates = state.coordinates;
+            c.afterTest(() -> {
+                state.material = material;
+                state.generateExpression = previous;
+                state.formulaBrush = brush;
+                state.formulaMode = mode;
+                state.coordinates = coordinates;
+            });
+            workspace(screen).selectTool(Tool.DEFORM);
+            state.formulaMode = Formula.Mode.GENERATE;
+            state.coordinates = Expression.Coordinates.NORMALIZED;
+            state.formulaBrush = false;
+            state.material = STONE_BRICKS;
+            state.generateExpression = "abs(x) == 1";
+            state.selection.commit(
+                new Cuboid(
+                    platform.center.add(new BlockPos(-16, 1, -32)),
+                    platform.center.add(new BlockPos(16, 64, 31))),
+                false);
+        })
+            .awaitClient("both walls appear before applying", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.targetPreviewStatus.equals("8192 blocks in preview") || state.targetPreviewIncomplete)
+                    throw new AssertionError("Expected both 4096-block walls, got " + state.targetPreviewStatus);
+            })
+            .client(
+                "fill the volume beyond the model budget",
+                c -> state(c.screen(EditorScreen.class)).generateExpression = "1")
+            .awaitClient("no misleading partial model or counts", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.targetPreviewStatus.startsWith("Too many changes") || !state.targetPreviewIncomplete
+                    || state.previewMaterials != null
+                    || c.screen(EditorScreen.class)
+                        .viewport()
+                        .canCompare())
+                    throw new AssertionError(state.targetPreviewStatus);
+            })
+            .client(
+                "change the formula to keep just the far wall",
+                c -> state(c.screen(EditorScreen.class)).generateExpression = "x == 1")
+            .awaitClient("a valid preview replaces the warning", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.targetPreviewStatus.equals("4096 blocks in preview") || state.targetPreviewIncomplete)
+                    throw new AssertionError(state.targetPreviewStatus);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void expressionPreviews(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("generate bricks inside a circle", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            Material material = state.material;
+            String generate = state.generateExpression;
+            String deform = state.deformExpression;
+            int size = state.brushSize;
+            boolean brush = state.formulaBrush;
+            c.afterTest(LwjglInput::release);
+            c.afterTest(() -> {
+                state.material = material;
+                state.generateExpression = generate;
+                state.deformExpression = deform;
+                state.brushSize = size;
+                state.formulaBrush = brush;
+                state.formulaMode = Formula.Mode.GENERATE;
+            });
+            workspace(screen).selectTool(Tool.DEFORM);
+            state.material = STONE_BRICKS;
+            state.formulaBrush = false;
+            state.generateExpression = "x^2 + z^2 < 1";
+            state.deformExpression = "y += 1";
+        })
+            .click(FormaUi.label("Generate"))
+            .awaitClient("only the inner nine blocks change", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
+            })
+            .capture("generate")
+            .client(
+                "leave an incomplete expression",
+                c -> state(c.screen(EditorScreen.class)).generateExpression = "x +")
+            .awaitClient("invalid input clears the ghost", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.isEmpty()) throw new AssertionError(status);
+            })
+            .capture("invalid-expression")
+            .click(FormaUi.label("Go to error"))
+            .key(Keyboard.KEY_1, '1')
+            .awaitClient("typed at the parser column and restored the preview", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.generateExpression.equals("x +1") || state.targetPreviewStatus.isEmpty())
+                    throw new AssertionError(state.generateExpression + " " + state.targetPreviewStatus);
+            })
+            .click(FormaUi.label("Deform"))
+            .awaitClient("sampling air removes the platform in preview only", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("25 blocks in preview")) throw new AssertionError(status);
+                BlockPos pos = platform.center;
+                if (Minecraft.getMinecraft().theWorld.getBlock(pos.x, pos.y, pos.z) != Blocks.stone)
+                    throw new AssertionError("Preview changed the platform");
+            })
+            .capture("deform")
+            .click(FormaUi.label("Brush"))
+            .client("hold a single Deform dab", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                state(screen).brushSize = 1;
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.center);
+                if (point == null) throw new AssertionError("Platform center is out of view");
+                LwjglInput.mouse(screen, point.x, point.y, 1, true);
+            })
+            .awaitClient("live brush preview replaces the selection preview", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.stroke != EditorState.Stroke.ACTIVE
+                    || !state.targetPreviewStatus.equals("1 block in preview"))
+                    throw new AssertionError(state.stroke + " " + state.targetPreviewStatus);
+            })
+            .capture("deform-live")
+            .server("held brush has not written yet", () -> platform.assertAll(Blocks.stone))
+            .client("release the brush", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.center);
+                LwjglInput.mouse(screen, point.x, point.y, 1, false);
+            })
+            .awaitServer("release commits the dab", () -> helper.assertBlockPresent(Blocks.air, 2, 0, 2))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void distortPreviewUsesTheSeededWorldSamples(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.afterTest(() -> {
+            for (int x = 0; x < PLATFORM_SIZE; x++)
+                for (int z = 0; z < PLATFORM_SIZE; z++) helper.setBlock(x, 1, z, Blocks.air);
+        });
+        Cuboid region = new Cuboid(platform.first, platform.last.add(new BlockPos(0, 1, 0)));
+        Map<BlockPos, Block> expected = new HashMap<>();
+        selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("distort the platform and the air directly above it", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                workspace(screen).selectTool(Tool.DEFORM);
+                state.selection.commit(region, false);
+                state.formulaMode = Formula.Mode.DISTORT;
+                state.formulaBrush = false;
+                state.distortScale = 3;
+                state.distortStrength = 2;
+                state.distortSeed = 4242;
+                c.afterTest(() -> {
+                    state.formulaMode = Formula.Mode.GENERATE;
+                    state.distortScale = 8;
+                    state.distortStrength = 3;
+                    state.distortSeed = 1;
+                });
+            })
+            .click(FormaUi.label("New seed"))
+            .awaitClient("preview counts the cells changed by the new seed", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                var world = Minecraft.getMinecraft().theWorld;
+                int changed = 0;
+                for (BlockPos pos : region) {
+                    BlockPos from = state.distort()
+                        .source(pos);
+                    Block sampled = world.getBlock(from.x, from.y, from.z);
+                    expected.put(pos, sampled);
+                    if (sampled != world.getBlock(pos.x, pos.y, pos.z)) changed++;
+                }
+                if (changed == 0 || !state.targetPreviewStatus
+                    .equals(changed == 1 ? "1 block in preview" : changed + " blocks in preview"))
+                    throw new AssertionError("Expected " + changed + " block changes. " + state.targetPreviewStatus);
+            })
+            .click(FormaUi.label("Distort selection"))
+            .awaitServer(
+                "each previewed destination holds its old source block",
+                () -> expected.forEach(
+                    (pos, block) -> helper.assertTrue(
+                        helper.getWorld()
+                            .getBlock(pos.x, pos.y, pos.z) == block,
+                        "distort at " + pos)))
+            .succeed();
+    }
+
+    private static void assertIntent(GuiScreen screen, Terrain.Intent intent) {
+        Terrain.Intent actual = state((EditorScreen) screen).smoothIntent;
+        if (actual != intent) throw new AssertionError("Expected " + intent + ", got " + actual);
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void blockGravityToggleRoundTrip(GameTestHelper helper) {
+        toggleRoundTrip(helper, "Block gravity", WorldProperties::gravityStopped, WorldEnvironment::toggleGravity);
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void liquidFlowToggleRoundTrip(GameTestHelper helper) {
+        toggleRoundTrip(helper, "Liquid flow", WorldProperties::flowStopped, WorldEnvironment::toggleFlow);
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void fireSpreadToggleRoundTrip(GameTestHelper helper) {
+        toggleRoundTrip(helper, "Fire spread", WorldProperties::fireStopped, WorldEnvironment::toggleFire);
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void freezeTimeToggleRoundTrip(GameTestHelper helper) {
+        toggleRoundTrip(helper, "Freeze time", WorldProperties::frozen, WorldEnvironment::toggleDaylight);
+    }
+
+    private static void toggleRoundTrip(GameTestHelper helper, String label, Predicate<WorldProperties> stopped,
+        Consumer<WorldServer> toggle) {
+        WorldServer world = helper.getWorld();
+        boolean before = stopped.test(WorldEnvironment.read(world));
+        helper.afterTest(() -> { if (stopped.test(WorldEnvironment.read(world)) != before) toggle.accept(world); });
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .click(WORLD_PROPERTIES)
+            .click(FormaUi.label(label))
+            .awaitServer(label + " flipped", () -> assertStopped(world, label, stopped, !before))
+            .click(FormaUi.label(label))
+            .awaitServer(label + " restored", () -> assertStopped(world, label, stopped, before))
+            .succeed();
+    }
+
+    private static void assertStopped(WorldServer world, String label, Predicate<WorldProperties> stopped,
+        boolean expected) {
+        if (stopped.test(WorldEnvironment.read(world)) != expected) {
+            throw new AssertionError(label + " stopped should be " + expected);
+        }
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void noonPresetSetsWorldTime(GameTestHelper helper) {
+        WorldServer world = helper.getWorld();
+        long before = world.getWorldTime();
+        helper.afterTest(() -> world.setWorldTime(before));
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .click(WORLD_PROPERTIES)
+            .click(FormaUi.label("Noon"))
+            .awaitServer("time of day is noon", () -> {
+                int time = WorldEnvironment.read(world)
+                    .time();
+                if (time < NOON || time > NOON + 100) throw new AssertionError("Time of day " + time);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void escapeClosesPopupBeforeWorkspace(GameTestHelper helper) {
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .click(WORLD_PROPERTIES)
+            .awaitClient(
+                "popup open",
+                c -> {
+                    if (!workspace((EditorScreen) c.screen()).input.popupOpen()) throw new AssertionError("No popup");
+                })
+            .escape()
+            .awaitClient("popup closed, workspace still open", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (workspace(screen).input.popupOpen()) throw new AssertionError("Popup still open");
+            })
+            .escape()
+            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void toolRailFollowsResize(GameTestHelper helper) {
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .resizeWindow(1280, 800)
+            .awaitClient("display is 1280x800", c -> {
+                Minecraft mc = Minecraft.getMinecraft();
+                if (mc.displayWidth != 1280 || mc.displayHeight != 800) {
+                    throw new AssertionError("Display is " + mc.displayWidth + "x" + mc.displayHeight);
+                }
+            })
+            .click(FormaUi.catalogRow(Tool.SHAPE))
+            .awaitClient("Shape & Path active", c -> assertTool(c.screen(), Tool.SHAPE))
+            .capture("shape-tool")
+            .click(FormaUi.help("interface", "Workspace settings"))
+            .click(FormaUi.label("150%"))
+            .resizeWindow(1280, 720)
+            .awaitClient("scale capped to keep the inspector usable", c -> {
+                Workspace ui = workspace(c.screen(EditorScreen.class));
+                if (ui.input.screen().width != 984 || ui.input.screen().height != 553)
+                    throw new AssertionError("Waiting for compact layout");
+            })
+            .capture("scale-capped")
+            .click(FormaUi.label("High contrast"))
+            .click(FormaUi.label("Done"))
+            .capture("shape-compact")
+            .resizeWindow(1920, 1080)
+            .client(
+                "restore appearance",
+                c -> workspace(c.screen(EditorScreen.class)).restoreInterface(ToolPreferences.Interface.DEFAULT))
+            .awaitClient("restored default layout", c -> {
+                if (workspace(c.screen(EditorScreen.class)).input.screen().width != 1920)
+                    throw new AssertionError("Waiting for default layout");
+            })
+            .escape()
+            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void filterToolsByTyping(GameTestHelper helper) {
+        ClientScenario scenario = FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .click(FormaUi.member("rail.search", Workspace::toolFilter));
+        type(scenario, "flood").awaitClient("filter reads flood", c -> assertFilter(c.screen(), "flood"))
+            .capture("filtered")
+            .click(FormaUi.catalogRow(Tool.FLOOD))
+            .awaitClient("Flood Fill active", c -> assertTool(c.screen(), Tool.FLOOD))
+            .key(Keyboard.KEY_RSHIFT, '\0')
+            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 4000)
+    public static void everyCatalogToolIsSelectable(GameTestHelper helper) {
+        ClientScenario scenario = FormaUi.openWithoutSelection(ClientTest.scenario(helper));
+        for (Tool tool : Tool.values()) {
+            if (tool == Tool.NONE) continue;
+            String term = tool.title.split("\\W")[0].toLowerCase();
+            scenario.click(FormaUi.member("rail.search", Workspace::toolFilter));
+            type(scenario, term).click(FormaUi.catalogRow(tool))
+                .awaitClient(tool.title + " active", c -> assertTool(c.screen(), tool))
+                .click(FormaUi.member("rail.search", Workspace::toolFilter));
+            for (int i = 0; i < term.length(); i++) scenario.key(Keyboard.KEY_BACK, '\b');
+            scenario.awaitClient("filter cleared", c -> assertFilter(c.screen(), ""));
+        }
+        scenario.succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void firstUseHintDismissAndReset(GameTestHelper helper) {
+        ClientTarget dismiss = FormaUi.help("hint.dismiss", "Dismiss hint");
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .client("every tool has a hint built from its shortcuts", c -> {
+                for (Tool tool : Tool.values()) {
+                    if (tool.available && EditorShortcut.toolHint(tool, Keyboard.KEY_RSHIFT)
+                        .isEmpty()) throw new AssertionError("No hint for " + tool);
+                }
+            })
+            .click(FormaUi.help("interface", "Workspace settings"))
+            .click(FormaUi.label("Interface"))
+            .click(FormaUi.label("Restore hints"))
+            .client("select Fill", c -> workspace((EditorScreen) c.screen()).selectTool(Tool.FILL))
+            .awaitClient("Fill hint names the apply key", c -> {
+                String hint = workspace((EditorScreen) c.screen()).activeHint();
+                if (!hint.contains("Enter")) throw new AssertionError("Hint is '" + hint + "'");
+            })
+            .click(dismiss)
+            .awaitClient("hint gone", c -> assertHint(c.screen(), ""))
+            .client("reselect Fill", c -> workspace((EditorScreen) c.screen()).selectTool(Tool.FILL))
+            .client("dismissed hint stays gone", c -> assertHint(c.screen(), ""))
+            .click(FormaUi.help("interface", "Workspace settings"))
+            .click(FormaUi.label("Interface"))
+            .click(FormaUi.label("Restore hints"))
+            .client("reselect Fill again", c -> workspace((EditorScreen) c.screen()).selectTool(Tool.FILL))
+            .awaitClient(
+                "hint returns after reset",
+                c -> {
+                    if (workspace((EditorScreen) c.screen()).activeHint()
+                        .isEmpty()) throw new AssertionError("No hint");
+                })
+            .succeed();
+    }
+
+    private static void assertHint(Object screen, String expected) {
+        String hint = workspace((EditorScreen) screen).activeHint();
+        if (!expected.equals(hint)) throw new AssertionError("Hint is '" + hint + "'");
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void jumpFromNavigateMenu(GameTestHelper helper) {
+        BlockPos target = platform(helper, Blocks.stone).center;
+        lookingDownAtPlatform(helper).click(FormaUi.label("Navigate"))
+            .capture("navigate-menu")
+            .click(FormaUi.label("Jump to block…"))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client(
+                "escape cancels the jump",
+                c -> {
+                    if (workspace((EditorScreen) c.screen()).pickingJump()) throw new AssertionError("Still picking");
+                })
+            .click(FormaUi.label("Navigate"))
+            .click(FormaUi.label("Jump to block…"))
+            .capture("jump-prompt")
+            .click(FormaUi.block("destination", target))
+            .awaitClient("camera lands above clicked block", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                if (workspace(screen).pickingJump() || !camera(screen).block()
+                    .equals(target.add(new BlockPos(0, 2, 0))))
+                    throw new AssertionError("Camera at " + camera(screen).block());
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void flightSpeedSliderDrag(GameTestHelper helper) {
+        int[] before = new int[1];
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .client("start from a slow flight speed", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                before[0] = state.cameraSpeedSteps;
+                c.afterTest(() -> state.cameraSpeedSteps = before[0]);
+                state.cameraSpeedSteps = 4;
+            })
+            .drag(FormaUi.member("footer.speed", Workspace::flightSpeed))
+            .to(window -> {
+                EditorScreen screen = editor(window);
+                Workspace workspace = workspace(screen);
+                Rectangle area = FormaUi.toScreen(screen, workspace, workspace.flightSpeed().bounds);
+                return new Point(area.x + area.width - 1, area.y + area.height / 2);
+            })
+            .overFrames(6)
+            .awaitClient("flight speed at maximum", c -> {
+                int steps = state((EditorScreen) c.screen()).cameraSpeedSteps;
+                if (steps != MAX_FLIGHT_SPEED_STEPS) {
+                    throw new AssertionError("Flight speed steps " + steps + ", expected " + MAX_FLIGHT_SPEED_STEPS);
+                }
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 800)
+    public static void cameraViewsSaveReorderAndDelete(GameTestHelper helper) {
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .client(
+                "start without views",
+                c -> state((EditorScreen) c.screen()).cameraViews.bind(new String[0], lines -> {}))
+            .click(FormaUi.label("Navigate"))
+            .click(FormaUi.label("Camera views…"))
+            .click(FormaUi.label("Save camera"))
+            .click(FormaUi.label("Save camera"))
+            .click(FormaUi.label("Up"))
+            .awaitClient("views saved in order", c -> {
+                List<CameraViews.Named> views = state((EditorScreen) c.screen()).cameraViews.list();
+                if (views.size() != 2 || !views.get(0)
+                    .name()
+                    .equals("View 2")
+                    || !views.get(1)
+                        .name()
+                        .equals("View 1")) {
+                    throw new AssertionError("Views " + views);
+                }
+            })
+            .click(FormaUi.label("Delete"))
+            .click(FormaUi.label("Confirm delete"))
+            .awaitClient("one view left", c -> {
+                List<CameraViews.Named> views = state((EditorScreen) c.screen()).cameraViews.list();
+                if (views.size() != 1 || !views.get(0)
+                    .name()
+                    .equals("View 1")) throw new AssertionError("Views " + views);
+            })
+            .click(FormaUi.label("Go"))
+            .awaitClient(
+                "recall closed the menu",
+                c -> { if (!(c.screen() instanceof EditorScreen)) throw new AssertionError("Workspace closed"); })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void wheelZoomsTowardBlock(GameTestHelper helper) {
+        BlockPos center = platform(helper, Blocks.stone).center;
+        double[] before = new double[1];
+        lookingDownAtPlatform(helper).client("note camera distance", c -> before[0] = distance(c.screen(), center))
+            .scroll(FormaUi.block("platform center", center), 120)
+            .awaitClient("camera moved closer", c -> {
+                double after = distance(c.screen(), center);
+                if (after >= before[0] - 0.5) {
+                    throw new AssertionError("Camera distance " + after + ", was " + before[0]);
+                }
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void pickerKeyboard(GameTestHelper helper) {
+        ClientScenario scenario = FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .client("set output to stone bricks", WorkspaceTests::armChips)
+            .click(FILL_OUTPUT)
+            .capture("picker-initial");
+        type(scenario, "stonebrick").key(Keyboard.KEY_TAB, '\0')
+            .key(Keyboard.KEY_HOME, '\0')
+            .capture("picker-focus")
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("confirm the highlighted block", c -> {
+                Material material = state((EditorScreen) c.screen()).material;
+                if (!material.registry.equals("minecraft:stonebrick") || material.metadata == 0)
+                    throw new AssertionError(material.identity());
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void browseReplaceDifferences(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.cobblestone);
+        BlockPos pos = platform.center;
+        ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("prepare replacement", c -> {
+                armChips(c);
+                EditorState state = state(c.screen(EditorScreen.class));
+                int opacity = state.previewOpacity;
+                c.afterTest(LwjglInput::release);
+                c.afterTest(() -> {
+                    state.fillDifferences = false;
+                    state.previewOpacity = opacity;
+                });
+            })
+            .awaitClient("replacement ready", WorkspaceTests::assertComparableFill)
+            .resizeWindow(680, 410)
+            .click(FormaUi.label("Swap"))
+            .awaitClient("swapped pair has no matches", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.material != COBBLESTONE || state.replaceSources.get(0).material != STONE_BRICKS
+                    || screen.builds()
+                        .impact() == null
+                    || screen.builds()
+                        .impact()
+                        .matched() != 0
+                    || screen.builds()
+                        .canFill())
+                    throw new AssertionError("Stale Replace preview");
+            })
+            .capture("swap-compact")
+            .click(FormaUi.label("Swap"))
+            .awaitClient("swap restores the preview", WorkspaceTests::assertComparableFill)
+            .click(FormaUi.label("View"))
+            .capture("difference-menu")
+            .click(FormaUi.label("Preview differences"))
+            .resizeWindow(1920, 1080)
+            .client("adjust difference opacity", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', true))
+            .scroll(FormaUi.label("Show original"), -120)
+            .client("hold over differences", c -> {
+                LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', false);
+                holdOriginal(c, true);
+            })
+            .click(FILL_OUTPUT)
+            .awaitClient(
+                "picker releases the hold",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).original)
+                        throw new AssertionError("Still showing original");
+                })
+            .client("release while editing the search", c -> holdOriginal(c, false))
+            .resizeWindow(680, 410);
+        type(scenario, "bookshelf").key(Keyboard.KEY_DOWN, '\0')
+            .key(Keyboard.KEY_O, 'o')
+            .awaitClient("show the candidate texture over differences", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Waiting for the textured candidate");
+                if (state(screen).original || state(screen).material != STONE_BRICKS || !state(screen).fillDifferences)
+                    throw new AssertionError("Picker changed the chosen material or view");
+            })
+            .capture("compact-browse-over-differences")
+            .client("leave the tile", c -> LwjglInput.move(c.screen(), 1, 1))
+            .awaitClient("leaving restores differences", c -> {
+                if (MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Candidate survived pointer exit");
+            })
+            .client("hover the first result", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Workspace ui = workspace(screen);
+                Rect grid = ui.input.focusedWidget().bounds;
+                Rectangle tile = FormaUi.toScreen(screen, ui, new Rect(grid.x, grid.y, 40, 40));
+                LwjglInput.move(screen, (int) tile.getCenterX(), (int) tile.getCenterY());
+            })
+            .awaitClient("hover restores the texture", c -> {
+                if (!MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("No hover preview");
+            })
+            .resizeWindow(1920, 1080)
+            .escape()
+            .awaitClient("cancel restores the chosen edit", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.original || !state.fillDifferences
+                    || state.material != STONE_BRICKS
+                    || state.previewOpacity != 70
+                    || state.selection.count() != 25
+                    || MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Wrong result after cancel");
+                assertComparableFill(c);
+            })
+            .capture("restored-differences")
+            .awaitServer("no writes while browsing", () -> platform.assertAll(Blocks.cobblestone))
+            .click(FormaUi.label("Replace 25"))
+            .awaitServer("apply uses the chosen output", () -> platform.assertAll(Blocks.stonebrick))
+            .awaitClient(
+                "undo available",
+                c -> {
+                    if (!c.screen(EditorScreen.class)
+                        .builds()
+                        .canRecoverResult()) throw new AssertionError("No undo");
+                })
+            .click(FormaUi.button("Undo toast", b -> b.primary && "Undo".equals(b.label.get())))
+            .awaitServer("undo restores the platform", () -> platform.assertAll(Blocks.cobblestone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void browseReplaceOutput(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.cobblestone);
+        BlockPos pos = platform.center;
+        ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("start with a no-op Replace", c -> {
+                armChips(c);
+                state(c.screen(EditorScreen.class)).material = COBBLESTONE;
+            })
+            .awaitClient("no blocks would change", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (screen.builds()
+                    .impact() == null || screen.builds()
+                        .canFill())
+                    throw new AssertionError("Waiting for the committed preview");
+            })
+            .click(FILL_OUTPUT);
+        type(scenario, "bookshelf").key(Keyboard.KEY_DOWN, '\0')
+            .awaitClient("focused output replaces cobblestone only in the preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Original block still visible");
+                if (state(screen).material != COBBLESTONE || screen.builds()
+                    .canFill()
+                    || screen.builds()
+                        .impact() == null
+                    || screen.builds()
+                        .impact()
+                        .changes() != 0)
+                    throw new AssertionError("Browsing changed the committed edit");
+            })
+            .capture("browse-replace")
+            .escape()
+            .awaitClient("cancel restores the platform", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (workspace(screen).input.popupOpen() || state(screen).material != COBBLESTONE
+                    || MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Candidate survived Escape");
+            })
+            .click(FILL_OUTPUT)
+            .key(Keyboard.KEY_DOWN, '\0')
+            .awaitClient("preview the same search again", c -> {
+                if (!MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Waiting for the bookshelf preview");
+            })
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("Enter chooses the displayed block without applying", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState.Impact impact = screen.builds()
+                    .impact();
+                if (workspace(screen).input.popupOpen()
+                    || !"minecraft:bookshelf".equals(state(screen).material.registry)
+                    || impact == null
+                    || impact.changes() != 25
+                    || !screen.builds()
+                        .canFill())
+                    throw new AssertionError("Chosen output has impact " + impact);
+            })
+            .awaitServer("no world writes", () -> platform.assertAll(Blocks.cobblestone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void workspaceActions(GameTestHelper helper) {
+        ClientScenario scenario = FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .click(FormaUi.label("Shortcuts"))
+            .awaitClient(
+                "shortcut search has focus",
+                c -> {
+                    if (!workspace((EditorScreen) c.screen()).editingText())
+                        throw new AssertionError("Search not focused");
+                })
+            .key(Keyboard.KEY_TAB, '\0')
+            .key(Keyboard.KEY_RIGHT, '\0')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient(
+                "mouse chord is fixed",
+                c -> {
+                    if (workspace((EditorScreen) c.screen()).capturingKey())
+                        throw new AssertionError("Fixed key captured");
+                })
+            .capture("shortcut-focus")
+            .key(Keyboard.KEY_END, '\0')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient(
+                "keyboard chord can be edited",
+                c -> {
+                    if (!workspace((EditorScreen) c.screen()).capturingKey()) throw new AssertionError("No capture");
+                })
+            .escape()
+            .escape()
+            .click(FormaUi.member("rail.search", Workspace::toolFilter));
+        type(scenario, "drain").capture("rail-drain")
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("Drain from rail", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (state.tool != Tool.SURFACE || state.surfaceMode != EditorState.SurfaceMode.DRAIN)
+                    throw new AssertionError("Drain");
+                state.surfaceMode = EditorState.SurfaceMode.FILL;
+            })
+            .click(FormaUi.label("All Tools"));
+        type(scenario, "drain").capture("catalog-drain")
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("Drain from catalog", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (state.tool != Tool.SURFACE || state.surfaceMode != EditorState.SurfaceMode.DRAIN)
+                    throw new AssertionError("Drain");
+                state.surfaceMode = EditorState.SurfaceMode.FILL;
+            })
+            .click(FormaUi.label("File"))
+            .click(FormaUi.label("Guide first edit"))
+            .capture("guide")
+            .click(
+                FormaUi.button("Select menu", button -> "Select".equals(button.label.get()) && button.help.isEmpty()))
+            .click(FormaUi.label("Named selections…"))
+            .capture("named-selections")
+            .escape()
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void guidedRoad(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Map<BlockPos, BlockVariant> preview = new HashMap<>();
+        helper.afterTest(
+            () -> {
+                for (BlockPos pos : preview.keySet()) helper.getWorld()
+                    .setBlockToAir(pos.x, pos.y, pos.z);
+            });
+        lookingDownAtPlatform(helper).client("choose a stone brick surface", c -> {
+            EditorState state = state(c.screen(EditorScreen.class));
+            Material original = state.material;
+            boolean pathMode = state.pathMode;
+            BlockPath path = state.path;
+            var deck = state.deck;
+            c.afterTest(() -> {
+                state.clearShape();
+                state.pathMode = pathMode;
+                state.path = path;
+                state.deck = deck;
+                state.material = original;
+            });
+            state.material = STONE_BRICKS;
+        })
+            .click(FormaUi.label("File"))
+            .click(FormaUi.label("Road guide"))
+            .capture("road-start")
+            .click(FormaUi.label("Change block"))
+            .key(Keyboard.KEY_ESCAPE, (char) 0)
+            .rightClick(FormaUi.block("entrance", platform.block(0, 2)))
+            .rightClick(FormaUi.block("exit", platform.block(4, 2)))
+            .awaitClient("road is ready to review", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                assertPins(screen, 2, 1);
+                if (state.deck == null || !screen.builds()
+                    .canPlaceShape()) throw new AssertionError("Waiting for road");
+                preview.putAll(state.pathCells(256));
+                if (!STONE_BRICKS.block()
+                    .equals(preview.get(platform.at(2, 2)))) throw new AssertionError("Missing surface");
+            })
+            .awaitServer("preview has not placed any blocks", () -> assertDeck(helper, platform, Map.of()))
+            .key(Keyboard.KEY_ESCAPE, (char) 0)
+            .awaitClient("Escape clears the draft", c -> assertPins(c.screen(), 0, -1))
+            .client("undo the clear", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("both pins and focus return", c -> assertPins(c.screen(), 2, 1))
+            .click(FormaUi.label("Clear pins"))
+            .click(FormaUi.label("Restore 2 pins"))
+            .awaitClient("restored draft keeps the same deck", c -> {
+                assertPins(c.screen(), 2, 1);
+                if (!preview.equals(state(c.screen(EditorScreen.class)).pathCells(256)))
+                    throw new AssertionError("Restored road differs from the original");
+            })
+            .capture("road-review")
+            .click(FormaUi.label("Place path"))
+            .awaitServer("road matches preview", () -> assertDeck(helper, platform, preview))
+            .awaitClient(
+                "road can be undone",
+                c -> {
+                    if (!c.screen(EditorScreen.class)
+                        .builds()
+                        .completedRoad()) throw new AssertionError("Waiting for placement");
+                })
+            .capture("road-done")
+            .click(FormaUi.label("Undo road"))
+            .awaitServer("undo restores the platform", () -> assertDeck(helper, platform, Map.of()))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 800)
+    public static void chooseNextActionAfterBox(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform)
+            .awaitClient(
+                "selection stays in Select",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).tool != Tool.BOX)
+                        throw new AssertionError("Switched too early");
+                })
+            .resizeWindow(1024, 600)
+            .capture("box-actions")
+            .click(FormaUi.label("Fill…"))
+            .awaitClient("Fill opens the output picker", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).tool != Tool.FILL || !workspace(screen).input.popupOpen())
+                    throw new AssertionError("Expected output picker");
+            })
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .awaitClient(
+                "Escape returns to the box",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).tool != Tool.BOX) throw new AssertionError("Still filling");
+                })
+            .click(FormaUi.label("Replace…"))
+            .click(FormaUi.help("dismiss source picker", "Close block picker"))
+            .awaitClient(
+                "closing Replace also keeps the box",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).tool != Tool.BOX)
+                        throw new AssertionError("Still replacing");
+                })
+            .client("set up a repeat replacement", c -> {
+                var state = state(c.screen(EditorScreen.class));
+                var previous = state.material;
+                boolean replacing = state.replacing;
+                state.replaceSources.add(new EditorState.MatchEntry(COBBLESTONE));
+                state.material = STONE_BRICKS;
+                c.afterTest(() -> {
+                    state.material = previous;
+                    state.replacing = replacing;
+                    state.replaceSources.clear();
+                });
+            })
+            .capture("box-repeat-replace")
+            .click(FormaUi.label("Replace…"))
+            .capture("replace-output")
+            .click(FormaUi.label("Change output"))
+            .awaitClient(
+                "Change output opens the picker",
+                c -> {
+                    if (!workspace(c.screen(EditorScreen.class)).input.popupOpen())
+                        throw new AssertionError("Missing output picker");
+                })
+            .key(Keyboard.KEY_ESCAPE, (char) 0)
+            .click(FormaUi.help("back to selection", "Back to selection without applying"))
+            .awaitServer("preview preserves all blocks", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void guidedFirstEdit(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        ClientScenario scenario = lookingDownAtPlatform(helper).client("remember the current output", c -> {
+            EditorState state = state((EditorScreen) c.screen());
+            Material original = state.material;
+            boolean weighted = state.weightedFill;
+            boolean replacing = state.replacing;
+            Fill.Mode mode = state.fillMode;
+            c.afterTest(() -> {
+                state.material = original;
+                state.weightedFill = weighted;
+                state.replacing = replacing;
+                state.fillMode = mode;
+            });
+        })
+            .click(FormaUi.help("interface", "Workspace settings"))
+            .click(FormaUi.label("Interface"))
+            .click(FormaUi.label("Restore hints"))
+            .capture("guide-entry")
+            .click(FormaUi.help("start first edit", "Select, fill and undo a region"))
+            .capture("guide-select");
+        Point[] choose = new Point[1];
+        selectPlatform(scenario, platform).capture("guide-material")
+            .client(
+                "remember the center of the picker button",
+                c -> choose[0] = FormaUi.centerOfHelp("Continue the first edit")
+                    .apply(c.mainWindow()))
+            .click(FormaUi.label("Choose fill block"))
+            .key(Keyboard.KEY_ESCAPE, (char) 0)
+            .awaitClient("cancellation returns to the same selection", c -> {
+                EditorState s = state(c.screen(EditorScreen.class));
+                if (s.tool != Tool.BOX || s.selection.count() != 25) throw new AssertionError("Lost selection");
+            })
+            .capture("guide-cancel")
+            .client("click the same point again", c -> {
+                Point p = choose[0];
+                LwjglInput.mouse(c.screen(), p.x, p.y, 0, true);
+                LwjglInput.mouse(c.screen(), p.x, p.y, 0, false);
+            })
+            .awaitClient(
+                "retry opens the picker",
+                c -> {
+                    if (!workspace(c.screen(EditorScreen.class)).input.popupOpen())
+                        throw new AssertionError("No picker");
+                })
+            .awaitServer("retry did not apply the default", () -> platform.assertAll(Blocks.stone));
+        type(scenario, "cobblestone").key(Keyboard.KEY_DOWN, '\0')
+            .key(Keyboard.KEY_HOME, '\0')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("guided preview", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || impact.changes() != 25) throw new AssertionError("Preview " + impact);
+            })
+            .capture("guide-review")
+            .click(FormaUi.help("interface", "Workspace settings"))
+            .click(FormaUi.label("150%"))
+            .click(FormaUi.label("Done"))
+            .resizeWindow(1440, 810)
+            .awaitClient("150% fits at the minimum workspace size", c -> {
+                Workspace ui = workspace(c.screen(EditorScreen.class));
+                Minecraft mc = Minecraft.getMinecraft();
+                if (ui.scale(mc.displayWidth, mc.displayHeight) != 1.5 || ui.input.screen().width != 960
+                    || ui.input.screen().height != 540) throw new AssertionError("Waiting for scaled layout");
+            })
+            .client(
+                "exclude stone from the fill",
+                c -> state(c.screen(EditorScreen.class)).globalMask.blocks.add(new EditorState.MatchEntry(COBBLESTONE)))
+            .awaitClient("guide reports a blocked fill", c -> {
+                EditorState.Impact impact = c.screen(EditorScreen.class)
+                    .builds()
+                    .impact();
+                if (impact == null || impact.masked() != 25) throw new AssertionError("Waiting for mask");
+            })
+            .click(FormaUi.label("Edit mask"))
+            .capture("guide-mask-150")
+            .click(FormaUi.label("Use mask for Fill / Replace"))
+            .awaitClient("compact mask controls restore the preview", c -> {
+                EditorState.Impact impact = c.screen(EditorScreen.class)
+                    .builds()
+                    .impact();
+                if (impact == null || impact.changes() != 25) throw new AssertionError("Waiting for preview");
+            })
+            .client("clear test mask", c -> state(c.screen(EditorScreen.class)).globalMask.clear())
+            .click(FormaUi.label("Use mask for Fill / Replace"))
+            .capture("guide-review-150")
+            .click(FormaUi.label("Fill 25"))
+            .awaitServer("first fill", () -> platform.assertAll(Blocks.cobblestone))
+            .awaitClient("client received the edit and updated the preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState.Impact impact = screen.builds()
+                    .impact();
+                if (!screen.builds()
+                    .completedFill() || impact == null || impact.changes() != 0)
+                    throw new AssertionError("Waiting for completed fill");
+            })
+            .capture("guide-complete-150")
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitServer("Enter keeps the completed edit", () -> platform.assertAll(Blocks.cobblestone))
+            .resizeWindow(1920, 1080)
+            .client(
+                "restore default scale",
+                c -> workspace(c.screen(EditorScreen.class)).restoreInterface(ToolPreferences.Interface.DEFAULT))
+            .awaitClient("default layout restored", c -> {
+                if (workspace(c.screen(EditorScreen.class)).input.screen().width != 1920)
+                    throw new AssertionError("Waiting for default layout");
+            })
+            .capture("guide-complete")
+            .click(FormaUi.label("Undo first edit"))
+            .awaitServer("guided undo restored the platform", () -> platform.assertAll(Blocks.stone))
+            .awaitClient("undo reveals the restored world, with the original box selected", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState s = state(screen);
+                if (screen.builds()
+                    .completedFill() || s.tool != Tool.BOX
+                    || s.selection.count() != 25) throw new AssertionError("Waiting for undo");
+            })
+            .capture("guide-undone")
+            .click(FormaUi.label("Try another block"));
+        chooseSecondFill(scenario, platform);
+    }
+
+    private static void chooseSecondFill(ClientScenario scenario, Platform platform) {
+        type(scenario, "cobblestone").key(Keyboard.KEY_DOWN, (char) 0)
+            .key(Keyboard.KEY_HOME, (char) 0)
+            .key(Keyboard.KEY_RETURN, (char) 13)
+            .awaitClient("second preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (workspace(screen).input.popupOpen() || !screen.builds()
+                    .canCompareFill()) throw new AssertionError("Waiting for a chosen block");
+            })
+            .capture("ordinary-preview")
+            .click(FormaUi.help("back to box", "Back to selection without applying"))
+            .awaitServer("Back preserves the restored blocks", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void fillDifferenceView(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        for (int z = 0; z < PLATFORM_SIZE; z++) helper.setBlock(1, 0, z, Blocks.air);
+        helper.setBlock(0, 0, 2, Blocks.stonebrick);
+        helper.setBlock(2, 0, 2, Blocks.cobblestone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("mix brick and air across the platform", c -> {
+            armChips(c);
+            EditorState state = state(c.screen(EditorScreen.class));
+            if (state.fillDifferences) throw new AssertionError("Differences must be opt-in");
+            EditorState.PatternMode mode = state.patternMode;
+            BlockPos from = state.gradientFrom, to = state.gradientTo;
+            boolean weighted = state.weightedFill, started = state.fillMixStarted;
+            List<EditorState.MixEntry> mix = List.copyOf(state.fillMix);
+            c.afterTest(() -> {
+                state.fillDifferences = state.original = false;
+                state.patternMode = mode;
+                state.gradientFrom = from;
+                state.gradientTo = to;
+                state.weightedFill = weighted;
+                state.fillMixStarted = started;
+                state.fillMix.clear();
+                state.fillMix.addAll(mix);
+            });
+            state.replacing = false;
+            state.fillMix.clear();
+            state.fillMix.add(mix("minecraft:stonebrick", 2));
+            state.fillMix.add(mix("minecraft:air", 1));
+            state.weightedFill = state.fillMixStarted = true;
+            state.patternMode = EditorState.PatternMode.GRADIENT;
+            state.gradientFrom = platform.first;
+            state.gradientTo = platform.block(4, 0);
+            state.globalMask.blocks.add(new EditorState.MatchEntry(COBBLESTONE));
+            state.globalMask.except = true;
+        })
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Preview differences"))
+            .awaitClient("five additions, eight replacements and ten removals", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState.Impact impact = screen.builds()
+                    .impact();
+                if (!state(screen).fillDifferences || impact == null
+                    || !impact.complete()
+                    || impact.changes() != 23
+                    || impact.masked() != 1) throw new AssertionError("Mixed changes " + impact);
+            })
+            .capture("fill-differences")
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Multiple viewports"))
+            .click(FormaUi.help("split", "Split side by side"))
+            .capture("difference-split")
+            .client("compare with original", c -> state(c.screen(EditorScreen.class)).original = true)
+            .capture("difference-original")
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Multiple viewports"))
+            .client("include an unloaded part", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.original = state.weightedFill = false;
+                BlockPos distant = platform.first.add(new BlockPos(10000, 0, 0));
+                state.selection.commit(new Cuboid(distant, distant), true);
+            })
+            .awaitClient("no stale local differences", c -> {
+                EditorState.Impact impact = c.screen(EditorScreen.class)
+                    .builds()
+                    .impact();
+                if (impact == null || !impact.unloaded() || impact.changes() != 0)
+                    throw new AssertionError("Incomplete difference " + impact);
+            })
+            .capture("difference-unloaded")
+            .client("fill the entire model budget in air", c -> {
+                BlockPos start = platform.first.add(new BlockPos(-32, 16, -32));
+                state(c.screen(EditorScreen.class)).selection
+                    .commit(new Cuboid(start, start.add(new BlockPos(63, 31, 63))), false);
+            })
+            .awaitClient("complete shell at the model limit", c -> {
+                EditorState.Impact impact = c.screen(EditorScreen.class)
+                    .builds()
+                    .impact();
+                if (impact == null || !impact.complete() || impact.changes() != 131072)
+                    throw new AssertionError("Large difference " + impact);
+            })
+            .client("replace only stone", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.selection.commit(new Cuboid(platform.first, platform.last), false);
+                state.replacing = true;
+                state.replaceSources.clear();
+                state.replaceSources.add(new EditorState.MatchEntry(STONE));
+            })
+            .awaitClient("only matching blocks change", c -> {
+                EditorState.Impact impact = c.screen(EditorScreen.class)
+                    .builds()
+                    .impact();
+                if (impact == null || impact.changes() != 18) throw new AssertionError("Replace " + impact);
+            })
+            .capture("replace-differences")
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Preview differences"))
+            .awaitClient("textured ghosts hide replaced stone again", c -> {
+                BlockPos p = platform.first;
+                if (state(c.screen(EditorScreen.class)).fillDifferences
+                    || !MoveHiding.hides(Minecraft.getMinecraft().theWorld, p.x, p.y, p.z))
+                    throw new AssertionError("Waiting for textured preview");
+            })
+            .capture("difference-textured")
+            .server("preview left the platform alone", () -> {
+                helper.assertBlockPresent(Blocks.stone, 0, 0, 0);
+                helper.assertBlockPresent(Blocks.air, 1, 0, 0);
+                helper.assertBlockPresent(Blocks.stone, 4, 0, 0);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void fillPreviewLimits(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Cuboid local = new Cuboid(platform.first, platform.last);
+        BlockPos distant = platform.first.add(new BlockPos(10000, 0, 0));
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("include an unloaded chunk", c -> {
+            armChips(c);
+            EditorState state = state((EditorScreen) c.screen());
+            state.replacing = false;
+            state.selection.commit(new Cuboid(distant, distant), true);
+        })
+            .awaitClient("no partial result for unloaded chunks", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || !impact.unloaded() || impact.changes() != 0)
+                    throw new AssertionError("Unloaded preview " + impact);
+            })
+            .capture("unloaded-fill")
+            .client(
+                "exceed the model budget",
+                c -> state((EditorScreen) c.screen()).selection
+                    .commit(new Cuboid(platform.first, platform.first.add(new BlockPos(159, 79, 159))), false))
+            .awaitClient("bounds only", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || !impact.limited() || impact.changes() != 0)
+                    throw new AssertionError("Oversized preview " + impact);
+            })
+            .capture("large-fill")
+            .click(FormaUi.label("Review fill…"))
+            .capture("review-large-fill")
+            .click(FormaUi.label("Cancel"))
+            .client("restore local selection", c -> state((EditorScreen) c.screen()).selection.commit(local, false))
+            .awaitClient("exact preview restored", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || !impact.complete() || impact.changes() != 25)
+                    throw new AssertionError("Local preview " + impact);
+            })
+            .capture("local-fill")
+            .click(FormaUi.label("Fill 25"))
+            .awaitServer("server agrees with restored preview", () -> platform.assertAll(Blocks.stonebrick))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void regionErasePreviewLimits(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Cuboid local = new Cuboid(platform.first, platform.last);
+        // Other scenarios can leave platforms at the same elevation within the wide scan.
+        // Select the full volume below them and only our own fixture at the surface.
+        Cuboid large = new Cuboid(
+            platform.first.add(new BlockPos(-58, -48, -76)),
+            platform.first.add(new BlockPos(57, -1, 75)));
+        int expected = 25 + 5 * 7 * 4096;
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("preview the entire erase region", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.ERASE);
+            EditorState state = state(screen);
+            state.eraseMode = Erase.Mode.REGION;
+            state.eraseMatch = false;
+            state.selection.commit(List.of(large, local), false);
+            // The test world is void. Supply a dense layer below the platform only on this client.
+            int layer = (platform.first.y >> 4) - 1;
+            for (int sx = 0; sx < 5; sx++) for (int sz = 0; sz < 7; sz++) {
+                int x = ((large.min.x + 15) & ~15) + 16 * sx;
+                int z = ((large.min.z + 15) & ~15) + 16 * sz;
+                ExtendedBlockStorage[] storage = Minecraft.getMinecraft().theWorld.getChunkFromBlockCoords(x, z)
+                    .getBlockStorageArray();
+                ExtendedBlockStorage old = storage[layer];
+                ExtendedBlockStorage stone = new ExtendedBlockStorage(layer * 16, true);
+                for (int i = 0; i < 4096; i++) stone.func_150818_a(i & 15, i >> 8, i >> 4 & 15, Blocks.stone);
+                storage[layer] = stone;
+                c.afterTest(() -> storage[layer] = old);
+            }
+        })
+            .awaitClient("complete highlight beyond the model limit", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals(expected + " blocks in preview"))
+                    throw new AssertionError(expected + " vs " + status);
+            })
+            .capture("large-erase")
+            .client("filter by variant and height", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.material = STONE;
+                state.eraseMatch = true;
+                state.globalMask.minY = platform.first.y;
+            })
+            .awaitClient("only the top platform matches", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("25 blocks in preview")) throw new AssertionError(status);
+            })
+            .capture("filtered-erase")
+            .server("change one matching block", () -> helper.setBlock(2, 0, 2, Blocks.gold_block))
+            .awaitClient("world change refreshes the shell", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("24 blocks in preview")) throw new AssertionError(status);
+            })
+            .client("include an unloaded chunk", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.eraseMatch = false;
+                state.globalMask.clear();
+                state.selection.commit(local, false);
+                BlockPos distant = platform.first.add(new BlockPos(10000, 0, 0));
+                state.selection.commit(new Cuboid(distant, distant), true);
+            })
+            .awaitClient("unloaded chunks suppress the local fragment", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("Unloaded chunks · Erase whole selection")) throw new AssertionError(status);
+            })
+            .capture("unloaded-erase")
+            .client("restore local selection", c -> state(c.screen(EditorScreen.class)).selection.commit(local, false))
+            .awaitClient("exact preview returns", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("25 blocks in preview")) throw new AssertionError(status);
+            })
+            .capture("local-erase")
+            .click(FormaUi.label("Erase selection"))
+            .awaitServer("the whole platform was erased", () -> platform.assertAll(Blocks.air))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void partialImpact(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.setBlock(2, 0, 2, Blocks.cobblestone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("mask one source variant", c -> {
+            armChips(c);
+            EditorState state = state((EditorScreen) c.screen());
+            state.replaceSources.add(new EditorState.MatchEntry(STONE));
+            state.globalMask.blocks.add(new EditorState.MatchEntry(STONE));
+        })
+            .awaitClient("one masked and 24 editable", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || impact.matched() != 25 || impact.masked() != 1 || impact.changes() != 24)
+                    throw new AssertionError("Partial mask " + impact);
+            })
+            .capture("partial-mask")
+            .click(FormaUi.label("Replace 24"))
+            .awaitServer("24 changes and center protected", () -> {
+                for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++) {
+                    TestPos pos = helper.absolute(x, 0, z);
+                    if (helper.getWorld()
+                        .getBlock(pos.x(), pos.y(), pos.z())
+                        != (x == 2 && z == 2 ? Blocks.cobblestone : Blocks.stonebrick))
+                        throw new AssertionError("Unexpected result at " + pos);
+                }
+            })
+            .client("select a distant unloaded chunk", c -> {
+                BlockPos pos = new BlockPos(900000, 64, 900000);
+                state((EditorScreen) c.screen()).selection.commit(new Cuboid(pos, pos), false);
+            })
+            .awaitClient("unloaded is not a known zero", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || !impact.unloaded() || impact.complete())
+                    throw new AssertionError("Unloaded preview " + impact);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void targetPreviewControls(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos pin = platform.center;
+        ClientScenario scenario = lookingDownAtPlatform(helper).client("pin a matching flood over stone", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            c.afterTest(LwjglInput::release);
+            c.afterTest(() -> {
+                state.fillDifferences = false;
+                state.globalMask.clear();
+                state.floodMode = Flood.Mode.RECURSIVE;
+                state.floodRadius = 8;
+                state.floodDepth = 5;
+            });
+            workspace(screen).selectTool(Tool.FLOOD);
+            state.floodMode = Flood.Mode.MATCHING;
+            state.floodRadius = state.floodDepth = 1;
+            state.material = STONE_BRICKS;
+            state.globalMask.solid = true;
+            state.editPin = pin;
+        })
+            .awaitClient("five modeled replacements", c -> {
+                assertFiveBlockPreview(c.screen());
+                assertHidden(pin, true);
+            })
+            .client("hold differences", c -> LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', true))
+            .awaitClient("markers on original terrain", c -> {
+                if (!state(c.screen(EditorScreen.class)).fillDifferences) throw new AssertionError("Missing markers");
+                assertHidden(pin, false);
+            })
+            .capture("flood-differences")
+            .client("compare without dropping the pin", c -> holdOriginal(c, true))
+            .capture("flood-original")
+            .escape()
+            .client("Escape cancels only the holds", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.original || state.fillDifferences || !pin.equals(state.editPin) || !state.globalMask.solid)
+                    throw new AssertionError("Lost target or mask");
+                holdOriginal(c, false);
+                LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', false);
+            })
+            .awaitClient("models restored", c -> assertHidden(pin, true))
+            .client("pin differences", WorkspaceTests::toggleDifferences)
+            .awaitClient("texture hidden again", c -> assertHidden(pin, false))
+            .resizeWindow(680, 410)
+            .capture("flood-differences-compact")
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Multiple viewports"))
+            .click(FormaUi.help("split", "Split side by side"))
+            .click(FormaUi.help("flood output", "Choose a block from the palette"));
+        type(scenario, "bookshelf").key(Keyboard.KEY_DOWN, '\0')
+            .awaitClient("candidate replaces markers without changing the pinned output", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.material != STONE_BRICKS || !pin.equals(state.editPin)
+                    || !state.fillDifferences
+                    || workspace(screen).views.count() != 2) throw new AssertionError("Lost flood settings or view");
+                assertFiveBlockPreview(screen);
+                assertHidden(pin, true);
+            })
+            .capture("flood-browse-split")
+            .escape()
+            .awaitClient("dismissal restores differences", c -> {
+                if (state(c.screen(EditorScreen.class)).material != STONE_BRICKS)
+                    throw new AssertionError("Browsing committed the candidate");
+                assertHidden(pin, false);
+            })
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Multiple viewports"))
+            .client("generate over local and unloaded cells", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                workspace(screen).selectTool(Tool.DEFORM);
+                String previous = state.generateExpression;
+                c.afterTest(() -> state.generateExpression = previous);
+                state.generateExpression = "1";
+                state.selection.commit(new Cuboid(platform.first, platform.last), false);
+                BlockPos far = pin.add(new BlockPos(10000, 0, 0));
+                state.selection.commit(new Cuboid(far, far), true);
+            })
+            .awaitClient("partial preview falls back to textures even with differences on", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!state.fillDifferences || !state.targetPreviewStatus.contains("unloaded")
+                    || screen.viewport()
+                        .canShowDifferences())
+                    throw new AssertionError(state.targetPreviewStatus);
+                assertHidden(pin, true);
+            })
+            .awaitServer("no preview changed the platform", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    private static void assertHidden(BlockPos pos, boolean hidden) {
+        if (MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z) != hidden)
+            throw new AssertionError("Expected hidden=" + hidden + " at " + pos);
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void differenceShortcuts(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.cobblestone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("prepare a textured replacement", c -> {
+            armChips(c);
+            EditorState state = state(c.screen(EditorScreen.class));
+            boolean previous = state.fillDifferences;
+            c.afterTest(LwjglInput::release);
+            c.afterTest(() -> state.fillDifferences = previous);
+            state.fillDifferences = false;
+        })
+            .awaitClient("ready to compare", WorkspaceTests::assertComparableFill)
+            .client("show both default bindings", c -> {
+                if (!"I".equals(EditorShortcut.HOLD_DIFFERENCES.binding(Keyboard.KEY_RSHIFT))
+                    || !"Ctrl+I".equals(EditorShortcut.TOGGLE_DIFFERENCES.binding(Keyboard.KEY_RSHIFT)))
+                    throw new AssertionError("Missing difference shortcuts");
+            })
+            .client("hold differences", c -> LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', true))
+            .awaitClient("markers replace the texture", c -> {
+                BlockPos pos = platform.center;
+                if (!state(c.screen(EditorScreen.class)).fillDifferences
+                    || MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Still showing the texture");
+            })
+            .capture("held-differences")
+            .client("original takes priority without cancelling differences", c -> holdOriginal(c, true))
+            .capture("original-over-differences")
+            .client("release original, then differences", c -> {
+                holdOriginal(c, false);
+                if (!state(c.screen(EditorScreen.class)).fillDifferences) throw new AssertionError("Lost hold");
+                LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', false);
+            })
+            .awaitClient("release restores textures", c -> {
+                BlockPos pos = platform.center;
+                if (state(c.screen(EditorScreen.class)).fillDifferences
+                    || !MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Texture did not return");
+            })
+            .client("toggle on", WorkspaceTests::toggleDifferences)
+            .key(Keyboard.KEY_I, 'i')
+            .client("hold leaves toggle on", c -> {
+                if (!state(c.screen(EditorScreen.class)).fillDifferences) throw new AssertionError("Lost toggle");
+                toggleDifferences(c);
+                if (state(c.screen(EditorScreen.class)).fillDifferences) throw new AssertionError("Toggle still on");
+                LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', true);
+            })
+            .escape()
+            .client("escape ends the hold", c -> {
+                if (state(c.screen(EditorScreen.class)).fillDifferences) throw new AssertionError("Still held");
+                LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', false);
+            })
+            .click(FormaUi.member("rail.search", Workspace::toolFilter))
+            .key(Keyboard.KEY_I, 'i')
+            .client("filter receives the shortcut", c -> {
+                assertFilter(c.screen(), "i");
+                if (state(c.screen(EditorScreen.class)).fillDifferences) throw new AssertionError("Shortcut in text");
+            })
+            .awaitServer("preview shortcuts never write blocks", () -> platform.assertAll(Blocks.cobblestone))
+            .succeed();
+    }
+
+    private static void toggleDifferences(ClientTest c) {
+        LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', true);
+        LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', true);
+        // A window manager may deliver the held chord again without a key-up when focus returns.
+        LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', true);
+        LwjglInput.key(c.screen(), Keyboard.KEY_I, 'i', false);
+        LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', false);
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void fillPreviewComparison(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.cobblestone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("preview brick replacement", c -> {
+            armChips(c);
+            c.afterTest(LwjglInput::release);
+        })
+            .awaitClient("replacement ready", WorkspaceTests::assertComparableFill)
+            .scroll(FormaUi.label("Show original"), -120)
+            .client("ordinary scrolling leaves opacity alone", c -> {
+                if (state(c.screen(EditorScreen.class)).previewOpacity != 75)
+                    throw new AssertionError("Opacity changed");
+                LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', true);
+            })
+            .scroll(FormaUi.label("Show original"), -120)
+            .client("adjust opacity over comparison", c -> {
+                LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', false);
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.previewOpacity != 70 || state.original)
+                    throw new AssertionError("Opacity " + state.previewOpacity);
+                String tip = workspace(c.screen(EditorScreen.class)).input.tooltip();
+                if (!tip.contains("\tO") || !tip.contains("70%")) throw new AssertionError("Tooltip " + tip);
+            })
+            .capture("replace-opacity")
+            .client("hold original", c -> holdOriginal(c, true))
+            .awaitClient("original visible", c -> {
+                BlockPos pos = platform.center;
+                if (MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Original still hidden");
+            })
+            .capture("replace-held")
+            .client("release restores preview", c -> holdOriginal(c, false))
+            .click(FormaUi.label("Show original"))
+            .key(Keyboard.KEY_O, 'o')
+            .click(FormaUi.label("Show result"))
+            .client("hold before escape", c -> holdOriginal(c, true))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("escape ends only the hold", c -> {
+                if (state(c.screen(EditorScreen.class)).original) throw new AssertionError("Still comparing");
+                holdOriginal(c, false);
+                holdOriginal(c, true);
+                workspace(c.screen(EditorScreen.class)).toggleShortcuts();
+            })
+            .awaitClient(
+                "shortcut popup restores preview",
+                c -> { if (state(c.screen(EditorScreen.class)).original) throw new AssertionError("Still comparing"); })
+            .client("hold again after dismissing shortcuts", c -> {
+                holdOriginal(c, false);
+                workspace(c.screen(EditorScreen.class)).toggleShortcuts();
+                holdOriginal(c, true);
+            })
+            .click(FormaUi.member("rail.search", Workspace::toolFilter))
+            .awaitClient(
+                "text focus restores preview",
+                c -> { if (state(c.screen(EditorScreen.class)).original) throw new AssertionError("Still comparing"); })
+            .client("type the shortcut into the filter", c -> {
+                holdOriginal(c, false);
+                LwjglInput.key(c.screen(), Keyboard.KEY_O, 'o', true);
+                if (state(c.screen(EditorScreen.class)).original) throw new AssertionError("Search started comparison");
+                assertFilter(c.screen(), "o");
+                holdOriginal(c, false);
+            })
+            .key(Keyboard.KEY_BACK, '\b')
+            .click(FormaUi.label("Fill"))
+            .awaitClient("fill preview ready", WorkspaceTests::assertComparableFill)
+            .client("change selection while held", c -> {
+                holdOriginal(c, true);
+                state(c.screen(EditorScreen.class)).selection.resizeActive(new Cuboid(platform.first, platform.center));
+            })
+            .awaitClient("new selection restores result", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).original || !screen.builds()
+                    .canCompareFill()) throw new AssertionError("Stale hold");
+            })
+            .client("hold before switching tools", c -> {
+                holdOriginal(c, false);
+                holdOriginal(c, true);
+            })
+            .key(Keyboard.KEY_B, 'b')
+            .client("Select restores the original viewing preference", c -> {
+                assertTool(c.screen(), Tool.BOX);
+                if (state(c.screen(EditorScreen.class)).original) throw new AssertionError("Stale hold");
+                holdOriginal(c, false);
+                workspace(c.screen(EditorScreen.class)).selectTool(Tool.FILL);
+            })
+            .awaitClient("fill ready again", WorkspaceTests::assertComparableFill)
+            .client("close during comparison", c -> {
+                holdOriginal(c, true);
+                EditorState state = state(c.screen(EditorScreen.class));
+                LwjglInput.key(c.screen(), Keyboard.KEY_RSHIFT, '\0', true);
+                assertClosed(c.screen());
+                if (state.original) throw new AssertionError("Hold survived close");
+            })
+            .awaitServer("comparison never edits the platform", () -> platform.assertAll(Blocks.cobblestone))
+            .succeed();
+    }
+
+    private static void assertComparableFill(ClientTest c) {
+        EditorScreen screen = c.screen(EditorScreen.class);
+        if (!screen.builds()
+            .canCompareFill()) throw new AssertionError("No preview");
+    }
+
+    private static void holdOriginal(ClientTest c, boolean pressed) {
+        LwjglInput.key(c.screen(), Keyboard.KEY_O, 'o', pressed);
+        if (state(c.screen(EditorScreen.class)).original != pressed) throw new AssertionError("Hold " + pressed);
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void recolorArea(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("open Recolor", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.RECOLOR))
+            .awaitClient("preview bricks", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.active() == null) throw new AssertionError(draft.status());
+            })
+            .click(FormaUi.label("Limit area"))
+            .awaitClient("highlight the group before picking a replacement", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.areaHighlight() != draft.active()) throw new AssertionError("Missing group highlight");
+            })
+            .capture("area-highlight")
+            .click(FormaUi.label("Cancel"))
+            .client("choose bricks", c -> state(c.screen(EditorScreen.class)).recolor.set(STONE_BRICKS.block()))
+            .click(FormaUi.label("Limit area"))
+            .awaitClient("the full draft is still visible", c -> checkAreaPreview(c.screen(EditorScreen.class), 25))
+            .capture("area-start")
+            .rightClick(FormaUi.block("first corner", platform.first))
+            .rightClick(FormaUi.block("second corner", platform.center))
+            .awaitClient("only inside", c -> checkAreaPreview(c.screen(EditorScreen.class), 9))
+            .capture("area-inside")
+            .client("undo the area", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("whole group again", c -> checkAreaPreview(c.screen(EditorScreen.class), 25))
+            .client("redo the area", c -> transformChord(c, Keyboard.KEY_Y, 'y'))
+            .awaitClient("area restored", c -> checkAreaPreview(c.screen(EditorScreen.class), 9))
+            .click(FormaUi.label("Protect inside"))
+            .awaitClient("only outside", c -> checkAreaPreview(c.screen(EditorScreen.class), 16))
+            .capture("area-protect")
+            .resizeWindow(850, 513)
+            .awaitClient("keep the draft through resize", c -> checkAreaPreview(c.screen(EditorScreen.class), 16))
+            .capture("area-compact")
+            .click(FormaUi.label("Only inside"))
+            .awaitClient("switch sides at compact width", c -> checkAreaPreview(c.screen(EditorScreen.class), 9))
+            .resizeWindow(1920, 1080)
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .awaitClient("back to the unmodified draft", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.tool != Tool.RECOLOR || state.selection.count() != 25
+                    || !state.targetPreviewStatus.equals("25 blocks in preview"))
+                    throw new AssertionError(state.targetPreviewStatus);
+            })
+            .click(FormaUi.label("Limit area"))
+            .click(FormaUi.label("Protect inside"))
+            .rightClick(FormaUi.block("first corner", platform.first))
+            .rightClick(FormaUi.block("second corner", platform.center))
+            .click(FormaUi.label("Use area"))
+            .awaitClient("confirmed only in the draft", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.tool != Tool.RECOLOR || state.selection.count() != 25
+                    || state.recolor.active()
+                        .count() != 16
+                    || !state.recolor.roles()
+                        .get(1).excluded
+                    || !state.targetPreviewStatus.equals("16 blocks in preview")
+                    || Minecraft.getMinecraft().theWorld.getBlock(platform.last.x, platform.last.y, platform.last.z)
+                        != Blocks.stone)
+                    throw new AssertionError(state.targetPreviewStatus);
+            })
+            .capture("area-draft")
+            .succeed();
+    }
+
+    private static void checkAreaPreview(EditorScreen screen, int count) {
+        EditorState state = state(screen);
+        if (!state.recolor.limiting() || !screen.viewport()
+            .canCompare()
+            || screen.builds()
+                .canRecolor()
+            || !state.targetPreviewStatus.equals(count + " blocks in preview"))
+            throw new AssertionError("Expected " + count + " in area preview, got " + state.targetPreviewStatus);
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void recolorBuilding(GameTestHelper helper) {
+        int[] frames = { 0 };
+        Platform platform = platform(helper, Blocks.stone);
+        ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), platform);
+        scenario.client("open recolor", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.RECOLOR))
+            .awaitClient("count source materials", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.active() == null || draft.active()
+                    .count() != 25) throw new AssertionError(draft.status());
+            })
+            .capture("recolor-roles")
+            .client("Alt-drag a world block to the group", c -> {
+                var screen = c.screen(EditorScreen.class);
+                Point start = FormaUi.viewportCenter(c.mainWindow());
+                Point end = FormaUi.centerOfHelp("Add materials from the color browser")
+                    .apply(c.mainWindow());
+                LwjglInput.key(screen, Keyboard.KEY_LMENU, '\0', true);
+                try {
+                    LwjglInput.mouse(screen, start.x, start.y, 0, true);
+                    LwjglInput.mouse(screen, end.x, end.y, 0, false);
+                } finally {
+                    LwjglInput.key(screen, Keyboard.KEY_LMENU, '\0', false);
+                }
+            })
+            .awaitClient("world drag changes only draft layers", c -> {
+                var group = state(c.screen(EditorScreen.class)).recolor.active();
+                if (group.size() != 2 || !group.material(1)
+                    .equals(STONE.block())) throw new AssertionError("Alt-drag did not add Stone");
+            })
+            .click(FormaUi.label("Reset all"))
+            .client("hover group", c -> {
+                Point point = FormaUi.centerOfHelp("Edit materials")
+                    .apply(c.mainWindow());
+                LwjglInput.move(c.screen(), point.x, point.y);
+            })
+            .awaitClient("keep group highlighted", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.highlight != draft.active() || ++frames[0] < 5) throw new AssertionError("Group hover");
+            })
+            .capture("recolor-hover")
+            .client("preview magenta glass", c -> {
+                LwjglInput.move(c.screen(), 1, 1);
+                state(c.screen(EditorScreen.class)).recolor.set(new BlockVariant("minecraft:stained_glass", 2));
+            })
+            .awaitClient("glass replaces terrain", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (state(screen).recolor.highlight != null || !screen.builds()
+                    .canRecolor()
+                    || !com.worive.forma.client.viewport.MoveHiding
+                        .hides(Minecraft.getMinecraft().theWorld, platform.first.x, platform.first.y, platform.first.z)
+                    || ++frames[0] < 12) throw new AssertionError("Original terrain still visible");
+            })
+            .capture("recolor-glass")
+            .click(FormaUi.help("open filters", "Combine block properties"))
+            .click(FormaUi.help("solid glass", "Only · Full cubes"))
+            .click(FormaUi.help("transparent textures", "Only · Transparent"))
+            .click(FormaUi.help("exclude gravity", "Exclude · Falling blocks"))
+            .capture("recolor-filters")
+            .resizeWindow(1280, 720)
+            .capture("recolor-compact")
+            .click(FormaUi.help("close filters", "Combine block properties"))
+            .capture("recolor-chips")
+            .click(FormaUi.help("remove transparent rule", "Remove filter · Transparent"))
+            .click(FormaUi.label("Block filters (2)"))
+            .click(FormaUi.help("close two filters", "Combine block properties"))
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.help("reset filters", "Clear color, pattern"))
+            .click(FormaUi.label("Reset all"))
+            .click(FormaUi.button("edit this group", b -> b.help.startsWith("Edit materials") && b.primary))
+            .click(FormaUi.label("Gradient"))
+            .click(FormaUi.help("select X gradient", "Width · West to east"))
+            .click(FormaUi.widget("layer weight", w -> w instanceof Slider s && s.help.equals("Relative weight")))
+            .key(Keyboard.KEY_3, '3')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .click(FormaUi.label("All blocks"))
+            .click(FormaUi.label("+ Add block"))
+            .awaitClient("use the docked color browser", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (!state(screen).recolor.appending() || workspace(screen).input.popupOpen()
+                    || !(workspace(screen).input.focusedWidget() instanceof TextField))
+                    throw new AssertionError("Group Add did not target sidebar search");
+            });
+        type(scenario, "stonebrick").key(Keyboard.KEY_DOWN, '\0')
+            .key(Keyboard.KEY_END, '\0')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("add from sidebar", c -> {
+                var role = state(c.screen(EditorScreen.class)).recolor.active();
+                if (role.size() != 2 || role.pattern()
+                    .stops()
+                    .get(0)
+                    .weight() != 3
+                    || !role.material(1)
+                        .equals(STONE_BRICKS.block()))
+                    throw new AssertionError("Expected Stone Bricks in the second layer");
+            })
+            .click(FormaUi.help("target selected layer", "Choose a replacement for the selected row"))
+            .key(Keyboard.KEY_BACK, '\b')
+            .click(FormaUi.label("All blocks"))
+            .click(FormaUi.label("Staggered"))
+            .click(
+                FormaUi.widget(
+                    "spread",
+                    w -> w instanceof Slider slider && slider.help.startsWith("How many blocks neighboring")))
+            .click(FormaUi.label("Reverse"))
+            .awaitClient("group uses both materials", c -> {
+                var screen = c.screen(EditorScreen.class);
+                var group = state(screen).recolor.active();
+                if (group.size() != 2 || !group.pattern()
+                    .clustered()
+                    || group.pattern()
+                        .spread() <= 1
+                    || !group.material(0)
+                        .equals(STONE_BRICKS.block())
+                    || !screen.builds()
+                        .canRecolor())
+                    throw new AssertionError("Group gradient missing");
+            })
+            .capture("recolor-group-gradient")
+            .click(FormaUi.label("Follow base"))
+            .click(
+                FormaUi.widget(
+                    "fade height",
+                    w -> w instanceof Slider slider && slider.help.startsWith("Height of the fade")))
+            .key(Keyboard.KEY_RETURN, '\r')
+            .key(Keyboard.KEY_8, '8')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("set a fade relative to each column", c -> {
+                var gradient = state(c.screen(EditorScreen.class)).recolor.active()
+                    .pattern();
+                if (gradient.fadeHeight() != 8 || !gradient.direction()
+                    .vertical() || !gradient.clustered()) throw new AssertionError("Lost fade or stagger settings");
+            })
+            .capture("recolor-follow-base")
+            .click(FormaUi.help("select Y gradient", "Height · Top layer listed first"))
+            .client("add a top texture", c -> state(c.screen(EditorScreen.class)).recolor.append(COBBLESTONE.block()))
+            .click(FormaUi.label("Cobblestone"))
+            .capture("recolor-layers")
+            .click(FormaUi.label("Save as"))
+            .client(
+                "name the layers",
+                c -> ((TextField) workspace(c.screen(EditorScreen.class)).input.focusedWidget()).set("hqa layers"))
+            .click(FormaUi.label("Save"))
+            .click(FormaUi.label("Blocks"))
+            .client("middle-click the top layer", c -> {
+                Point row = FormaUi.centerOfHelp("Cobblestone · Click to replace")
+                    .apply(c.mainWindow());
+                LwjglInput.mouse(c.screen(), row.x, row.y, 2, true);
+                LwjglInput.mouse(c.screen(), row.x, row.y, 2, false);
+            })
+            .awaitClient("remove just the top layer", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.currentPalette() != null || draft.active()
+                    .size() != 2
+                    || !draft.active()
+                        .material(1)
+                        .equals(STONE.block()))
+                    throw new AssertionError("Wrong layer");
+            })
+            .click(FormaUi.help("select replacement", "Choose a replacement for the selected row"))
+            .key(Keyboard.KEY_DOWN, '\0')
+            .client("drop a sidebar tile on the selected build without an intermediate mouse event", c -> {
+                var screen = c.screen(EditorScreen.class);
+                var workspace = workspace(screen);
+                Rect grid = workspace.input.focusedWidget().bounds;
+                Rectangle tile = FormaUi.toScreen(screen, workspace, new Rect(grid.x, grid.y, 36, 36));
+                Point end = FormaUi.viewportCenter(c.mainWindow());
+                LwjglInput.mouse(screen, (int) tile.getCenterX(), (int) tile.getCenterY(), 0, true);
+                LwjglInput.mouse(screen, end.x, end.y, 0, false);
+            })
+            .awaitClient("drop appends even when replacing", c -> {
+                if (state(c.screen(EditorScreen.class)).recolor.active()
+                    .size() != 3) throw new AssertionError("Viewport drop did not add a layer");
+            })
+            .click(FormaUi.label("Groups"))
+            .click(FormaUi.label("Reset all"))
+            .click(FormaUi.help("manage groups", "Group tools ·"))
+            .click(FormaUi.label("Split"))
+            .client("cut out one corner", c -> {
+                var screen = c.screen(EditorScreen.class);
+                state(screen).selection.commit(new Cuboid(platform.first, platform.first), false);
+            })
+            .click(FormaUi.label("Create group"))
+            .awaitClient("roles keep their own positions", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.roles()
+                    .size() != 2
+                    || draft.active()
+                        .count() != 1)
+                    throw new AssertionError("Missing split");
+            })
+            .click(FormaUi.label("Solo"))
+            .capture("recolor-isolate")
+            .click(FormaUi.label("Return to building"))
+            .click(FormaUi.label("Rescan"))
+            .awaitClient("scan the whole source again", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.active() == null || draft.active()
+                    .count() != 25) throw new AssertionError("Lost source");
+            })
+            .click(FormaUi.label("Restore draft"))
+            .awaitClient(
+                "recover the split after rescanning",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).recolor.roles()
+                        .size() != 2) throw new AssertionError("Lost split");
+                })
+            .click(FormaUi.help("undo restore", "Undo last color change"))
+            .click(FormaUi.label("Palettes"))
+            .capture("recolor-library")
+            .click(FormaUi.label("Generate"))
+            .capture("recolor-generate")
+            .click(FormaUi.label("Randomize"))
+            .awaitClient("generate from the resource pack", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (!screen.builds()
+                    .canRecolor()) throw new AssertionError("No matching material");
+            })
+            .click(FormaUi.label("Reset all"))
+            .click(FormaUi.label("Groups"))
+            .click(FormaUi.label("+ Add block"))
+            .capture("recolor-picker")
+            .click(FormaUi.label("Groups"))
+            .resizeWindow(960, 540)
+            .click(FormaUi.help("replace group output", "Replace the selected material in the color browser"))
+            .awaitClient("keep both panels beside the build at minimum size", c -> {
+                var screen = c.screen(EditorScreen.class);
+                var ui = workspace(screen);
+                if (state(screen).recolor.appending() || ui.input.popupOpen()
+                    || ui.viewport().x < 260
+                    || ui.viewport().width < 330)
+                    throw new AssertionError("Expected docked browser beside the build, viewport " + ui.viewport());
+            })
+            .click(FormaUi.help("browser filters", "Combine block properties"))
+            .click(FormaUi.help("exclude transparency", "Exclude · Transparent"))
+            .click(FormaUi.help("require crafting recipe", "Only · Has recipe"))
+            .capture("recolor-picker-filters")
+            .click(FormaUi.help("close browser filters", "Combine block properties"))
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.label("Block filters (2)"))
+            .click(FormaUi.help("clear shared filters", "Clear color, pattern"))
+            .click(FormaUi.help("close shared filters", "Combine block properties"))
+            .client("preview brick", c -> state(c.screen(EditorScreen.class)).recolor.set(STONE_BRICKS.block()))
+            .awaitClient("preview all cells", c -> {
+                var screen = c.screen(EditorScreen.class);
+                var state = state(screen);
+                if (!screen.builds()
+                    .canRecolor() || state.previewMaterials == null
+                    || state.previewMaterials.counts()
+                        .total() != 25)
+                    throw new AssertionError(state.targetPreviewStatus);
+            })
+            .capture("recolor-preview")
+            .client("hold original building", c -> holdOriginal(c, true))
+            .awaitClient(
+                "no hidden palette apply",
+                c -> {
+                    if (c.screen(EditorScreen.class)
+                        .builds()
+                        .canRecolor()) throw new AssertionError("Original is still actionable");
+                })
+            .client("release original building", c -> holdOriginal(c, false))
+            .click(FormaUi.label("Before"))
+            .awaitClient(
+                "show original",
+                c -> { if (!state(c.screen(EditorScreen.class)).original) throw new AssertionError("Not comparing"); })
+            .click(FormaUi.label("After"))
+            .awaitClient(
+                "return to preview",
+                c -> {
+                    if (!c.screen(EditorScreen.class)
+                        .builds()
+                        .canRecolor()) throw new AssertionError("Lost draft");
+                })
+            .click(FormaUi.label("Save as"))
+            .click(
+                FormaUi.widget(
+                    "palette name",
+                    w -> w instanceof TextField field && field.help.startsWith("Name a building")))
+            .client(
+                "name palette",
+                c -> ((TextField) workspace(c.screen(EditorScreen.class)).input.focusedWidget()).set("hqa bricks"))
+            .click(FormaUi.label("Save"))
+            .click(FormaUi.label("Groups"))
+            .click(FormaUi.label("Reset all"))
+            .awaitClient(
+                "reset keeps the original build",
+                c -> {
+                    if (c.screen(EditorScreen.class)
+                        .builds()
+                        .canRecolor()) throw new AssertionError("Still has changes");
+                })
+            .click(FormaUi.label("Palettes"))
+            .click(FormaUi.label("hqa bricks · 1 group"))
+            .awaitClient("restore saved materials", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (!screen.builds()
+                    .canRecolor()
+                    || !state(screen).recolor.active()
+                        .output()
+                        .equals(STONE_BRICKS.block()))
+                    throw new AssertionError("Palette did not restore brick");
+            })
+            .capture("recolor-saved")
+            .click(FormaUi.label("Restore draft"))
+            .awaitClient(
+                "recover unsaved materials",
+                c -> {
+                    if (c.screen(EditorScreen.class)
+                        .builds()
+                        .canRecolor()) throw new AssertionError("Lost original materials");
+                })
+            .click(FormaUi.button("next building palette", b -> b.help.equals("Next palette")))
+            .awaitClient("cycle starts with saved layers", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.active()
+                    .size() != 3
+                    || !draft.currentPalette()
+                        .name()
+                        .equals("hqa layers"))
+                    throw new AssertionError("Saved gradient missing");
+            })
+            .click(FormaUi.label("Delete"))
+            .click(FormaUi.label("Confirm delete"))
+            .click(FormaUi.label("hqa bricks · 1 group"))
+            .click(FormaUi.label("Delete"))
+            .click(FormaUi.label("Confirm delete"))
+            .awaitServer("preview has not written", () -> platform.assertAll(Blocks.stone))
+            .click(FormaUi.label("Apply palette"))
+            .awaitServer("one edit applied", () -> platform.assertAll(Blocks.stonebrick))
+            .awaitClient(
+                "recoverable result",
+                c -> {
+                    if (!c.screen(EditorScreen.class)
+                        .builds()
+                        .canRecoverResult()) throw new AssertionError("waiting");
+                })
+            .client("undo with an empty color draft", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("show where to undo the world edit", c -> {
+                if (!workspace(c.screen(EditorScreen.class)).toastTexts()
+                    .contains("No color changes left. Use Edit → Undo world edit."))
+                    throw new AssertionError("Missing world undo hint");
+            })
+            .server("color undo left the world intact", () -> platform.assertAll(Blocks.stonebrick))
+            .click(FormaUi.button("Undo world edit toast", b -> b.primary && "Undo world edit".equals(b.label.get())))
+            .awaitServer("one undo restores the build", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void recolorGroups(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stonebrick);
+        for (int x : new int[] { 0, 4 }) for (int z : new int[] { 0, 4 }) helper.setBlock(x, 0, z, Blocks.nether_brick);
+        for (int z = 1; z < 4; z++) {
+            helper.setBlock(1, 0, z, Blocks.redstone_block);
+            helper.setBlock(3, 0, z, Blocks.redstone_block);
+        }
+        helper.setBlock(2, 0, 1, Blocks.quartz_block);
+        helper.setBlock(2, 0, 2, Blocks.gold_block);
+        helper.setBlock(2, 0, 3, Blocks.quartz_block);
+        helper.setBlock(2, 0, 0, Blocks.obsidian);
+        helper.setBlock(2, 0, 4, Blocks.obsidian);
+        ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("open group overview", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.RECOLOR))
+            .awaitClient("count six distinct materials", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.roles()
+                    .size() != 6
+                    || draft.active()
+                        .count() != 10)
+                    throw new AssertionError(draft.status());
+            })
+            .client("preview two independent groups", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                draft.active().name = "Paving";
+                draft.append(COBBLESTONE.block());
+                draft.select(
+                    draft.roles()
+                        .get(1));
+                draft.active().name = "Side accents";
+                draft.set(new BlockVariant("minecraft:wool", 11));
+                draft.append(new BlockVariant("minecraft:wool", 3));
+            })
+            .click(FormaUi.label("Blocks"))
+            .click(FormaUi.label("Gradient"))
+            .click(FormaUi.help("along the sides", "Depth · North to south"))
+            .awaitClient("both groups have a visible preview", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (!screen.builds()
+                    .canRecolor()
+                    || state(screen).recolor.active()
+                        .pattern() == null)
+                    throw new AssertionError("Waiting for the side gradient");
+            })
+            .capture("recolor-accents")
+            .click(FormaUi.label("Generate"))
+            .click(FormaUi.label("Group gradient"))
+            .click(FormaUi.help("map north to south", "North to south"))
+            .capture("recolor-gradient-helper")
+            .click(FormaUi.label("Groups"))
+            .capture("recolor-multiple")
+            .resizeWindow(1280, 720)
+            .capture("recolor-multiple-compact")
+            .resizeWindow(1000, 562)
+            .capture("recolor-laptop")
+            .click(FormaUi.label("Reset all"))
+            .click(FormaUi.help("undo reset", "Undo last color change"))
+            .click(FormaUi.help("redo reset", "Redo color change"))
+            .click(FormaUi.help("undo color", "Undo color change"))
+            .awaitClient("one undo restores both edited groups", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.roles()
+                    .get(0)
+                    .size() != 2
+                    || draft.roles()
+                        .get(1)
+                        .size() != 2)
+                    throw new AssertionError("Reset lost group edits");
+            })
+            .click(
+                FormaUi.widget(
+                    "filter materials",
+                    w -> w instanceof TextField field && field.help.startsWith("Filter by block name")));
+        type(scenario, "glowstone").rightClick(FormaUi.block("gold center", platform.center))
+            .awaitClient("pick gold through the preview", c -> {
+                if (!state(c.screen(EditorScreen.class)).recolor.active()
+                    .source()
+                    .registry()
+                    .equals("minecraft:gold_block")) throw new AssertionError("Wrong group");
+            })
+            .capture("recolor-filter-active")
+            .click(FormaUi.help("clear material filter", "Clear block search"))
+            .resizeWindow(880, 660)
+            .capture("recolor-narrow")
+            .resizeWindow(1280, 720)
+            .click(FormaUi.catalogRow(Tool.BOX))
+            .click(FormaUi.help("clear region", "Clear all regions and pending picks"))
+            .click(FormaUi.label("Undo selection"))
+            .click(FormaUi.catalogRow(Tool.RECOLOR))
+            .awaitClient("the same selection recovers both groups", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.roles()
+                    .size() != 6
+                    || draft.roles()
+                        .get(0)
+                        .size() != 2
+                    || draft.roles()
+                        .get(1)
+                        .size() != 2)
+                    throw new AssertionError("Restored selection lost group edits");
+            })
+            .click(
+                FormaUi.widget(
+                    "group filter",
+                    w -> w instanceof TextField field && field.help.startsWith("Search group names")));
+        type(scenario, "quartz").key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("find an offscreen group", c -> {
+                var group = state(c.screen(EditorScreen.class)).recolor.active();
+                if (!group.source()
+                    .registry()
+                    .equals("minecraft:quartz_block")) throw new AssertionError(group.name);
+            })
+            .capture("recolor-filtered")
+            .click(FormaUi.help("clear group filter", "Clear group search"))
+            .click(FormaUi.label("Lock"))
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.help("manage groups", "Group tools ·"))
+            .capture("recolor-manage")
+            .awaitClient("retain the edits and lock across layout changes", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (!draft.active().locked || draft.roles()
+                    .get(1)
+                    .size() != 2
+                    || draft.roles()
+                        .get(0)
+                        .size() != 2)
+                    throw new AssertionError("Group changed while navigating");
+            })
+            .awaitServer("preview preserves the floor", () -> helper.assertBlockPresent(Blocks.redstone_block, 1, 0, 1))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void workspaceImpact(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("configure masked Replace", c -> {
+            armChips(c);
+            EditorState state = state((EditorScreen) c.screen());
+            state.replaceSources.clear();
+            state.replaceSources.add(new EditorState.MatchEntry(STONE));
+            state.globalMask.blocks.add(new EditorState.MatchEntry(COBBLESTONE));
+        })
+            .awaitClient("mask excludes all matches", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                EditorState.Impact impact = screen.builds()
+                    .impact();
+                if (impact == null || impact.matched() != 25
+                    || impact.masked() != 25
+                    || impact.changes() != 0
+                    || screen.builds()
+                        .canFill())
+                    throw new AssertionError("Masked preview " + impact);
+            })
+            .capture("masked-replace")
+            .resizeWindow(680, 410)
+            .capture("compact-masked-replace")
+            .click(FormaUi.label("Edit mask"))
+            .capture("compact-edit-mask")
+            .resizeWindow(1920, 1080)
+            .capture("edit-mask")
+            .click(FormaUi.label("Use mask for Fill / Replace"))
+            .awaitClient("ignoring the mask restores all matches", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || impact.changes() != 25) throw new AssertionError("Preview " + impact);
+            })
+            .click(FormaUi.label("Use mask for Fill / Replace"))
+            .awaitClient("restoring the mask blocks all matches", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || impact.masked() != 25) throw new AssertionError("Preview " + impact);
+            })
+            .click(FormaUi.widget("close mask", w -> "Collapse Mask".equals(w.tooltip(0, 0))))
+            .client("identical output", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                state.globalMask.clear();
+                state.material = STONE;
+            })
+            .awaitClient("identical output disabled", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                if (screen.builds()
+                    .impact() == null || screen.builds()
+                        .canFill())
+                    throw new AssertionError("Identical output");
+            })
+            .client("choose bricks", c -> state((EditorScreen) c.screen()).material = STONE_BRICKS)
+            .awaitClient("all 25 will change", c -> {
+                EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
+                    .impact();
+                if (impact == null || impact.changes() != 25) throw new AssertionError("Preview " + impact);
+            })
+            .capture("ready-replace")
+            .awaitClient("hover the exact replacement", c -> {
+                Point action = FormaUi.centerOfHelp("25 matched")
+                    .apply(c.mainWindow());
+                if (action == null) throw new AssertionError("Missing replacement");
+                LwjglInput.move(c.screen(), action.x, action.y);
+            })
+            .awaitClient("only incoming stone bricks appear in the bill", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                String tooltip = workspace(screen).input.tooltip();
+                if (!tooltip.contains("minecraft:stonebrick") || !tooltip.contains("Right-click")
+                    || state(screen).previewMaterials == null
+                    || state(screen).previewMaterials.counts()
+                        .total() != 25)
+                    throw new AssertionError(tooltip);
+            })
+            .click(FormaUi.label("Show original"))
+            .awaitClient("restore the original platform before capture", c -> {
+                BlockPos pos = platform.center;
+                if (!state(c.screen(EditorScreen.class)).original
+                    || MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Original still hidden by the preview");
+            })
+            // Angelica can still be uploading terrain when the visibility mask clears. Keep both frames.
+            .capture("original-transition")
+            .capture("original")
+            .click(FormaUi.label("Show result"))
+            .server("preview leaves the world unchanged", () -> platform.assertAll(Blocks.stone))
+            .click(FormaUi.label("Replace 25"))
+            .awaitServer("server agrees", () -> platform.assertAll(Blocks.stonebrick))
+            .awaitClient("result offers recovery", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!screen.builds()
+                    .canRecoverResult()
+                    || !workspace(screen).toastTexts()
+                        .contains(
+                            screen.builds()
+                                .resultMessage()))
+                    throw new AssertionError("Waiting for the completed edit");
+            })
+            .client("switch to Move", c -> workspace((EditorScreen) c.screen()).selectTool(Tool.MOVE))
+            .capture("after-switch")
+            .client("set a move offset", c -> state(c.screen(EditorScreen.class)).moveOffset = new BlockPos(1, 0, 0))
+            .awaitClient(
+                "Move ready despite result",
+                c -> {
+                    if (!c.screen(EditorScreen.class)
+                        .builds()
+                        .canMove()) throw new AssertionError("Move disabled");
+                })
+            .client("clear the offset", c -> state(c.screen(EditorScreen.class)).clearMove())
+            .click(FormaUi.button("Undo toast", b -> b.primary && "Undo".equals(b.label.get())))
+            .awaitServer("toast undo restored stone", () -> platform.assertAll(Blocks.stone))
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Review recent edits"))
+            .capture("recovery")
+            .escape()
+            .click(FormaUi.label("Isolate"))
+            .capture("isolated")
+            .click(FormaUi.label("Show world"))
+            .withinTicks(300)
+            .awaitClient("Move remains idle after results expire", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!workspace(screen).toastTexts()
+                    .isEmpty() || screen.builds()
+                        .busy()
+                    || screen.builds()
+                        .canMove())
+                    throw new AssertionError("Waiting for results to expire");
+            })
+            .awaitClient("return to Move", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (state.tool != Tool.MOVE || state.isolated) throw new AssertionError("Still isolated");
+            })
+            .click(FormaUi.help("interface", "Workspace settings"))
+            .capture("interface")
+            .click(FormaUi.label("Keybindings"))
+            .capture("keybindings")
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void isolatedGlass(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.gold_block);
+        for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++)
+            helper.setBlock(x, 1, z, x < 2 ? Blocks.glass : Blocks.stained_glass, x < 2 ? 0 : 3);
+        helper.afterTest(() -> {
+            for (int x = 0; x < PLATFORM_SIZE; x++)
+                for (int z = 0; z < PLATFORM_SIZE; z++) helper.setBlock(x, 1, z, Blocks.air);
+        });
+        lookingDownAtPlatform(helper).client("select glass over gold", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            Cuboid box = new Cuboid(platform.first, platform.at(4, 4));
+            screen.state().selection.commit(box, false);
+            camera(screen).lookAlong(0, 90);
+            camera(screen).frame(List.of(box), null);
+        })
+            .click(FormaUi.label("Isolate"))
+            .awaitClient("glass is pickable over the gold", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!screen.state().isolated || screen.state().isolationLoading)
+                    throw new AssertionError("Loading glass");
+                PathTargets.assertTopPick(screen.viewport(), platform.at(2, 2));
+            })
+            .capture("glass-over-gold")
+            .client(
+                "cut away the glass roof",
+                c -> c.screen(EditorScreen.class)
+                    .state().guides.cutaway.layers(1))
+            .awaitClient(
+                "gold exposed by cut",
+                c -> PathTargets.assertTopPick(
+                    c.screen(EditorScreen.class)
+                        .viewport(),
+                    platform.center))
+            .capture("glass-removed")
+            .client(
+                "restore the glass roof",
+                c -> c.screen(EditorScreen.class)
+                    .state().guides.cutaway.layers(0))
+            .awaitClient(
+                "glass restored",
+                c -> PathTargets.assertTopPick(
+                    c.screen(EditorScreen.class)
+                        .viewport(),
+                    platform.at(2, 2)))
+            .capture("glass-restored")
+            .click(FormaUi.label("Show world"))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void isolationScale(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("select loaded terrain", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.INSPECT);
+            BlockPos min = new BlockPos(platform.center.x - 64, 0, platform.center.z - 32);
+            state(screen).selection.commit(new Cuboid(min, min.add(new BlockPos(127, 255, 63))), false);
+        })
+            .awaitClient("terrain delivered", c -> {
+                var world = Minecraft.getMinecraft().theWorld;
+                int x0 = platform.center.x - 64, z0 = platform.center.z - 32;
+                for (int x = x0 & ~15; x <= x0 + 127; x += 16) for (int z = z0 & ~15; z <= z0 + 63; z += 16)
+                    if (!world.blockExists(x, 0, z) || world.getChunkFromBlockCoords(x, z)
+                        .isEmpty()) throw new AssertionError("Waiting for chunk at " + x + ", " + z);
+            })
+            .click(FormaUi.label("Isolate"))
+            .awaitClient("all two million cells processed", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.isolated || state.isolationLoading || state.selection.count() != 2_097_152)
+                    throw new AssertionError("Waiting for the isolated terrain");
+            })
+            .capture("million")
+            .server("change the selected center", () -> helper.setBlock(2, 0, 2, Blocks.gold_block))
+            .awaitClient("gold received", c -> {
+                BlockPos pos = platform.center;
+                if (Minecraft.getMinecraft().theWorld.getBlock(pos.x, pos.y, pos.z) != Blocks.gold_block)
+                    throw new AssertionError("Waiting for gold");
+            })
+            .capture("refreshed")
+            .client("retain two separate cells", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.selection.commit(new Cuboid(platform.center, platform.center), false);
+                state.selection.commit(new Cuboid(platform.first, platform.first), true);
+            })
+            .capture("sparse")
+            .click(FormaUi.label("Show world"))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void fillThenUndoAndRedoFromEditMenu(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("switch to stone-brick Fill", WorkspaceTests::selectStoneBrickFill)
+            .click(FormaUi.label("Show original"))
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("Enter only restores the preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).original || screen.builds()
+                    .busy()) throw new AssertionError("Unexpected Fill");
+                assertComparableFill(c);
+            })
+            .server("comparison does not write", () -> platform.assertAll(Blocks.stone))
+            .click(FormaUi.label("Fill 25"))
+            .withinTicks(200)
+            .awaitServer("platform is stone bricks", () -> platform.assertAll(Blocks.stonebrick))
+            .capture("filled")
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Undo"))
+            .withinTicks(200)
+            .awaitServer("undo restored stone", () -> platform.assertAll(Blocks.stone))
+            .awaitClient("the restored floor is visible", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!state(screen).original || screen.builds()
+                    .canFill()) throw new AssertionError("Preview still active");
+                assertComparableFill(c);
+                if (!workspace(screen).toastTexts()
+                    .contains("Undid 25 blocks")) throw new AssertionError("Waiting for the restored floor");
+                assertHidden(platform.center, false);
+            })
+            .capture("fill-undone")
+            .click(FormaUi.label("Show result"))
+            .awaitClient("the same fill is ready again", WorkspaceTests::assertComparableFill)
+            .server("resuming the preview leaves stone", () -> platform.assertAll(Blocks.stone))
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Redo"))
+            .withinTicks(200)
+            .awaitServer("redo brought the bricks back", () -> platform.assertAll(Blocks.stonebrick))
+            .succeed();
+    }
+
+    private static void selectStoneBrickFill(ClientTest client) {
+        EditorScreen screen = client.screen(EditorScreen.class);
+        workspace(screen).selectTool(Tool.FILL);
+        EditorState state = state(screen);
+        Material savedMaterial = state.material;
+        boolean savedWeighted = state.weightedFill;
+        client.afterTest(() -> {
+            state.material = savedMaterial;
+            state.weightedFill = savedWeighted;
+        });
+        state.replacing = false;
+        state.fillMode = Fill.Mode.VOLUME;
+        state.material = STONE_BRICKS;
+        state.weightedFill = false;
+    }
+
+    private static final ClientTarget FILL_OUTPUT = FormaUi.help("fill output chip", "Choose a block from the palette");
+    private static final ClientTarget REPLACE_SOURCE = FormaUi.button(
+        "cobblestone source chip",
+        b -> b.help.equals("Change this block") && "Cobblestone".equals(b.label.get()));
+    private static final Material COBBLESTONE = new Material("Cobblestone", "minecraft:cobblestone", 0, null);
+    private static final Material STONE_BRICKS = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
+    private static final Material STONE = new Material("Stone", "minecraft:stone", 0, null);
+
+    /** Fill tool, Replace on, with cobblestone as the one Replace source chip and stone bricks as the output. */
+    private static void armChips(ClientTest c) {
+        EditorState state = state((EditorScreen) c.screen());
+        Material output = state.material;
+        boolean replacing = state.replacing;
+        c.afterTest(() -> {
+            state.material = output;
+            state.replacing = replacing;
+            state.replaceSources.clear();
+            state.globalMask.clear();
+        });
+        workspace((EditorScreen) c.screen()).selectTool(Tool.FILL);
+        state.material = STONE_BRICKS;
+        state.replacing = true;
+        state.replaceSources.clear();
+        state.replaceSources.add(new EditorState.MatchEntry(COBBLESTONE));
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void droppingAChipPreviewsReplaceUntilConfirmed(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("arm the chips", c -> {
+            armChips(c);
+            state(c.screen(EditorScreen.class)).replaceSources.add(new EditorState.MatchEntry(STONE));
+        })
+            .drag(REPLACE_SOURCE)
+            .to(FormaUi::viewportCenter)
+            .overFrames(8)
+            .withinTicks(200)
+            .awaitClient("drop previews all 25 matches without submitting", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState.Impact impact = screen.builds()
+                    .impact();
+                if (impact == null || impact.changes() != 25
+                    || !state(screen).replacing
+                    || !state(screen).material.registry.equals("minecraft:cobblestone")
+                    || screen.builds()
+                        .busy())
+                    throw new AssertionError("Waiting for the dropped Replace output");
+            })
+            .awaitServer("drop leaves the platform untouched", () -> platform.assertAll(Blocks.stone))
+            .click(FormaUi.label("Replace 25"))
+            .awaitServer("platform is cobblestone, not stone bricks", () -> platform.assertAll(Blocks.cobblestone))
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Undo"))
+            .withinTicks(200)
+            .awaitServer("one undo restored stone", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void droppingAChipHonorsTheMask(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.setBlock(0, 0, 0, Blocks.dirt);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("arm the chips and a stone-only mask", c -> {
+            armChips(c);
+            EditorState state = state(c.screen(EditorScreen.class));
+            state.replaceSources.add(new EditorState.MatchEntry(STONE));
+            state.replaceSources.add(new EditorState.MatchEntry(new Material("Dirt", "minecraft:dirt", 0, null)));
+            state.globalMask.blocks.add(new EditorState.MatchEntry(STONE));
+        })
+            .drag(REPLACE_SOURCE)
+            .to(FormaUi::viewportCenter)
+            .overFrames(8)
+            .withinTicks(200)
+            .click(FormaUi.label("Replace 24"))
+            .awaitServer("stone became cobblestone and the dirt corner stayed", () -> {
+                helper.assertBlockPresent(Blocks.dirt, 0, 0, 0);
+                helper.assertBlockPresent(Blocks.cobblestone, 1, 0, 0);
+                helper.assertBlockPresent(Blocks.cobblestone, PLATFORM_SIZE - 1, 0, PLATFORM_SIZE - 1);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void droppingAChipOnAFieldAddsItThere(GameTestHelper helper) {
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .client("arm the chips", WorkspaceTests::armChips)
+            .drag(FILL_OUTPUT)
+            .to(FormaUi.centerOfHelp("Add a block to match"))
+            .overFrames(8)
+            .awaitClient("stone bricks joined the Replace sources", c -> {
+                List<EditorState.MatchEntry> sources = state((EditorScreen) c.screen()).replaceSources;
+                if (sources.size() != 2 || !"minecraft:stonebrick".equals(sources.get(1).material.registry)) {
+                    throw new AssertionError("Replace sources are " + sources.size());
+                }
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void historyRowLooksAtItsEdit(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        double[] before = new double[1];
+        selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("switch to stone-brick Fill", WorkspaceTests::selectStoneBrickFill)
+            .click(FormaUi.label("Fill 25"))
+            .withinTicks(200)
+            .awaitServer("platform is stone bricks", () -> platform.assertAll(Blocks.stonebrick))
+            .client("note camera distance", c -> before[0] = distance(c.screen(), platform.center))
+            .click(FormaUi.help("recent history", "Recent edits and recovery"))
+            .capture("recent-fill")
+            .click(FormaUi.label("Open full history"))
+            .awaitClient("full history accepts keys without activating a row", c -> {
+                var focus = workspace(c.screen(EditorScreen.class)).input.focusedWidget();
+                if (focus == null || !focus.getClass()
+                    .getSimpleName()
+                    .equals("HistoryList")) throw new AssertionError("Expected keyboard focus on history");
+            })
+            .key(Keyboard.KEY_HOME, '\0')
+            .capture("history-jump")
+            .key(Keyboard.KEY_END, '\0')
+            .key(Keyboard.KEY_RIGHT, '\0')
+            .server("framing leaves the edit intact", () -> platform.assertAll(Blocks.stonebrick))
+            .awaitClient("camera framed the edit", c -> {
+                double after = distance(c.screen(), platform.center);
+                if (Math.abs(after - before[0]) < 0.5) {
+                    throw new AssertionError("Camera distance " + after + ", was " + before[0]);
+                }
+            })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Clear history"))
+            .capture("review-clear")
+            .click(FormaUi.label("Cancel"))
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo survived cancellation", () -> platform.assertAll(Blocks.stone))
+            .click(FormaUi.help("toolbar redo", "Redo the next edit"))
+            .awaitServer("redo restored bricks", () -> platform.assertAll(Blocks.stonebrick))
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Clear history"))
+            .click(FormaUi.label("Confirm"))
+            .awaitClient("history cleared", c -> {
+                var builds = c.screen(EditorScreen.class)
+                    .builds();
+                if (!builds.timeline().entries.isEmpty() || builds.canRecoverResult())
+                    throw new AssertionError("History still available");
+            })
+            .awaitServer("clearing preserved bricks", () -> platform.assertAll(Blocks.stonebrick))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void multipartSelectionHistory(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        ClientTarget select = FormaUi.button("Select menu", b -> "Select".equals(b.label.get()) && b.help.isEmpty());
+        Symmetry mirror = Symmetry.OFF.centered(new Cuboid(platform.first, platform.last));
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("keep a fixed mirror plane", c -> {
+            EditorState state = state(c.screen(EditorScreen.class));
+            Symmetry previous = state.symmetry;
+            state.symmetry = mirror;
+            c.afterTest(() -> {
+                state.symmetry = previous;
+                state.operation = EditorState.Operation.REPLACE;
+                state.clearSelection();
+            });
+        })
+            .click(FormaUi.label("Subtract"))
+            .rightClick(FormaUi.block("start gap", pos(helper.absolute(2, 0, 0))))
+            .capture("pending-subtract")
+            .rightClick(FormaUi.block("end gap", pos(helper.absolute(2, 0, 4))))
+            .awaitClient("cut a column", c -> assertCount(c.screen(), 20))
+            .click(FormaUi.label("Add"))
+            .rightClick(FormaUi.block("bridge", platform.center))
+            .rightClick(FormaUi.block("one block", platform.center))
+            .awaitClient("bridge is a second part", c -> assertCount(c.screen(), 21))
+            .client("focus the cut part", c -> state(c.screen(EditorScreen.class)).selection.activate(0))
+            .click(select)
+            .click(FormaUi.label("Modify selection…"))
+            .capture("arrange-selection")
+            .click(FormaUi.help("align low faces", "Align low faces"))
+            .awaitClient("bridge overlaps the left edge", c -> assertCount(c.screen(), 20))
+            .click(select)
+            .click(FormaUi.label("Undo selection"))
+            .awaitClient("recover bridge", c -> assertCount(c.screen(), 21))
+            .click(select)
+            .click(FormaUi.label("Modify selection…"))
+            .click(FormaUi.label("Shift"))
+            .click(FormaUi.label("Up"))
+            .click(FormaUi.button("apply shift", b -> b.primary && "Shift".equals(b.label.get())))
+            .awaitClient("shift both parts", c -> assertMultipart(c.screen(EditorScreen.class), platform, 1, mirror))
+            .click(select)
+            .click(FormaUi.label("Undo selection"))
+            .awaitClient("undo shift", c -> assertMultipart(c.screen(EditorScreen.class), platform, 0, mirror))
+            .click(select)
+            .click(FormaUi.label("Redo selection"))
+            .awaitClient("redo shift", c -> assertMultipart(c.screen(EditorScreen.class), platform, 1, mirror))
+            .click(FormaUi.label("Clear"))
+            .awaitClient("clear both parts", c -> assertCount(c.screen(), 0))
+            .capture("select-after-clear")
+            .click(FormaUi.help("undo clear", "Undo the last selection change"))
+            .awaitClient("recover clear", c -> assertMultipart(c.screen(EditorScreen.class), platform, 1, mirror))
+            .server("world untouched", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    private static void assertMultipart(EditorScreen screen, Platform platform, int dy, Symmetry mirror) {
+        EditorState state = state(screen);
+        assertCount(screen, 21);
+        BlockPos at = platform.center;
+        if (state.selection.parts()
+            .size() != 2 || state.selection.activeIndex() != 0
+            || state.selection.activeBox() != null
+            || !state.selection.allows(at.x, at.y + dy, at.z)
+            || state.selection.allows(at.x, at.y + dy, at.z + 1)
+            || !state.selection.allows(at.x + 1, at.y + dy, at.z)
+            || !mirror.equals(state.symmetry))
+            throw new AssertionError("Lost selection geometry, focus or mirror plane");
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void clearDropsTheSelection(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).click(FormaUi.label("Clear"))
+            .awaitClient("selection is empty", c -> {
+                List<Cuboid> boxes = state((EditorScreen) c.screen()).selection.disjointSnapshot();
+                if (!boxes.isEmpty()) throw new AssertionError("Selection is " + boxes);
+            })
+            .server("world untouched", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void swapPalettePairs(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        for (int x = 0; x < PLATFORM_SIZE; x++) helper.setBlock(x, 0, 1, Blocks.cobblestone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("prepare two inverse rows", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.FILL);
+            EditorState state = state(screen);
+            boolean replacing = state.replacing, paired = state.replacePaired;
+            boolean weighted = state.weightedFill, started = state.fillMixStarted;
+            var sources = List.copyOf(state.replaceSources);
+            var outputs = List.copyOf(state.fillMix);
+            c.afterTest(() -> {
+                state.replacing = replacing;
+                state.replacePaired = paired;
+                state.weightedFill = weighted;
+                state.fillMixStarted = started;
+                state.replaceSources.clear();
+                state.replaceSources.addAll(sources);
+                state.fillMix.clear();
+                state.fillMix.addAll(outputs);
+            });
+            state.replacing = true;
+            state.weightedFill = false;
+            state.replaceSources.clear();
+            state.replaceSources.add(new EditorState.MatchEntry(mix("minecraft:stone", 1).material));
+            state.replaceSources.add(new EditorState.MatchEntry(mix("minecraft:cobblestone", 1).material));
+            state.fillMix.clear();
+            state.fillMix.add(mix("minecraft:cobblestone", 1));
+            state.fillMix.add(mix("minecraft:stone", 1));
+        })
+            .click(FormaUi.label("Pairs"))
+            .awaitClient("both source rows change", c -> {
+                EditorState.Impact impact = c.screen(EditorScreen.class)
+                    .builds()
+                    .impact();
+                if (impact == null || impact.changes() != 25) throw new AssertionError("Preview " + impact);
+            })
+            .capture("paired-palette")
+            .click(FormaUi.label("Replace 25"))
+            .awaitServer("each original block swaps exactly once", () -> {
+                for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++)
+                    helper.assertBlockPresent(z == 1 ? Blocks.stone : Blocks.cobblestone, x, 0, z);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("one undo restores both rows", () -> {
+                for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++)
+                    helper.assertBlockPresent(z == 1 ? Blocks.cobblestone : Blocks.stone, x, 0, z);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void sampleSelectionAsMix(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        for (int x = 0; x < PLATFORM_SIZE; x++) helper.setBlock(x, 0, 1, Blocks.cobblestone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("open Paint without a previous mix", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.PAINT);
+            EditorState state = state(screen);
+            boolean weighted = state.weightedFill, started = state.fillMixStarted;
+            var previous = List.copyOf(state.fillMix);
+            c.afterTest(() -> {
+                state.fillMix.clear();
+                state.fillMix.addAll(previous);
+                state.weightedFill = weighted;
+                state.fillMixStarted = started;
+            });
+            state.weightedFill = false;
+        })
+            .click(FormaUi.help("Paint output picker", "Choose a block from the palette"))
+            .click(FormaUi.label("Sets"))
+            .capture("sample-selection")
+            .click(
+                FormaUi.button(
+                    "sample selected materials",
+                    b -> "Sample selection".equals(b.label.get()) && b.enabled.getAsBoolean()))
+            .awaitClient("Paint uses the selected 4 to 1 mix", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (workspace(screen).input.popupOpen() || !state.usesFillMix()
+                    || state.fillMix.size() != 2
+                    || !state.fillMix.get(0).material.registry.equals("minecraft:stone")
+                    || state.fillMix.get(0).weight != 4
+                    || !state.fillMix.get(1).material.registry.equals("minecraft:cobblestone")
+                    || state.fillMix.get(1).weight != 1) throw new AssertionError("Wrong sampled output");
+            })
+            .capture("sampled-paint")
+            .server("sampling leaves the selection untouched", () -> {
+                for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++)
+                    helper.assertBlockPresent(z == 1 ? Blocks.cobblestone : Blocks.stone, x, 0, z);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 2000)
+    public static void materialSetSavesLoadsRenamesAndDeletes(GameTestHelper helper) {
+        File file = new File(
+            Loader.instance()
+                .getConfigDir(),
+            "forma-materials.cfg");
+        helper.afterTest(() -> {
+            MaterialSets saved = EditorPreferences.materialSets(file);
+            for (String name : new String[] { "hqarubble", "hqagravel" }) {
+                if (saved.find(name) != null) saved.delete(saved.find(name));
+            }
+        });
+        Platform platform = platform(helper, Blocks.dirt);
+        ClientTarget nameField = FormaUi
+            .widget("set name", widget -> widget instanceof TextField field && field.help.startsWith("Name such"));
+        ClientTarget addOutput = FormaUi.help("add output block", "Add another block variant");
+        ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("Fill with stone and cobblestone 3:1", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                workspace(screen).selectTool(Tool.FILL);
+                EditorState state = state(screen);
+                EditorState.PatternMode prior = state.patternMode;
+                int scale = state.clusterScale;
+                long seed = state.patternSeed;
+                c.afterTest(() -> {
+                    state.patternMode = prior;
+                    state.clusterScale = scale;
+                    state.patternSeed = seed;
+                });
+                state.patternMode = EditorState.PatternMode.CLUSTERED;
+                state.clusterScale = 11;
+                state.patternSeed = 273L;
+                state.fillMix.clear();
+                state.fillMix.add(mix("minecraft:stone", 3));
+                state.fillMix.add(mix("minecraft:cobblestone", 1));
+                state.fillMixStarted = true;
+                state.weightedFill = true;
+            })
+            .click(addOutput)
+            .click(FormaUi.label("Sets"))
+            .click(nameField);
+        type(scenario, "hqarubble").click(FormaUi.label("Save"))
+            .awaitClient("set saved to the config file", c -> {
+                MaterialSets.Set set = EditorPreferences.materialSets(file)
+                    .find("hqarubble");
+                if (set == null || !"3:1".equals(set.ratio())
+                    || !set.entries()
+                        .get(0)
+                        .block()
+                        .equals(new BlockVariant("minecraft:stone", 0)))
+                    throw new AssertionError("Saved " + set);
+            })
+            .capture("material-sets")
+            .client("forget the mix", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                state.fillMix.clear();
+                state.patternMode = EditorState.PatternMode.RANDOM;
+                state.patternSeed = 1L;
+                state.clusterScale = 2;
+                state.weightedFill = false;
+            })
+            .click(FormaUi.label("Load"))
+            .awaitClient("mix loaded into Fill", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                EditorState state = state(screen);
+                if (workspace(screen).input.popupOpen() || !state.usesFillMix()
+                    || state.patternMode != EditorState.PatternMode.CLUSTERED
+                    || state.patternSeed != 273L
+                    || state.clusterScale != 11
+                    || state.fillMix.size() != 2
+                    || state.fillMix.get(0).weight != 3
+                    || !state.fillMix.get(1).material.registry.equals("minecraft:cobblestone")) {
+                    throw new AssertionError("Mix " + state.fillMix.size() + " weighted=" + state.weightedFill);
+                }
+            })
+            .click(FormaUi.label("Fill 25"))
+            .withinTicks(200)
+            .awaitServer("platform holds only the mix", () -> {
+                for (int x = 0; x < PLATFORM_SIZE; x++) {
+                    for (int z = 0; z < PLATFORM_SIZE; z++) {
+                        TestPos at = helper.absolute(x, 0, z);
+                        Block block = helper.getWorld()
+                            .getBlock(at.x(), at.y(), at.z());
+                        if (block != Blocks.stone && block != Blocks.cobblestone) {
+                            throw new AssertionError("Found " + block.getUnlocalizedName());
+                        }
+                    }
+                }
+            })
+            .click(FormaUi.label("Single"))
+            .client("start Paint without a mix", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                state.fillMix.clear();
+                workspace(screen).selectTool(Tool.PAINT);
+            })
+            .click(FormaUi.help("Paint output picker", "Choose a block from the palette"))
+            .click(FormaUi.label("Sets"))
+            .click(FormaUi.label("Load"))
+            .awaitClient("Paint reuses the saved Fill ratio", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.usesFillMix() || state.fillMix.size() != 2 || state.fillMix.get(0).weight != 3)
+                    throw new AssertionError("Missing Paint mix");
+            })
+            .click(FormaUi.label("Gradient"))
+            .click(FormaUi.label("Reverse"))
+            .awaitClient("reversing moves each block with its weight", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                EditorState.MixEntry last = state.fillMix.get(1);
+                if (last.weight != 3 || !last.material.block()
+                    .equals(STONE.block())) throw new AssertionError("Reversed mix lost its weights");
+            })
+            .capture("paint-reversed")
+            .click(FormaUi.label("Random"))
+            .click(FormaUi.label("Single"))
+            .client("sample stone bricks with the eyedropper", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                EditorState state = state(screen);
+                state.target = new EditorState.Target(platform.center, "Stone Bricks", "minecraft:stonebrick", 0);
+                workspace(screen).pickMaterial();
+                state.material = null;
+            })
+            .click(FormaUi.help("output picker", "Choose a block from the palette"))
+            .click(FormaUi.label("Blocks"))
+            .click(FormaUi.button("recent stone bricks", b -> b.help.endsWith("minecraft:stonebrick · 0")))
+            .awaitClient("recent block is the output", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (state.material == null || !state.material.registry.equals("minecraft:stonebrick")) {
+                    throw new AssertionError("Output " + state.material);
+                }
+            })
+            .click(FormaUi.help("output picker", "Choose a block from the palette"))
+            .click(FormaUi.label("Sets"))
+            .click(nameField);
+        for (int i = 0; i < "hqarubble".length(); i++) scenario.key(Keyboard.KEY_BACK, '\b');
+        type(scenario, "hqagravel").click(FormaUi.label("Rename"))
+            .awaitClient("rename waits for confirmation", c -> assertSaved(file, "hqarubble", "hqagravel"))
+            .click(FormaUi.label("Confirm rename"))
+            .awaitClient("renamed", c -> assertSaved(file, "hqagravel", "hqarubble"))
+            .click(FormaUi.label("Delete"))
+            .awaitClient("delete waits for confirmation", c -> assertSaved(file, "hqagravel", null))
+            .click(FormaUi.label("Confirm delete"))
+            .awaitClient("deleted", c -> assertSaved(file, null, "hqagravel"))
+            .succeed();
+    }
+
+    private static EditorState.MixEntry mix(String registry, int weight) {
+        EditorState.MixEntry entry = new EditorState.MixEntry(new Material(registry, registry, 0, null));
+        entry.weight = weight;
+        return entry;
+    }
+
+    private static void assertSaved(File file, String present, String absent) {
+        MaterialSets sets = EditorPreferences.materialSets(file);
+        if (present != null && sets.find(present) == null || absent != null && sets.find(absent) != null) {
+            throw new AssertionError("Saved sets " + sets.sets());
+        }
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void wandMaterials(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        for (int z = 0; z < PLATFORM_SIZE; z++) {
+            helper.setBlock(1, 0, z, Blocks.cobblestone);
+            helper.setBlock(3, 0, z, Blocks.cobblestone);
+            helper.setBlock(4, 0, z, Blocks.brick_block);
+        }
+        Point[] end = new Point[1];
+        int[] frames = { 0 };
+        lookingDownAtPlatform(helper).client("hold on stone", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            c.afterTest(LwjglInput::release);
+            workspace(screen).selectTool(Tool.WAND);
+            Point start = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.block(0, 2));
+            end[0] = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.block(1, 2));
+            LwjglInput.mouse(screen, start.x, start.y, 1, true);
+        })
+            .awaitClient("only touching stone", c -> {
+                if (state(c.screen(EditorScreen.class)).visibleSelection()
+                    .count() != 5) throw new AssertionError("Expected first strip");
+            })
+            .client("sample cobblestone as well", c -> LwjglInput.dragMove(c.screen(), end[0].x, end[0].y))
+            .awaitClient("follow both materials but stop at bricks", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.visibleSelection()
+                    .count() != 20 || state.wand.samples() != 2
+                    || state.selection.count() != 0)
+                    throw new AssertionError(
+                        "Expected 20 blocks from two samples, got " + state.visibleSelection()
+                            .count());
+            })
+            .awaitClient("keep both materials selected while terrain uploads", c -> {
+                if (state(c.screen(EditorScreen.class)).visibleSelection()
+                    .count() != 20 || ++frames[0] < 24) throw new AssertionError("Waiting for stable preview");
+            })
+            .capture("wand-materials")
+            .client("release commits the stroke once", c -> {
+                LwjglInput.mouse(c.screen(), end[0].x, end[0].y, 1, false);
+                assertCount(c.screen(), 20);
+                state(c.screen(EditorScreen.class)).selection.undo();
+                assertCount(c.screen(), 0);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void wandDrag(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Point[] pick = new Point[2];
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("open Recolor", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            c.afterTest(LwjglInput::release);
+            c.afterTest(() -> state(screen).wandRange = 8);
+            state(screen).wandRange = 2;
+            workspace(screen).selectTool(Tool.RECOLOR);
+        })
+            .awaitClient("preview bricks", c -> {
+                var draft = state(c.screen(EditorScreen.class)).recolor;
+                if (draft.active() == null) throw new AssertionError(draft.status());
+                draft.set(STONE_BRICKS.block());
+            })
+            .click(FormaUi.label("Limit area"))
+            .click(FormaUi.label("Wand"))
+            .rightClick(FormaUi.block("first corner", platform.first))
+            .awaitClient("one click selects nine", c -> assertCount(c.screen(), 9))
+            .client("hold the other corner", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Point p = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.last);
+                if (p == null) throw new AssertionError("Corner outside view");
+                pick[0] = p;
+                pick[1] = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.block(3, 4));
+                LwjglInput.mouse(screen, p.x, p.y, 1, true);
+                LwjglInput.key(screen, Keyboard.KEY_LSHIFT, '\0', true);
+            })
+            .awaitClient("add from original selection", c -> checkWand(c.screen(EditorScreen.class), 17))
+            .client("sweep one block", c -> LwjglInput.dragMove(c.screen(), pick[1].x, pick[1].y))
+            .awaitClient("stroke extends before scrolling", c -> checkWand(c.screen(EditorScreen.class), 19))
+            .client("drag back over the first sample", c -> LwjglInput.dragMove(c.screen(), pick[0].x, pick[0].y))
+            .awaitClient("revisiting preserves both samples", c -> checkWand(c.screen(EditorScreen.class), 19))
+            .client("increase gap", c -> LwjglInput.scroll(c.screen(), pick[1].x, pick[1].y, 120))
+            .awaitClient("preview larger area", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                checkWand(screen, 19);
+                if (state(screen).wand.gap() != 1) throw new AssertionError("Gap did not change");
+            })
+            .capture("wand-drag")
+            .client("intersect", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LMENU, '\0', true))
+            .awaitClient("two overlapping blocks", c -> checkWand(c.screen(EditorScreen.class), 2))
+            .client("subtract", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', false))
+            .awaitClient("seven remain", c -> checkWand(c.screen(EditorScreen.class), 7))
+            .client("release and undo once", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                LwjglInput.mouse(screen, pick[1].x, pick[1].y, 1, false);
+                LwjglInput.key(screen, Keyboard.KEY_LMENU, '\0', false);
+                EditorState state = state(screen);
+                assertCount(screen, 7);
+                if (state.wand != null || state.wandGap != 0
+                    || state.wandRange != 2
+                    || state.operation != EditorState.Operation.REPLACE)
+                    throw new AssertionError("Wand settings leaked");
+                transformChord(c, Keyboard.KEY_Z, 'z');
+                assertCount(screen, 9);
+                LwjglInput.key(screen, Keyboard.KEY_LMENU, '\0', true);
+                LwjglInput.mouse(screen, pick[0].x, pick[0].y, 1, true);
+            })
+            .awaitClient("Alt held before press", c -> checkWand(c.screen(EditorScreen.class), 8))
+            .client("release Alt", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LMENU, '\0', false))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("escape leaves the area and redo intact", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                LwjglInput.mouse(screen, pick[0].x, pick[0].y, 1, false);
+                if (state(screen).wand != null || !state(screen).recolor.limiting())
+                    throw new AssertionError("Escape should cancel just the drag");
+                assertCount(screen, 9);
+                transformChord(c, Keyboard.KEY_Y, 'y');
+                assertCount(screen, 7);
+            })
+            .succeed();
+    }
+
+    private static void checkWand(EditorScreen screen, int count) {
+        assertCount(screen, 9);
+        EditorState state = state(screen);
+        if (state.wand == null || state.visibleSelection()
+            .count() != count) throw new AssertionError(
+                "Wand preview has " + state.visibleSelection()
+                    .count() + ", expected " + count);
+        checkAreaPreview(screen, count);
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void wandMatchesAnyNonAirAcrossAGap(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Point[] pick = new Point[1];
+        for (int z = 0; z < PLATFORM_SIZE; z++) {
+            helper.setBlock(2, 0, z, Blocks.air);
+            helper.setBlock(3, 0, z, Blocks.cobblestone);
+        }
+        lookingDownAtPlatform(helper).client("pick the magic wand", c -> {
+            EditorScreen screen = (EditorScreen) c.screen();
+            EditorState state = state(screen);
+            c.afterTest(() -> {
+                state.wandMatch = SelectionShapes.Match.EXACT;
+                state.wandGap = 0;
+                state.wandRange = 8;
+                state.operation = EditorState.Operation.REPLACE;
+                state.clearSelection();
+            });
+            workspace(screen).selectTool(Tool.WAND);
+        })
+            .rightClick(FormaUi.block("stone corner", platform.first))
+            .awaitClient("exact match stops at the air column", c -> assertCount(c.screen(), 2 * PLATFORM_SIZE))
+            .click(FormaUi.label("Non-air"))
+            .click(FormaUi.label("Add"))
+            .awaitClient("Wand operation button is clickable", c -> {
+                if (state((EditorScreen) c.screen()).operation != EditorState.Operation.ADD)
+                    throw new AssertionError("Wand mode did not change");
+            })
+            .click(FormaUi.label("Replace"))
+            .client("bridge the air column for one pick", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                c.afterTest(LwjglInput::release);
+                Point p = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.first);
+                if (p == null) throw new AssertionError("Corner outside view");
+                pick[0] = p;
+                LwjglInput.mouse(screen, p.x, p.y, 1, true);
+                LwjglInput.scroll(screen, p.x, p.y, 120);
+            })
+            .awaitClient("wheel changes only the preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                assertCount(screen, 2 * PLATFORM_SIZE);
+                if (state(screen).visibleSelection()
+                    .count() != 4 * PLATFORM_SIZE) throw new AssertionError("Wand did not reach across air");
+            })
+            .capture("wand-gap")
+            .client("release restores default gap", c -> {
+                LwjglInput.mouse(c.screen(), pick[0].x, pick[0].y, 1, false);
+                assertCount(c.screen(), 4 * PLATFORM_SIZE);
+                if (state(c.screen(EditorScreen.class)).wandGap != 0) throw new AssertionError("Gap leaked");
+            })
+            .click(
+                FormaUi.widget(
+                    "wand gap input",
+                    w -> w instanceof Slider slider && slider.help.startsWith("Air blocks a connection")))
+            .key(Keyboard.KEY_RETURN, '\r')
+            .key(Keyboard.KEY_BACK, '\0')
+            .key(Keyboard.KEY_1, '1')
+            .key(Keyboard.KEY_RETURN, '\0')
+            .awaitClient(
+                "typed a one-block gap",
+                c -> {
+                    if (state((EditorScreen) c.screen()).wandGap != 1)
+                        throw new AssertionError("Wand gap did not change");
+                })
+            .rightClick(FormaUi.block("stone corner", platform.first))
+            .awaitClient("non-air jumps the air column", c -> assertCount(c.screen(), 4 * PLATFORM_SIZE))
+            .capture("wand")
+            .client("switch to Lasso", c -> workspace((EditorScreen) c.screen()).selectTool(Tool.POLYGON))
+            .click(FormaUi.label("Intersect"))
+            .awaitClient("Lasso mode is clickable", c -> {
+                if (state((EditorScreen) c.screen()).operation != EditorState.Operation.INTERSECT)
+                    throw new AssertionError("Lasso mode did not change");
+            })
+            .client("switch to Shape Select", c -> workspace((EditorScreen) c.screen()).selectTool(Tool.SHAPE_SELECT))
+            .click(FormaUi.label("Subtract"))
+            .awaitClient("Shape Select mode is clickable", c -> {
+                if (state((EditorScreen) c.screen()).operation != EditorState.Operation.SUBTRACT)
+                    throw new AssertionError("Shape Select mode did not change");
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void polygonThenShapeSelection(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("trace an intersection", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            int radius = state.solidX;
+            EditorState.SolidMode previous = state.solidMode;
+            c.afterTest(() -> {
+                state.solidMode = previous;
+                state.solidX = radius;
+                state.operation = EditorState.Operation.REPLACE;
+                state.clearSelection();
+            });
+            workspace(screen).selectTool(Tool.POLYGON);
+        })
+            .click(FormaUi.label("Intersect"))
+            .rightClick(FormaUi.block("first point", platform.first))
+            .rightClick(FormaUi.block("second point", platform.block(2, 0)))
+            .rightClick(FormaUi.block("third point", platform.center))
+            .rightClick(FormaUi.block("fourth point", platform.block(0, 2)))
+            .awaitClient("outline still pending", c -> assertCount(c.screen(), 25))
+            .capture("polygon-preview")
+            .click(FormaUi.label("Keep overlap"))
+            .awaitClient("keep the 3x3", c -> assertCount(c.screen(), 9))
+            .client("open Shape Select", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.SHAPE_SELECT))
+            .click(FormaUi.label("Sphere"))
+            .click(FormaUi.label("Subtract"))
+            .rightClick(FormaUi.block("center", platform.center))
+            .rightClick(FormaUi.block("zero radius", platform.center))
+            .awaitClient("sphere still pending", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.solidX != 0 || !platform.center.equals(state.solidCenter))
+                    throw new AssertionError("Expected a single-block preview");
+                assertCount(c.screen(), 9);
+            })
+            .resizeWindow(680, 410)
+            .capture("shape-select-compact")
+            .click(FormaUi.label("Subtract shape"))
+            .awaitClient("removed one block from the selection", c -> assertCount(c.screen(), 8))
+            .click(FormaUi.help("undo shape selection", "Undo the last selection change"))
+            .awaitClient("restored overlap", c -> assertCount(c.screen(), 9))
+            .resizeWindow(1920, 1080)
+            .server("world untouched", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void floodAndErasePreviewMatchTheWorldEdit(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos top = platform.center.add(new BlockPos(0, 1, 0));
+        helper.afterTest(
+            () -> { for (int x = 1; x <= 3; x++) for (int z = 1; z <= 3; z++) helper.setBlock(x, 1, z, Blocks.air); });
+        lookingDownAtPlatform(helper).client("set up a five-block flood", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            workspace(screen).selectTool(Tool.FLOOD);
+            state.floodMode = Flood.Mode.DOWNWARD;
+            state.floodRadius = state.floodDepth = 1;
+            state.material = STONE_BRICKS;
+            c.afterTest(() -> {
+                state.floodMode = Flood.Mode.RECURSIVE;
+                state.floodRadius = 8;
+                state.floodDepth = 5;
+                state.eraseMode = Erase.Mode.REGION;
+                state.eraseMatch = false;
+            });
+        })
+            .rightClick(FormaUi.block("flood center", platform.center))
+            .awaitClient("five blocks would fill", c -> assertFiveBlockPreview(c.screen()))
+            .capture("flood-preview")
+            .click(FormaUi.label("Fill air"))
+            .awaitServer("the flood only covered the cross", () -> {
+                for (int x = 1; x <= 3; x++) for (int z = 1; z <= 3; z++) helper.assertBlockPresent(
+                    Math.abs(x - 2) + Math.abs(z - 2) <= 1 ? Blocks.stonebrick : Blocks.air,
+                    x,
+                    1,
+                    z);
+            })
+            .client("set erase to blocks of the new variant", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                workspace(screen).selectTool(Tool.ERASE);
+                state.eraseMode = Erase.Mode.CONNECTED;
+                state.eraseRadius = 2;
+                state.eraseMatch = true;
+            })
+            .rightClick(FormaUi.block("connected erase center", top))
+            .awaitClient("five blocks would erase", c -> assertFiveBlockPreview(c.screen()))
+            .capture("erase-pinned")
+            .escape()
+            .awaitClient("Escape leaves only the hover preview", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.hoveringTarget() || !state.targetPreviewStatus.equals("5 blocks in preview"))
+                    throw new AssertionError(state.editPin + " · " + state.targetPreviewStatus);
+            })
+            .capture("erase-hover")
+            .awaitServer("discard kept the flood", () -> helper.assertBlockPresent(Blocks.stonebrick, 2, 1, 2))
+            .rightClick(FormaUi.block("repin connected erase", top))
+            .awaitClient("erase pinned again", c -> assertFiveBlockPreview(c.screen()))
+            .click(FormaUi.label("Erase connected"))
+            .awaitServer("only the material from the flood was erased", () -> {
+                for (int x = 1; x <= 3; x++)
+                    for (int z = 1; z <= 3; z++) helper.assertBlockPresent(Blocks.air, x, 1, z);
+                platform.assertAll(Blocks.stone);
+            })
+            .succeed();
+    }
+
+    private static void assertFiveBlockPreview(GuiScreen screen) {
+        EditorState state = state((EditorScreen) screen);
+        if (state.editPin == null || !state.targetPreviewStatus.equals("5 blocks in preview"))
+            throw new AssertionError(state.editPin + " · " + state.targetPreviewStatus);
+    }
+
+    private static void narrowTargetInspector(ClientTest c) {
+        Workspace ui = workspace(c.screen(EditorScreen.class));
+        ToolPreferences.Interface defaults = ToolPreferences.Interface.DEFAULT;
+        c.afterTest(() -> ui.restoreInterface(defaults));
+        ui.restoreInterface(new ToolPreferences.Interface(4, 256, 7, false, false, 75, true, defaults.viewport()));
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void liquidPinAndSelection(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos floor = platform.center;
+        BlockPos base = floor.add(new BlockPos(0, 1, 0));
+        BlockPos top = floor.add(new BlockPos(0, 3, 0));
+        WorldServer world = helper.getWorld();
+        boolean flowing = WorldEnvironment.flows(world);
+        helper.afterTest(() -> {
+            for (int x = 1; x <= 3; x++) for (int z = 1; z <= 3; z++) helper.setBlock(x, 1, z, Blocks.air);
+            helper.setBlock(2, 2, 2, Blocks.air);
+            helper.setBlock(2, 3, 2, Blocks.air);
+            if (WorldEnvironment.flows(world) != flowing) WorldEnvironment.toggleFlow(world);
+        });
+        if (flowing) WorldEnvironment.toggleFlow(world);
+        lookingDownAtPlatform(helper).client("select only the bottom of the future fall", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            c.afterTest(() -> {
+                state.surfaceMode = EditorState.SurfaceMode.FILL;
+                state.surfaceLava = state.removeFlowing = false;
+                state.floodRadius = 8;
+                state.floodDepth = 5;
+            });
+            workspace(screen).selectTool(Tool.SURFACE);
+            state.selection.commit(new Cuboid(base, base), false);
+            state.surfaceMode = EditorState.SurfaceMode.FILL;
+            state.surfaceLava = state.removeFlowing = false;
+            state.floodRadius = state.floodDepth = 1;
+        })
+            .rightClick(FormaUi.block("basin floor", floor))
+            .awaitClient("water above the floor", c -> assertFiveBlockPreview(c.screen()))
+            .capture("fill-water")
+            .click(FormaUi.label("Fill with water"))
+            .awaitServer("pin takes precedence over selection", () -> {
+                helper.assertBlockPresent(Blocks.water, 2, 1, 2);
+                helper.assertBlockPresent(Blocks.water, 3, 1, 2);
+            })
+            .click(FormaUi.label("Drain"))
+            .awaitClient("drain keeps the liquid pin without a stale fill preview", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!base.equals(state.editPin) || !state.targetPreviewStatus.isEmpty())
+                    throw new AssertionError(state.editPin + " · " + state.targetPreviewStatus);
+            })
+            .capture("drain-pinned")
+            .click(FormaUi.label("Drain liquid"))
+            .awaitServer("connected water drained", () -> {
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+                helper.assertBlockPresent(Blocks.air, 3, 1, 2);
+            })
+            .click(FormaUi.label("Waterfall"))
+            .click(FormaUi.label("Lava"))
+            .client("raise the fall above the floor", c -> state(c.screen(EditorScreen.class)).editPin = top)
+            .awaitClient("fall stops at the floor", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("3 blocks in preview")) throw new AssertionError(status);
+            })
+            .capture("lava-fall")
+            .click(FormaUi.label("Pour lava"))
+            .awaitServer("fall ends at the floor", () -> {
+                for (int y = 1; y <= 3; y++) helper.assertBlockPresent(Blocks.lava, 2, y, 2);
+                platform.assertAll(Blocks.stone);
+            })
+            .click(FormaUi.label("Still"))
+            .click(FormaUi.label("Remove flowing blocks"))
+            .client("request 150% with a narrow inspector", WorkspaceTests::narrowTargetInspector)
+            .resizeWindow(1020, 615)
+            .capture("still-pinned")
+            .click(FormaUi.label("Use selection"))
+            .awaitClient(
+                "pin released",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).editPin != null) throw new AssertionError("Still pinned");
+                })
+            .capture("still-selection")
+            .awaitServer("unpin was not an edit", () -> helper.assertBlockPresent(Blocks.lava, 2, 1, 2))
+            .click(FormaUi.label("Remove flow"))
+            .awaitServer("only the selected non-source was removed", () -> {
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+                helper.assertBlockPresent(Blocks.lava, 2, 2, 2);
+                helper.assertBlockPresent(Blocks.lava, 2, 3, 2);
+            })
+            .resizeWindow(1920, 1080)
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void floodLimitsAndSeedModes(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        lookingDownAtPlatform(helper).client("preview connected air beyond the model limit", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.FLOOD);
+            EditorState state = state(screen);
+            c.afterTest(() -> {
+                state.floodMode = Flood.Mode.RECURSIVE;
+                state.floodRadius = 8;
+                state.floodDepth = 5;
+            });
+            state.floodMode = Flood.Mode.RECURSIVE;
+            state.material = STONE_BRICKS;
+            state.floodRadius = state.floodDepth = Flood.MAX_RANGE;
+        })
+            .rightClick(FormaUi.block("floor", platform.center))
+            .awaitClient("limited air preview starts above the floor", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!platform.center.add(new BlockPos(0, 1, 0))
+                    .equals(state.editPin) || !state.targetPreviewStatus.startsWith("Partial preview"))
+                    throw new AssertionError(state.editPin + " · " + state.targetPreviewStatus);
+            })
+            .capture("partial-flood")
+            .click(FormaUi.label("Matching"))
+            .awaitClient("switching seed types releases the air pin", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.editPin != null || state.floodMode != Flood.Mode.MATCHING)
+                    throw new AssertionError("Air pin reused");
+            })
+            .client("narrow the radius", c -> state(c.screen(EditorScreen.class)).floodRadius = 1)
+            .rightClick(FormaUi.block("solid seed", platform.center))
+            .awaitClient("matching uses the block itself", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                assertFiveBlockPreview(c.screen());
+                if (!platform.center.equals(state.editPin)) throw new AssertionError(state.editPin);
+            })
+            .client("narrow inspector at 150%", WorkspaceTests::narrowTargetInspector)
+            .capture("matching-flood")
+            .escape()
+            .awaitClient(
+                "release the match",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).editPin != null) throw new AssertionError("Still pinned");
+                })
+            .awaitServer("no flood was applied", () -> {
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+                platform.assertAll(Blocks.stone);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void eraseColumnExcludesPinLayer(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos top = platform.center.add(new BlockPos(0, 1, 0));
+        helper.afterTest(() -> helper.setBlock(2, 1, 2, Blocks.air));
+        helper.setBlock(2, 1, 2, Blocks.gold_block);
+        lookingDownAtPlatform(helper).client("use a three-wide column", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.ERASE);
+            EditorState state = state(screen);
+            c.afterTest(() -> {
+                state.eraseMode = Erase.Mode.REGION;
+                state.eraseRadius = 4;
+                state.eraseHeight = 8;
+            });
+            state.eraseMode = Erase.Mode.BELOW;
+            state.eraseRadius = state.eraseHeight = 1;
+            state.eraseMatch = false;
+        })
+            .rightClick(FormaUi.block("gold cap", top))
+            .awaitClient("square below the pin", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!top.equals(state.editPin) || !"9 blocks in preview".equals(state.targetPreviewStatus))
+                    throw new AssertionError(state.editPin + " · " + state.targetPreviewStatus);
+            })
+            .client("request 150% with a narrow inspector", WorkspaceTests::narrowTargetInspector)
+            .resizeWindow(1020, 615)
+            .awaitClient("scaled compact workspace", c -> {
+                Workspace ui = workspace(c.screen(EditorScreen.class));
+                if (ui.input.screen().width != 1020 || ui.input.screen().height != 615)
+                    throw new AssertionError("Waiting for compact layout");
+            })
+            .capture("column-compact")
+            .click(FormaUi.label("Unpin"))
+            .awaitClient(
+                "cancel the column",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).editPin != null) throw new AssertionError("Still pinned");
+                })
+            .awaitServer("no change", () -> platform.assertAll(Blocks.stone))
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.label("Above"))
+            .client("pin the base below the cap", c -> state(c.screen(EditorScreen.class)).editPin = platform.center)
+            .awaitClient("only the cap above", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("1 block in preview")) throw new AssertionError(status);
+            })
+            .click(FormaUi.label("Erase above"))
+            .awaitServer("the base survives", () -> {
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+                platform.assertAll(Blocks.stone);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void intersectThenKeepMasked(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.setBlock(2, 0, 2, Blocks.air);
+        selectPlatform(lookingDownAtPlatform(helper), platform).client("reset operation and mask later", c -> {
+            EditorState state = state((EditorScreen) c.screen());
+            c.afterTest(() -> {
+                state.operation = EditorState.Operation.REPLACE;
+                state.globalMask.clear();
+                state.clearSelection();
+            });
+        })
+            .click(FormaUi.label("Intersect"))
+            .rightClick(FormaUi.block("inner corner", pos(helper.absolute(1, 0, 1))))
+            .rightClick(FormaUi.block("opposite inner corner", pos(helper.absolute(3, 0, 3))))
+            .awaitClient("intersect keeps the inner 3x3", c -> assertCount(c.screen(), 9))
+            .client("mask only solid blocks", c -> state((EditorScreen) c.screen()).globalMask.solid = true)
+            .click(
+                FormaUi.button("Select menu", button -> "Select".equals(button.label.get()) && button.help.isEmpty()))
+            .click(FormaUi.label("Modify selection…"))
+            .click(FormaUi.label("Keep masked"))
+            .awaitClient("keep masked drops the air block", c -> {
+                assertCount(c.screen(), 8);
+                BlockPos hole = pos(helper.absolute(2, 0, 2));
+                if (state((EditorScreen) c.screen()).selection.allows(hole.x, hole.y, hole.z))
+                    throw new AssertionError("Air block still selected");
+            })
+            .server("world untouched", () -> helper.assertBlockPresent(Blocks.stone, 1, 0, 1))
+            .succeed();
+    }
+
+    private static void assertCount(Object screen, long expected) {
+        long count = state((EditorScreen) screen).selection.count();
+        if (count != expected) throw new AssertionError("Selected " + count + " blocks, expected " + expected);
+    }
+
+    private static BlockPos pos(TestPos pos) {
+        return new BlockPos(pos.x(), pos.y(), pos.z());
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void gradientFillUsesPinsPickedInTheWorld(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        OutputPattern[] captured = new OutputPattern[1];
+        ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), platform)
+            .click(FormaUi.member("rail.search", Workspace::toolFilter));
+        type(scenario, "fill").click(FormaUi.catalogRow(Tool.FILL))
+            .awaitClient("Fill active", c -> assertTool(c.screen(), Tool.FILL))
+            .client("choose a two-row mix", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                EditorState.PatternMode priorMode = state.patternMode;
+                BlockPos priorFrom = state.gradientFrom, priorTo = state.gradientTo;
+                boolean priorWeighted = state.weightedFill, priorStarted = state.fillMixStarted;
+                List<EditorState.MixEntry> priorMix = List.copyOf(state.fillMix);
+                c.afterTest(() -> {
+                    state.patternMode = priorMode;
+                    state.gradientFrom = priorFrom;
+                    state.gradientTo = priorTo;
+                    state.weightedFill = priorWeighted;
+                    state.fillMixStarted = priorStarted;
+                    state.fillMix.clear();
+                    state.fillMix.addAll(priorMix);
+                });
+                state.fillMix.clear();
+                // The palette picker is a precondition here; the rows go straight into the mix.
+                state.fillMix.add(new EditorState.MixEntry(new Material("White wool", "minecraft:wool", 0, null)));
+                state.fillMix.add(new EditorState.MixEntry(new Material("Red wool", "minecraft:wool", 14, null)));
+                state.fillMixStarted = true;
+                state.weightedFill = true;
+            })
+            .click(FormaUi.label("Gradient"))
+            .awaitClient("pins default to the selection's long side", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                BlockPos from = new BlockPos(platform.first.x, platform.first.y, platform.center.z);
+                BlockPos to = new BlockPos(platform.last.x, platform.first.y, platform.center.z);
+                if (!from.equals(state.gradientFrom) || !to.equals(state.gradientTo)) {
+                    throw new AssertionError("Pins " + state.gradientFrom + " → " + state.gradientTo);
+                }
+            })
+            .click(
+                FormaUi.button(
+                    "gradient end pin",
+                    b -> b.label.get()
+                        .startsWith("End")))
+            .awaitClient(
+                "end pin is armed",
+                c -> {
+                    if (state((EditorScreen) c.screen()).gradientPicking != 2) throw new AssertionError("Not picking");
+                })
+            .rightClick(FormaUi.block("platform center", platform.center))
+            .awaitClient("end pin moved to the clicked block", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (!platform.center.equals(state.gradientTo) || state.gradientPicking != 0) {
+                    throw new AssertionError("End pin " + state.gradientTo + ", picking " + state.gradientPicking);
+                }
+                if (!state.selection.disjointSnapshot()
+                    .get(0).max.equals(platform.last)) throw new AssertionError("The pin click changed the selection");
+                captured[0] = state.outputPattern();
+            })
+            .capture("gradient-pattern")
+            .client("show distinct end grain and bark", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                state.fillMix.get(0).material = new Material("Birch log", "minecraft:log", 2, null);
+                state.globalMask.blocks.add(new EditorState.MatchEntry(STONE));
+            })
+            .click(FormaUi.widget("open mask", w -> "Expand Mask".equals(w.tooltip(0, 0))))
+            .capture("pattern-blocks")
+            .client("restore the sampled wool mix", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                state.fillMix.get(0).material = new Material("White wool", "minecraft:wool", 0, null);
+                state.globalMask.clear();
+            })
+            .click(FormaUi.label("Fill 25"))
+            .withinTicks(200)
+            .awaitServer("the platform holds the previewed pattern", () -> {
+                OutputPattern pattern = captured[0];
+                int reds = 0;
+                for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+                    TestPos pos = helper.absolute(x, 0, z);
+                    int expected = pattern.entries()
+                        .get(pattern.index(new BlockPos(pos.x(), pos.y(), pos.z())))
+                        .material()
+                        .block()
+                        .metadata();
+                    helper.assertBlockPresent(Blocks.wool, x, 0, z);
+                    int metadata = helper.getWorld()
+                        .getBlockMetadata(pos.x(), pos.y(), pos.z());
+                    helper.assertEquals(expected, metadata, "wool at " + x + ", " + z);
+                    if (metadata == 14) reds++;
+                }
+                helper.assertTrue(reds > 0 && reds < PLATFORM_SIZE * PLATFORM_SIZE, "red cells " + reds);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void measurePinsWithoutEditing(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        List<BlockPos> threePins = List.of(platform.first, platform.last, platform.center);
+        lookingDownAtPlatform(helper).client("open Inspect", c -> {
+            EditorScreen screen = (EditorScreen) c.screen();
+            EditorState state = state(screen);
+            boolean snap = state.guides.snap;
+            state.guides.snap = false;
+            c.afterTest(() -> {
+                state.guides.snap = snap;
+                state.measuring = false;
+                state.clearMeasurePins();
+            });
+            workspace(screen).selectTool(Tool.INSPECT);
+        })
+            .rightClick(FormaUi.block("inspect stone", platform.first))
+            .awaitClient("Inspect pinned the clicked block", c -> {
+                if (!platform.first.equals(state(c.screen(EditorScreen.class)).editPin))
+                    throw new AssertionError("Expected a pinned stone block");
+            })
+            .capture("inspect-pinned")
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .awaitClient("Escape unpinned without leaving Inspect", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.tool != Tool.INSPECT || state.editPin != null)
+                    throw new AssertionError("Inspect still pinned or tool changed");
+            })
+            .click(FormaUi.help("Measure mode", "Right-click to place pins"))
+            .rightClick(FormaUi.block("first pin", platform.first))
+            .rightClick(FormaUi.block("second pin", platform.last))
+            .rightClick(FormaUi.block("third pin", platform.center))
+            .awaitClient("three pins measure between block centers", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                double total = Math.sqrt(32) + Math.sqrt(8);
+                if (!state.measurePins.equals(threePins) || state.measureFocus != 2
+                    || Math.abs(Measure.length(state.measurePins) - total) > 1e-9) {
+                    throw new AssertionError("Pins " + state.measurePins + " focus " + state.measureFocus);
+                }
+            })
+            .capture("measured")
+            .rightClick(FormaUi.block("refocus first pin", platform.first))
+            .click(FormaUi.label("Guides"))
+            .click(FormaUi.label("Snap to edges"))
+            .rightClick(FormaUi.block("refocus third pin", platform.center))
+            .awaitClient("snapping keeps the pin on stone", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!platform.center.equals(state.focusedPin()) || !state.guides.snap)
+                    throw new AssertionError("Unexpected pin " + state.focusedPin());
+            })
+            .resizeWindow(680, 410)
+            .capture("measured-compact")
+            .key(Keyboard.KEY_DELETE, '\0')
+            .awaitClient("Delete removed the focused pin", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (!state.measurePins.equals(threePins.subList(0, 2)) || state.measureFocus != 1) {
+                    throw new AssertionError("Pins " + state.measurePins + " focus " + state.measureFocus);
+                }
+            })
+            .click(FormaUi.label("Remove pin 2"))
+            .awaitClient("only the first pin remains", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.measurePins.equals(List.of(platform.first)) || state.measureFocus != 0)
+                    throw new AssertionError("Expected the first pin to remain focused");
+            })
+            .click(FormaUi.label("Clear pins"))
+            .awaitClient("clear resets the measurement", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.measurePins.isEmpty() || state.measureFocus != -1 || !state.measuring)
+                    throw new AssertionError("Expected Measure without pins");
+            })
+            .resizeWindow(1920, 1080)
+            .server("world untouched", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void cleanupPinnedCube(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        WorldServer world = helper.getWorld();
+        BlockPos at = platform.at(0, 0);
+        EntityItem inside = new EntityItem(world, at.x + 1.5, at.y + 0.5, at.z + 1.5, new ItemStack(Blocks.gold_block));
+        EntityItem outside = new EntityItem(world, at.x + 3.5, at.y + 0.5, at.z + 3.5, new ItemStack(Blocks.dirt));
+        AxisAlignedBB box = AxisAlignedBB.getBoundingBox(at.x, at.y, at.z, at.x + 5, at.y + 2, at.z + 5);
+        helper.afterTest(() -> {
+            for (Object candidate : world.getEntitiesWithinAABB(EntityItem.class, box)) {
+                EntityItem item = (EntityItem) candidate;
+                if (item.getUniqueID()
+                    .equals(inside.getUniqueID())
+                    || item.getUniqueID()
+                        .equals(outside.getUniqueID()))
+                    item.setDead();
+            }
+        });
+        for (EntityItem item : List.of(inside, outside)) {
+            item.motionX = item.motionY = item.motionZ = 0;
+            item.delayBeforeCanPickup = 1000;
+            helper.assertTrue(world.spawnEntityInWorld(item), "spawn test drop");
+        }
+        lookingDownAtPlatform(helper).client("empty selection", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            boolean mode = state.cleanupRadiusMode;
+            int radius = state.cleanupRadius;
+            c.afterTest(() -> {
+                state.cleanupRadiusMode = mode;
+                state.cleanupRadius = radius;
+                state.editPin = null;
+            });
+            workspace(screen).selectTool(Tool.CLEANUP);
+            state.cleanupRadiusMode = false;
+            state.cleanupRadius = 1;
+        })
+            .resizeWindow(920, 680)
+            .awaitClient("selection mode", c -> FormaUi.assertSelected(c.mainWindow(), "Selection"))
+            .capture("cleanup-selection")
+            .click(FormaUi.label("Radius"))
+            .awaitClient("camera center", c -> FormaUi.assertSelected(c.mainWindow(), "Radius"))
+            .capture("cleanup-camera")
+            .client("pin at the corner", c -> state(c.screen(EditorScreen.class)).editPin = at)
+            .capture("cleanup-pin")
+            .click(FormaUi.label("Remove entities…"))
+            .capture("cleanup-review")
+            .server("review keeps both drops", () -> {
+                helper.assertTrue(!inside.isDead && !outside.isDead, "drops intact");
+                helper.assertTrue(
+                    world.getEntityByID(inside.getEntityId()) == inside && inside.addedToChunk,
+                    "loaded drop " + inside);
+                helper.assertTrue(
+                    inside.posX >= at.x + 1 && inside.posX < at.x + 2
+                        && inside.posZ >= at.z + 1
+                        && inside.posZ < at.z + 2
+                        && inside.posY >= at.y
+                        && inside.posY < at.y + 1,
+                    "drop at cube corner " + inside);
+            })
+            .click(FormaUi.label("Confirm"))
+            .awaitClient("cleanup provides undo", c -> {
+                var builds = c.screen(EditorScreen.class)
+                    .builds();
+                if (!builds.canRecoverResult()) throw new AssertionError(builds.status());
+            })
+            .awaitServer(
+                "cube includes the diagonal but excludes the far drop",
+                () -> helper.assertTrue(inside.isDead && !outside.isDead, "inner " + inside + ", outer " + outside))
+            .click(FormaUi.button("Undo toast", b -> b.primary && "Undo".equals(b.label.get())))
+            .awaitServer("undo restores the removed drop", () -> {
+                for (Object candidate : world.getEntitiesWithinAABB(EntityItem.class, box)) {
+                    EntityItem item = (EntityItem) candidate;
+                    if (!item.isDead && item.getUniqueID()
+                        .equals(inside.getUniqueID()) && !outside.isDead) return;
+                }
+                throw new AssertionError("Missing original drop");
+            })
+            .resizeWindow(1920, 1080)
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void biomeTargetsAndRegeneration(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.gold_block);
+        helper.setBlock(2, 0, 0, Blocks.cobblestone);
+        lookingDownAtPlatform(helper).client("select three columns and exclude cobblestone", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            var target = state.biomeTarget;
+            boolean regenerate = state.regenerate;
+            c.afterTest(() -> {
+                state.globalMask.clear();
+                state.biomeTarget = target;
+                state.regenerate = regenerate;
+            });
+            workspace(screen).selectTool(Tool.BIOME);
+            state.regenerate = false;
+            state.globalMask.blocks.add(new EditorState.MatchEntry(COBBLESTONE));
+            state.globalMask.except = true;
+            state.selection.commit(new Cuboid(platform.first, platform.block(2, 0)), false);
+        })
+            .click(FormaUi.label("Formula"))
+            .awaitClient("formula target", c -> FormaUi.assertSelected(c.mainWindow(), "Formula"))
+            .capture("biome-formula")
+            .click(FormaUi.label("Column"))
+            .capture("biome-no-column")
+            .click(FormaUi.label("Regenerate"))
+            .capture("regenerate")
+            .click(FormaUi.label("Regenerate terrain"))
+            .awaitServer("only the selection regenerates", () -> {
+                for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+                    if (x == 2 && z == 0) {
+                        helper.assertBlockPresent(Blocks.cobblestone, x, 0, z);
+                        continue;
+                    }
+                    TestPos at = helper.absolute(x, 0, z);
+                    boolean gold = helper.getWorld()
+                        .getBlock(at.x(), at.y(), at.z()) == Blocks.gold_block;
+                    helper.assertEquals(x >= 2 || z != 0, gold, "gold at " + x + ", " + z);
+                }
+            })
+            .click(FormaUi.button("Undo toast", b -> b.primary && "Undo".equals(b.label.get())))
+            .awaitServer("undo restores selected gold", () -> {
+                for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+                    helper.assertBlockPresent(x == 2 && z == 0 ? Blocks.cobblestone : Blocks.gold_block, x, 0, z);
+                }
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void reviewLightLevel(GameTestHelper helper) {
+        BlockPos at = platform(helper, Blocks.stone).first;
+        WorldServer world = helper.getWorld();
+        int before = world.getSavedLightValue(EnumSkyBlock.Block, at.x, at.y, at.z);
+        int level = before == 11 ? 9 : 11;
+        helper.afterTest(() -> world.setLightValue(EnumSkyBlock.Block, at.x, at.y, at.z, before));
+        lookingDownAtPlatform(helper).client("select one block", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            var mode = state.lightMode;
+            var channel = state.lightChannel;
+            int value = state.lightLevel;
+            c.afterTest(() -> {
+                state.lightMode = mode;
+                state.lightChannel = channel;
+                state.lightLevel = value;
+            });
+            workspace(screen).selectTool(Tool.LIGHTING);
+            state.selection.commit(new Cuboid(at, at), false);
+            state.lightLevel = level;
+        })
+            .resizeWindow(900, 560)
+            .click(FormaUi.label("Clear"))
+            .click(FormaUi.label("Block"))
+            .capture("light-clear")
+            .click(FormaUi.label("Set"))
+            .capture("light-set")
+            .click(FormaUi.label("Set block light to " + level))
+            .capture("light-review")
+            .click(FormaUi.label("Cancel"))
+            .server(
+                "cancel preserves light",
+                () -> helper.assertEquals(
+                    before,
+                    world.getSavedLightValue(EnumSkyBlock.Block, at.x, at.y, at.z),
+                    "block light"))
+            .click(FormaUi.label("Set block light to " + level))
+            .click(FormaUi.label("Confirm"))
+            .awaitServer(
+                "confirmed level",
+                () -> helper
+                    .assertEquals(level, world.getSavedLightValue(EnumSkyBlock.Block, at.x, at.y, at.z), "block light"))
+            .resizeWindow(1920, 1080)
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void plantAboveGrass(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.grass);
+        BlockPos at = platform.first.add(new BlockPos(0, 1, 0));
+        helper.afterTest(() -> helper.setBlock(0, 1, 0, Blocks.air));
+        lookingDownAtPlatform(helper).client("select air above grass", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            int density = state.vegetationDensity;
+            var plant = state.vegetation;
+            boolean scatter = state.scatter;
+            c.afterTest(() -> {
+                state.vegetation = plant;
+                state.vegetationDensity = density;
+                state.scatter = scatter;
+            });
+            workspace(screen).selectTool(Tool.VEGETATION);
+            state.selection.commit(new Cuboid(at, at), false);
+            state.vegetationDensity = 100;
+        })
+            .click(FormaUi.label("Plants"))
+            .click(FormaUi.label("Grass"))
+            .awaitClient("grass selected", c -> FormaUi.assertSelected(c.mainWindow(), "Grass"))
+            .capture("plant-grass")
+            .click(FormaUi.label("Plant grass"))
+            .awaitServer("planted in selected air", () -> helper.assertBlockPresent(Blocks.tallgrass, 0, 1, 0))
+            .click(FormaUi.button("Undo toast", b -> b.primary && "Undo".equals(b.label.get())))
+            .awaitServer("undo restores the air", () -> helper.assertBlockPresent(Blocks.air, 0, 1, 0))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void scatterSchematicsPlacesWhatItPreviews(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.afterTest(() -> {
+            for (int x = 0; x < PLATFORM_SIZE; x++)
+                for (int z = 0; z < PLATFORM_SIZE; z++) helper.setBlock(x, 1, z, Blocks.air);
+        });
+        BlockClipboard gold = new BlockClipboard(
+            new BlockPos(0, 0, 0),
+            List.of(new BlockClipboard.Cell(new BlockPos(0, 0, 0), new BlockVariant("minecraft:gold_block", 0))));
+        int[] previewed = new int[1];
+        lookingDownAtPlatform(helper).client("scatter gold over the air above the platform", c -> {
+            EditorScreen screen = (EditorScreen) c.screen();
+            EditorState state = state(screen);
+            c.afterTest(() -> {
+                state.scatter = false;
+                state.scatterSources.clear();
+                state.scatterClipboard = true;
+                state.scatterSpacing = 8;
+                state.vegetationDensity = 10;
+            });
+            workspace(screen).selectTool(Tool.VEGETATION);
+            state.selection.commit(
+                new Cuboid(platform.first.add(new BlockPos(0, 1, 0)), platform.last.add(new BlockPos(0, 1, 0))),
+                false);
+            state.scatterSources.add(new EditorState.ScatterSource("gold", gold));
+            state.scatterClipboard = false;
+            state.scatterSpacing = 2;
+            state.vegetationDensity = 100;
+        })
+            .awaitClient("plant mode", c -> FormaUi.assertSelected(c.mainWindow(), "Plants"))
+            .capture("vegetation")
+            .click(FormaUi.label("Scatter"))
+            .awaitClient("preview shows several copies", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (!state.scatter || state.scatterCopies < 2) {
+                    throw new AssertionError("Scatter " + state.scatter + ", previewed copies " + state.scatterCopies);
+                }
+                previewed[0] = state.scatterCopies;
+            })
+            .capture("scatter")
+            .click(FormaUi.label("Scatter schematics"))
+            .withinTicks(200)
+            .awaitServer("the previewed number of copies landed", () -> {
+                int placed = 0;
+                for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+                    TestPos at = helper.absolute(x, 1, z);
+                    if (helper.getWorld()
+                        .getBlock(at.x(), at.y(), at.z()) == Blocks.gold_block) placed++;
+                }
+                if (placed != previewed[0])
+                    throw new AssertionError("Placed " + placed + ", previewed " + previewed[0]);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void hollowInteriorHonorsMaskAndUndoesBothFills(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Cuboid region = new Cuboid(platform.at(1, 1), Platform.pos(helper.absolute(3, 4, 3)));
+        helper.afterTest(
+            () -> {
+                for (BlockPos pos : region) helper.getWorld()
+                    .setBlockToAir(pos.x, pos.y, pos.z);
+            });
+        for (int x = 1; x <= 3; x++)
+            for (int y = 1; y <= 4; y++) for (int z = 1; z <= 3; z++) helper.setBlock(x, y, z, Blocks.stone);
+        helper.setBlock(2, 2, 2, Blocks.chest);
+        lookingDownAtPlatform(helper).client("mask off the upper interior block", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            boolean air = state.hollowWithAir;
+            int thickness = state.shellThickness;
+            Material material = state.material;
+            Integer maxY = state.globalMask.maxY;
+            c.afterTest(() -> {
+                state.clearSelection();
+                state.hollowWithAir = air;
+                state.shellThickness = thickness;
+                state.material = material;
+                state.globalMask.maxY = maxY;
+            });
+            state.selection.commit(region, false);
+            workspace(screen).selectTool(Tool.HOLLOW);
+            state.shellThickness = 1;
+            state.hollowWithAir = true;
+            state.material = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
+            state.globalMask.maxY = region.min.y + 1;
+        })
+            .capture("hollow-air")
+            .click(FormaUi.label("Clear interior"))
+            .awaitServer("only the unmasked chest is cleared", () -> assertHollow(helper, Blocks.air, Blocks.stone))
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo restores the chest", () -> assertHollow(helper, Blocks.chest, Blocks.stone))
+            .client("remove the height mask", c -> state(c.screen(EditorScreen.class)).globalMask.maxY = null)
+            .resizeWindow(850, 513)
+            .click(FormaUi.label("Block"))
+            .capture("hollow-material")
+            .click(FormaUi.label("Fill interior"))
+            .awaitServer(
+                "both interior blocks are replaced",
+                () -> assertHollow(helper, Blocks.stonebrick, Blocks.stonebrick))
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Undo"))
+            .awaitServer("undo restores both interior blocks", () -> assertHollow(helper, Blocks.chest, Blocks.stone))
+            .resizeWindow(1920, 1080)
+            .succeed();
+    }
+
+    private static void assertHollow(GameTestHelper helper, Block lower, Block upper) {
+        for (int x = 1; x <= 3; x++) for (int y = 1; y <= 4; y++) for (int z = 1; z <= 3; z++) {
+            boolean center = x == 2 && z == 2;
+            helper.assertBlockPresent(center && y == 2 ? lower : center && y == 3 ? upper : Blocks.stone, x, y, z);
+        }
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void pinnedShapeCanBeCancelledPlacedAndUndone(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.afterTest(() -> {
+            for (int x = 1; x <= 3; x++)
+                for (int y = 1; y <= 3; y++) for (int z = 1; z <= 3; z++) helper.setBlock(x, y, z, Blocks.air);
+        });
+        lookingDownAtPlatform(helper).client("prepare a three-block cube", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            Shape original = state.shape;
+            Material material = state.material;
+            boolean path = state.pathMode;
+            c.afterTest(() -> {
+                state.clearShape();
+                state.shape = original;
+                state.material = material;
+                state.pathMode = path;
+            });
+            workspace(screen).selectTool(Tool.SHAPE);
+            state.clearShape();
+            state.pathMode = false;
+            state.shape = new Shape(Shape.Type.BOX, Shape.Fill.SOLID, Shape.Anchor.BASE_CENTER, 3, 3, 3);
+            state.material = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
+        })
+            .rightClick(FormaUi.block("anchor", platform.center))
+            .awaitClient("cube pinned above the platform", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!platform.at(2, 2)
+                    .equals(state.shapePin) || state.affected != 27)
+                    throw new AssertionError("Expected 27 preview blocks at the anchor");
+            })
+            .capture("shape-pinned")
+            .click(FormaUi.label("Unpin"))
+            .awaitClient(
+                "pin cleared",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).shapePinned()) throw new AssertionError("Still pinned");
+                })
+            .server("unpin leaves the world alone", () -> assertCube(helper, Blocks.air))
+            .rightClick(FormaUi.block("anchor", platform.center))
+            .click(FormaUi.label("Place shape"))
+            .awaitServer("cube placed", () -> assertCube(helper, Blocks.stonebrick))
+            .awaitClient(
+                "placement releases the pin",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).shapePinned()) throw new AssertionError("Still pinned");
+                })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo clears the cube", () -> assertCube(helper, Blocks.air))
+            .succeed();
+    }
+
+    private static void assertCube(GameTestHelper helper, Block expected) {
+        for (int x = 1; x <= 3; x++)
+            for (int y = 1; y <= 3; y++) for (int z = 1; z <= 3; z++) helper.assertBlockPresent(expected, x, y, z);
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void windowWallPlacement(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        ClientScenario scenario = startFacade(helper, platform);
+        type(scenario, "window").key(Keyboard.KEY_RETURN, '\r')
+            .client("fit two windows", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.shape.type() != Shape.Type.WINDOW_WALL) throw new AssertionError("Expected window wall");
+                state.shape = new Shape(Shape.Type.WINDOW_WALL, Shape.Fill.SOLID, Shape.Anchor.BASE_CENTER, 5, 4, 1, 2);
+            })
+            .rightClick(FormaUi.block("anchor", platform.center))
+            .awaitClient("preview excludes openings", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!platform.at(2, 2)
+                    .equals(state.shapePin) || state.affected != 16)
+                    throw new AssertionError("Expected 16 preview blocks");
+                camera(screen).lookAlong(-28, 20);
+                camera(screen).frame(List.of(state.shape.bounds(state.shapePin)), null);
+            })
+            .capture("window-wall")
+            .click(FormaUi.label("Place shape"))
+            .awaitServer("two windows with a shared pier", () -> {
+                for (int x = 0; x < 5; x++) for (int y = 1; y <= 4; y++) helper
+                    .assertBlockPresent(x % 2 == 1 && (y == 2 || y == 3) ? Blocks.air : Blocks.stonebrick, x, y, 2);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer(
+                "undo clears the wall",
+                () -> {
+                    for (int x = 0; x < 5; x++)
+                        for (int y = 1; y <= 4; y++) helper.assertBlockPresent(Blocks.air, x, y, 2);
+                })
+            .succeed();
+    }
+
+    private static ClientScenario startFacade(GameTestHelper helper, Platform platform) {
+        helper.afterTest(() -> {
+            for (int x = 0; x < 5; x++)
+                for (int z = 0; z < 5; z++) for (int y = 1; y <= 4; y++) helper.setBlock(x, y, z, Blocks.air);
+        });
+        return lookingDownAtPlatform(helper).client("prepare shape material", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            Shape original = state.shape;
+            boolean separate = state.separateShapeXZ;
+            Material material = state.material;
+            boolean path = state.pathMode;
+            c.afterTest(() -> {
+                state.clearShape();
+                state.shape = original;
+                state.separateShapeXZ = separate;
+                state.material = material;
+                state.pathMode = path;
+            });
+            state.clearShape();
+            state.shape = new Shape(Shape.Type.BOX, Shape.Fill.SOLID, Shape.Anchor.BASE_CENTER, 3, 3, 3);
+            state.target = new EditorState.Target(platform.center, "Stone Bricks", "minecraft:stonebrick", 0);
+            workspace(screen).pickMaterial();
+        })
+            .click(FormaUi.label("All Tools"));
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void roofPlacement(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        ClientScenario scenario = startFacade(helper, platform);
+        type(scenario, "roof").key(Keyboard.KEY_RETURN, '\r')
+            .client("fit roof to platform", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                Shape roof = state.shape;
+                if (roof.type() != Shape.Type.GABLE || roof.fill() != Shape.Fill.HOLLOW)
+                    throw new AssertionError("Expected a hollow gable");
+                state.shape = new Shape(roof.type(), roof.fill(), roof.anchor(), 5, 3, 5);
+            })
+            .rightClick(FormaUi.block("anchor", platform.center))
+            .awaitClient("one preview block per column", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!platform.at(2, 2)
+                    .equals(state.shapePin) || state.affected != 25)
+                    throw new AssertionError("Expected 25 preview blocks");
+                camera(screen).lookAlong(-28, 20);
+                camera(screen).frame(List.of(state.shape.bounds(state.shapePin)), null);
+            })
+            .capture("gable-preview")
+            .server("preview leaves the world alone", () -> assertRoof(helper, Blocks.air))
+            .click(FormaUi.label("Place shape"))
+            .awaitServer("ridge and hollow underside", () -> assertRoof(helper, Blocks.stonebrick))
+            .awaitClient(
+                "release the pin",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).shapePinned()) throw new AssertionError("Still pinned");
+                })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo clears the roof", () -> assertRoof(helper, Blocks.air))
+            .succeed();
+    }
+
+    private static void assertRoof(GameTestHelper helper, Block expected) {
+        for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++) for (int y = 1; y <= 3; y++)
+            helper.assertBlockPresent(y == 3 - Math.abs(2 - x) ? expected : Blocks.air, x, y, z);
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void arcadeRevision(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        int[] frames = { 0 };
+        List<BlockPos> touched = new ArrayList<>();
+        helper.afterTest(
+            () -> {
+                for (BlockPos pos : touched) helper.getWorld()
+                    .setBlockToAir(pos.x, pos.y, pos.z);
+            });
+        ClientScenario scenario = lookingDownAtPlatform(helper).client("start with the box tool", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            Shape original = state.shape;
+            Material material = state.material;
+            boolean path = state.pathMode;
+            c.afterTest(() -> {
+                state.clearShape();
+                state.shape = original;
+                state.material = material;
+                state.pathMode = path;
+            });
+            workspace(screen).selectTool(Tool.SHAPE);
+            state.clearShape();
+            state.pathMode = false;
+            state.shape = new Shape(Shape.Type.BOX, Shape.Fill.SOLID, Shape.Anchor.BASE_CENTER, 3, 3, 3);
+            state.target = new EditorState.Target(platform.center, "Stone Bricks", "minecraft:stonebrick", 0);
+            workspace(screen).pickMaterial();
+            if (state.material.icon == null) throw new AssertionError("Expected the catalog block sprite");
+        })
+            .click(FormaUi.label("All Tools"));
+        type(scenario, "arcade").key(Keyboard.KEY_RETURN, '\r')
+            .rightClick(FormaUi.block("anchor", platform.center))
+            .client("frame the three arches", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.shape.type() != Shape.Type.ARCADE || state.shape.bays() != 3
+                    || !platform.at(2, 2)
+                        .equals(state.shapePin))
+                    throw new AssertionError("Expected three anchored bays");
+                touched.addAll(state.shapeBlocks(state.shapePin, 256));
+                camera(screen).lookAlong(-20, 15);
+                camera(screen).frame(List.of(state.shape.bounds(state.shapePin)), null);
+            })
+            .capture("arcade-preview")
+            .click(FormaUi.label("Place shape"))
+            .awaitClient(
+                "placement releases the pin",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).shapePinned()) throw new AssertionError("Still pinned");
+                })
+            .server("middle arch is open", () -> {
+                helper.assertBlockPresent(Blocks.stonebrick, 2, 7, 2);
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+            })
+            .awaitClient("render arcade-built", c -> {
+                BlockPos pos = platform.at(6, 2);
+                if (Minecraft.getMinecraft().theWorld.getBlock(pos.x, pos.y, pos.z) != Blocks.stonebrick
+                    || MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Waiting for the pier to render");
+                if (frames[0]++ < 10) throw new AssertionError("Waiting for chunk rebuild");
+                frames[0] = 0;
+            })
+            .capture("arcade-built")
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .awaitClient(
+                "saved designs arrived",
+                c -> {
+                    if (c.screen(EditorScreen.class)
+                        .builds()
+                        .timeline().designs.isEmpty()) throw new AssertionError("Missing arcade");
+                })
+            .capture("saved-builds")
+            .click(FormaUi.label("Reopen"))
+            .awaitClient(
+                "reopen the saved arcade",
+                c -> {
+                    if (!state(c.screen(EditorScreen.class)).revisingShape)
+                        throw new AssertionError("Waiting for preview");
+                })
+            .client("change the bay count", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.revisingShape || !platform.at(2, 2)
+                    .equals(state.shapePin)) throw new AssertionError("Original anchor was lost");
+                state.shape = state.shape.withBays(4);
+                touched.addAll(state.shapeBlocks(state.shapePin, 256));
+            })
+            .awaitClient("render arcade-revision", c -> {
+                BlockPos oldPier = platform.at(6, 2);
+                if (!MoveHiding.hides(Minecraft.getMinecraft().theWorld, oldPier.x, oldPier.y, oldPier.z))
+                    throw new AssertionError("Previous pier still visible");
+                if (frames[0]++ < 10) throw new AssertionError("Waiting for chunk rebuild");
+                frames[0] = 0;
+            })
+            .capture("arcade-revision")
+            .server("revision is still a preview", () -> helper.assertBlockPresent(Blocks.air, 2, 1, 2))
+            .click(FormaUi.label("Apply revision"))
+            .awaitServer("new central pier", () -> helper.assertBlockPresent(Blocks.stonebrick, 2, 1, 2))
+            .awaitClient(
+                "revision closes",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).shapePinned()) throw new AssertionError("Still pinned");
+                })
+            .awaitClient("render arcade-four", c -> {
+                BlockPos pos = platform.at(2, 2);
+                if (Minecraft.getMinecraft().theWorld.getBlock(pos.x, pos.y, pos.z) != Blocks.stonebrick
+                    || MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Waiting for the pier to render");
+                if (frames[0]++ < 10) throw new AssertionError("Waiting for chunk rebuild");
+                frames[0] = 0;
+            })
+            .capture("arcade-four")
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("original arch returns", () -> {
+                helper.assertBlockPresent(Blocks.stonebrick, 2, 7, 2);
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("all bays removed", () -> {
+                for (BlockPos pos : touched) if (!helper.getWorld()
+                    .isAirBlock(pos.x, pos.y, pos.z)) throw new AssertionError("Block left at " + pos);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void curvedDeckPreviewPlacementAndUndo(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Map<BlockPos, BlockVariant> preview = new HashMap<>();
+        helper.afterTest(
+            () -> {
+                for (BlockPos pos : preview.keySet()) helper.getWorld()
+                    .setBlockToAir(pos.x, pos.y, pos.z);
+            });
+        ClientScenario scenario = lookingDownAtPlatform(helper)
+            .client("prepare smooth stone brick path and recent birch", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                workspace(screen).selectTool(Tool.SHAPE);
+                c.afterTest(() -> {
+                    state.clearShape();
+                    state.pathMode = false;
+                    state.path = new BlockPath(0, false, false);
+                    state.deck = null;
+                    state.deckEdge = null;
+                    state.globalMask.clear();
+                });
+                state.clearShape();
+                state.pathMode = true;
+                state.path = new BlockPath(0, true, false);
+                state.target = new EditorState.Target(platform.center, "Birch planks", "minecraft:planks", 2);
+                workspace(screen).pickMaterial();
+                state.material = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
+            })
+            .click(FormaUi.label("All Tools"));
+        type(scenario, "bridge").capture("bridge-search")
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("bridge starts a road", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.tool != Tool.SHAPE || !state.pathMode || state.deck == null)
+                    throw new AssertionError("Search did not select a road");
+            })
+            .click(FormaUi.label("Same as deck"))
+            .click(FormaUi.button("birch edge", b -> b.help.endsWith("minecraft:planks · 2")))
+            .click(FormaUi.label("Raised curbs"))
+            .rightClick(FormaUi.block("entrance", platform.block(0, 0)))
+            .rightClick(FormaUi.block("bend", platform.block(4, 0)))
+            .click(FormaUi.label("Round"))
+            .awaitClient("round keeps the pins", c -> {
+                assertPins(c.screen(), 2, 1);
+                if (state(c.screen(EditorScreen.class)).deck != null) throw new AssertionError("Still a road");
+            })
+            .click(FormaUi.label("Road"))
+            .rightClick(FormaUi.block("exit", platform.block(4, 4)))
+            .awaitClient("five-wide preview", c -> {
+                assertPins(c.screen(), 3, 2);
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.deck.width() != 5 || !state.deck.curbs()) throw new AssertionError(state.deck);
+                preview.clear();
+                preview.putAll(state.pathCells(256));
+                if (state.affected != preview.size()) throw new AssertionError("Preview count " + state.affected);
+            })
+            .key(Keyboard.KEY_UP, '\0')
+            .awaitClient("moving the exit updates the deck and curbs", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                Map<BlockPos, BlockVariant> cells = state.pathCells(256);
+                BlockPos end = state.focusedPathPin()
+                    .pos();
+                if (end.equals(platform.at(4, 4)) || cells.equals(preview) || state.affected != cells.size())
+                    throw new AssertionError("Stale deck preview at " + end);
+                BlockVariant edge = new BlockVariant("minecraft:planks", 2);
+                if (!state.material.block()
+                    .equals(cells.get(end))
+                    || cells.containsKey(new BlockPos(end.x, end.y + 1, end.z))
+                    || cells.entrySet()
+                        .stream()
+                        .noneMatch(entry -> entry.getKey().y == end.y + 1 && edge.equals(entry.getValue())))
+                    throw new AssertionError("Missing birch curbs or blocked exit");
+                preview.clear();
+                preview.putAll(cells);
+            })
+            .client(
+                "mask off the curb layer",
+                c -> state(c.screen(EditorScreen.class)).globalMask.maxY = platform.at(0, 0).y)
+            .awaitClient("preview drops only the raised curbs", c -> {
+                long surface = preview.keySet()
+                    .stream()
+                    .filter(pos -> pos.y == platform.at(0, 0).y)
+                    .count();
+                if (state(c.screen(EditorScreen.class)).affected != surface) throw new AssertionError("Masked preview");
+            })
+            .client("extend the masked deck into unloaded chunks", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.addPathPoint(platform.center.add(new BlockPos(640, 0, 0)));
+            })
+            .awaitClient("unloaded deck cannot be confirmed", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.affected <= preview.size() || screen.builds()
+                    .canPlaceShape()) throw new AssertionError("Waiting for the incomplete deck preview");
+            })
+            .client("return to loaded terrain", c -> state(c.screen(EditorScreen.class)).removePathPoint())
+            .awaitClient("complete masked preview can be placed", c -> {
+                if (!c.screen(EditorScreen.class)
+                    .builds()
+                    .canPlaceShape()) throw new AssertionError("Masked deck still unavailable");
+            })
+            .client("include the curbs again", c -> state(c.screen(EditorScreen.class)).globalMask.clear())
+            .awaitClient(
+                "full deck restored",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).affected != preview.size())
+                        throw new AssertionError("Missing curbs");
+                })
+            .capture("curved-deck")
+            .click(FormaUi.label("Place path"))
+            .withinTicks(200)
+            .awaitServer("deck and curbs match every previewed variant", () -> assertDeck(helper, platform, preview))
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("one undo clears the deck and curbs", () -> assertDeck(helper, platform, Map.of()))
+            .succeed();
+    }
+
+    private static void assertDeck(GameTestHelper helper, Platform platform, Map<BlockPos, BlockVariant> preview) {
+        WorldServer world = helper.getWorld();
+        int placed = 0;
+        for (int x = -4; x <= 9; x++) for (int z = -4; z <= 9; z++) {
+            BlockPos base = platform.at(x, z);
+            for (int y = base.y; y <= base.y + 1; y++) {
+                BlockPos pos = new BlockPos(base.x, y, base.z);
+                BlockVariant expected = preview.get(pos);
+                Block block = world.getBlock(pos.x, y, pos.z);
+                if (expected == null && block == Blocks.air) continue;
+                if (expected == null || !expected.registry()
+                    .equals(Block.blockRegistry.getNameForObject(block))
+                    || world.getBlockMetadata(pos.x, y, pos.z) != expected.metadata())
+                    throw new AssertionError("At " + pos + " expected " + expected + ", got " + block);
+                placed++;
+            }
+        }
+        if (placed != preview.size()) throw new AssertionError("Placed " + placed + " of " + preview.size());
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void steppedPathPreviewMatchesThePlacedStairs(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.afterTest(() -> {
+            for (int x = 0; x < PLATFORM_SIZE; x++)
+                for (int y = 1; y <= 4; y++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+                    helper.setBlock(x, y, z, Blocks.air);
+                }
+        });
+        BlockPos end = platform.at(4, 2);
+        Map<BlockPos, BlockVariant> previewed = new HashMap<>();
+        lookingDownAtPlatform(helper).client("draw a stone brick path", c -> {
+            EditorScreen screen = (EditorScreen) c.screen();
+            EditorState state = state(screen);
+            workspace(screen).selectTool(Tool.SHAPE);
+            c.afterTest(() -> {
+                state.clearShape();
+                state.pathMode = false;
+                state.path = new BlockPath(0, false, false);
+            });
+            state.clearShape();
+            state.pathMode = true;
+            state.path = new BlockPath(0, false, false);
+            state.material = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
+        })
+            .rightClick(FormaUi.block("start pin", platform.block(0, 2)))
+            .rightClick(FormaUi.block("end pin", platform.block(4, 2)))
+            .rightClick(FormaUi.block("detour pin", platform.block(2, 4)))
+            .awaitClient("three pins, the last focused", c -> assertPins(c.screen(), 3, 2))
+            .click(pathPoint("midpoint between pins", platform.at(2, 2)))
+            .awaitClient("inserted between the original pins", c -> {
+                assertPins(c.screen(), 4, 1);
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!platform.at(2, 2)
+                    .equals(
+                        state.focusedPathPin()
+                            .pos())
+                    || !end.equals(
+                        state.pathPoints.get(2)
+                            .pos()))
+                    throw new AssertionError(state.pathPoints);
+            })
+            .capture("path-inserted")
+            .key(Keyboard.KEY_DELETE, '\0')
+            .awaitClient("removed the inserted pin", c -> assertPins(c.screen(), 3, 1))
+            .click(pathPoint("detour pin", platform.at(2, 4)))
+            .awaitClient("refocused the detour", c -> assertPins(c.screen(), 3, 2))
+            .capture("path-pins")
+            .key(Keyboard.KEY_DELETE, '\0')
+            .awaitClient("Delete removed the focused pin", c -> assertPins(c.screen(), 2, 1))
+            .key(Keyboard.KEY_PRIOR, '\0')
+            .key(Keyboard.KEY_PRIOR, '\0')
+            .awaitClient("the focused pin rose two blocks", c -> {
+                BlockPos pin = state((EditorScreen) c.screen()).focusedPathPin()
+                    .pos();
+                if (!pin.equals(new BlockPos(end.x, end.y + 2, end.z))) throw new AssertionError("Pin at " + pin);
+            })
+            .click(FormaUi.label("Stairs"))
+            .awaitClient("preview counts the stepped cells", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                Map<BlockPos, BlockVariant> cells = state.pathCells(Minecraft.getMinecraft().theWorld.getHeight());
+                if (!state.stepping() || state.affected != cells.size()) {
+                    throw new AssertionError("Stepping " + state.stepping() + ", preview " + state.affected);
+                }
+                previewed.clear();
+                previewed.putAll(cells);
+            })
+            .click(FormaUi.label("Place path"))
+            .withinTicks(200)
+            .awaitServer("the world holds exactly the previewed blocks", () -> {
+                if (previewed.values()
+                    .stream()
+                    .noneMatch(
+                        block -> block.registry()
+                            .equals("minecraft:stone_brick_stairs")))
+                    throw new AssertionError("No stairs previewed");
+                previewed.forEach((cell, block) -> {
+                    Block placed = helper.getWorld()
+                        .getBlock(cell.x, cell.y, cell.z);
+                    int meta = helper.getWorld()
+                        .getBlockMetadata(cell.x, cell.y, cell.z);
+                    if (!Block.blockRegistry.getNameForObject(placed)
+                        .equals(block.registry()) || meta != block.metadata()) {
+                        throw new AssertionError(
+                            "At " + cell + " expected " + block + ", found " + placed + " #" + meta);
+                    }
+                });
+            })
+            .succeed();
+    }
+
+    private static void assertPins(Object screen, int count, int focused) {
+        EditorState state = state((EditorScreen) screen);
+        if (state.pathPoints.size() != count || state.focusedPin != focused) {
+            throw new AssertionError(state.pathPoints.size() + " pins, focused " + state.focusedPin);
+        }
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void pathCubeRefocusesAPinAndItsTangentChangesPlacement(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos corner = platform.at(4, 0);
+        Map<BlockPos, BlockVariant> previewed = new HashMap<>();
+        helper.afterTest(
+            () -> previewed.keySet()
+                .forEach(
+                    pos -> helper.getWorld()
+                        .setBlockToAir(pos.x, pos.y, pos.z)));
+        ClientTarget cube = pathPoint("middle pin's white cube", corner);
+        ClientTarget tangent = ClientTarget.of("incoming tangent handle", window -> {
+            EditorScreen screen = editor(window);
+            Rectangle area = screen == null ? null : incomingTangent(screen, 0);
+            return area == null ? null : new ClickTarget(corner, area, () -> true);
+        });
+        lookingDownAtPlatform(helper).client("start a smooth path", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            c.afterTest(() -> {
+                state.clearShape();
+                state.pathMode = false;
+                state.path = new BlockPath(0, false, false);
+            });
+            workspace(screen).selectTool(Tool.SHAPE);
+            state.clearShape();
+            state.pathMode = true;
+            state.path = new BlockPath(0, true, false);
+            state.material = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
+        })
+            .rightClick(FormaUi.block("first pin", platform.block(0, 0)))
+            .rightClick(FormaUi.block("middle pin", platform.block(4, 0)))
+            .rightClick(FormaUi.block("last pin", platform.block(4, 4)))
+            .awaitClient("last pin focused", c -> assertPins(c.screen(), 3, 2))
+            .client(
+                "inspect without losing the path",
+                c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.INSPECT))
+            .capture("paused-path")
+            .click(FormaUi.label("Resume"))
+            .awaitClient("resumed last pin", c -> assertPins(c.screen(), 3, 2))
+            .click(FormaUi.label("Shape"))
+            .click(FormaUi.label("Path"))
+            .awaitClient("path still has all pins after exploring shapes", c -> assertPins(c.screen(), 3, 2))
+            .click(FormaUi.help("undo pin", "Undo pin edit"))
+            .awaitClient("only last pin undone", c -> assertPins(c.screen(), 2, 1))
+            .click(FormaUi.help("redo pin", "Redo pin edit"))
+            .awaitClient("last pin restored", c -> assertPins(c.screen(), 3, 2))
+            .click(cube)
+            .awaitClient("the white cube focused the middle pin", c -> assertPins(c.screen(), 3, 1))
+            .drag(tangent)
+            .to(window -> {
+                EditorScreen screen = editor(window);
+                Rectangle area = screen == null ? null : incomingTangent(screen, 90);
+                return area == null ? null : new Point(area.x + area.width / 2, area.y + area.height / 2);
+            })
+            .overFrames(8)
+            .awaitClient("the incoming handle strengthened its span and changed the preview", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                EditorState.PathPin pin = state.focusedPathPin();
+                if (!corner.equals(pin.pos()) || pin.incoming() < 175 || pin.outgoing() != BlockPath.DEFAULT_STRENGTH) {
+                    throw new AssertionError("Unexpected tangent edit: " + pin);
+                }
+                Map<BlockPos, BlockVariant> cells = state.pathCells(Minecraft.getMinecraft().theWorld.getHeight());
+                if (state.affected != cells.size() || cells.keySet()
+                    .stream()
+                    .noneMatch(pos -> pos.z < corner.z)) {
+                    throw new AssertionError("The stronger bend was not previewed: " + cells.keySet());
+                }
+                previewed.clear();
+                previewed.putAll(cells);
+            })
+            .click(FormaUi.label("Handles · All"))
+            .capture("path-move")
+            .click(FormaUi.label("Handles · Move"))
+            .capture("path-rotate")
+            .click(FormaUi.label("Handles · Rotate"))
+            .capture("smooth-path-handles")
+            .click(FormaUi.label("Place path"))
+            .awaitServer("each previewed cell was placed", () -> {
+                WorldServer world = helper.getWorld();
+                previewed.forEach((pos, block) -> {
+                    if (world.getBlock(pos.x, pos.y, pos.z) != Blocks.stonebrick
+                        || world.getBlockMetadata(pos.x, pos.y, pos.z) != block.metadata()) {
+                        throw new AssertionError("Missing previewed cell at " + pos);
+                    }
+                });
+            })
+            .succeed();
+    }
+
+    private static ClientTarget pathPoint(String description, BlockPos position) {
+        return ClientTarget.of(description, window -> {
+            EditorScreen screen = editor(window);
+            if (screen == null) return null;
+            Rect bounds = PathTargets.pin(screen.viewport(), pathMetrics(screen), position);
+            Rectangle area = bounds == null ? null : FormaUi.toScreen(screen, workspace(screen), bounds);
+            return area == null ? null : new ClickTarget(position, area, () -> true);
+        });
+    }
+
+    private static ScreenMetrics pathMetrics(EditorScreen screen) {
+        Minecraft mc = Minecraft.getMinecraft();
+        return new ScreenMetrics(
+            mc.displayWidth,
+            mc.displayHeight,
+            workspace(screen).scale(mc.displayWidth, mc.displayHeight));
+    }
+
+    private static Rectangle incomingTangent(EditorScreen screen, int extend) {
+        Workspace workspace = workspace(screen);
+        Rect bounds = PathTargets
+            .incoming(screen.viewport(), pathMetrics(screen), workspace.viewport(), state(screen), extend);
+        return bounds == null ? null : FormaUi.toScreen(screen, workspace, bounds);
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void snapToGroundDropsMoveOntoThePlatform(GameTestHelper helper) {
+        TestPos source = helper.absolute(2, FLOAT_HEIGHT, 2);
+        BlockPos original = new BlockPos(source.x(), source.y(), source.z());
+        selectFloatingBlock(helper)
+            .client("switch to Move", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.MOVE))
+            .capture("idle-move")
+            .client("idle Move keeps the original block visible", c -> {
+                TestPos at = helper.absolute(2, FLOAT_HEIGHT, 2);
+                if (MoveHiding.hides(Minecraft.getMinecraft().theWorld, at.x(), at.y(), at.z()))
+                    throw new AssertionError("Move hid the selected block before it moved");
+            })
+            .click(
+                FormaUi
+                    .widget("Move X", w -> w instanceof TextField field && field.help.startsWith("X blocks to move")))
+            .key(Keyboard.KEY_2, '2')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("typed offset moves the preview", c -> {
+                if (!new BlockPos(2, 0, 0).equals(state(c.screen(EditorScreen.class)).moveOffset))
+                    throw new AssertionError("Expected a two-block X offset");
+            })
+            .capture("sideways-move")
+            .client("modeled preview replaces the source", c -> {
+                assertHidden(original, true);
+                c.afterTest(LwjglInput::release);
+                holdOriginal(c, true);
+            })
+            .awaitClient("source revealed with offset intact", c -> {
+                assertHidden(original, false);
+                if (!new BlockPos(2, 0, 0).equals(state(c.screen(EditorScreen.class)).moveOffset))
+                    throw new AssertionError("Lost offset");
+            })
+            .capture("move-original")
+            .client("release original", c -> holdOriginal(c, false))
+            .awaitClient("source hidden again", c -> assertHidden(original, true))
+            .click(FormaUi.label("Reset"))
+            .click(FormaUi.label("Snap to ground"))
+            .capture("offset-move")
+            .awaitClient("move offset rests the block on the platform", c -> {
+                BlockPos offset = state(c.screen(EditorScreen.class)).moveOffset;
+                if (!new BlockPos(0, -FLOAT_HEIGHT + 1, 0).equals(offset)) {
+                    throw new AssertionError("Move offset " + offset);
+                }
+            })
+            .client("expand beyond the block preview limit", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                BlockPos min = state.selection.activeBox().min;
+                state.selection.commit(new Cuboid(min, min.add(new BlockPos(95, 63, 95))), false);
+                state.moveOffset = new BlockPos(2, 0, 0);
+            })
+            .capture("bounds-only-move")
+            .client("bounds-only preview keeps the source visible", c -> {
+                TestPos at = helper.absolute(2, FLOAT_HEIGHT, 2);
+                if (MoveHiding.hides(Minecraft.getMinecraft().theWorld, at.x(), at.y(), at.z()))
+                    throw new AssertionError("Move hid terrain without drawing a block preview");
+            })
+            .server("world untouched", () -> helper.assertBlockPresent(Blocks.gold_block, 2, FLOAT_HEIGHT, 2))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void snapToGroundDropsTheFirstStackCopy(GameTestHelper helper) {
+        selectFloatingBlock(helper)
+            .client("switch to Stack", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.STACK))
+            .click(FormaUi.label("Snap to ground"))
+            .capture("stack-first-copy")
+            .awaitClient("step rests the first copy on the platform", c -> {
+                BlockPos step = state(c.screen(EditorScreen.class)).stackStep();
+                if (!new BlockPos(1, -FLOAT_HEIGHT + 1, 0).equals(step)) throw new AssertionError("Step " + step);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void pinnedPasteMatchesWrites(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.setBlock(1, 0, 4, Blocks.cobblestone);
+        helper.setBlock(3, 0, 4, Blocks.cobblestone);
+        BlockPos first = new BlockPos(0, 0, 0);
+        BlockPos last = new BlockPos(4, 0, 0);
+        BlockPos extent = new BlockPos(4, 0, 2);
+        BlockVariant dirt = new BlockVariant("minecraft:dirt", 0);
+        BlockVariant air = new BlockVariant("minecraft:air", 0);
+        BlockClipboard clipboard = BlockClipboard.restored(
+            extent,
+            List.of(new BlockClipboard.Cell(first, dirt), new BlockClipboard.Cell(last, dirt)),
+            List.of(
+                new Cuboid(first, new BlockPos(1, 0, 0)),
+                new Cuboid(new BlockPos(3, 0, 0), last),
+                new Cuboid(extent, extent)),
+            Set.of(new BlockPos(3, 0, 0)),
+            List.of());
+        BlockPos placed = platform.block(1, 0);
+        BlockPos cleared = platform.block(1, 1);
+        BlockPos protectedBlock = platform.block(1, 4);
+        BlockPos protectedAir = platform.block(3, 4);
+        lookingDownAtPlatform(helper).client("load a disjoint clipboard with one omission", c -> {
+            EditorState state = state(c.screen(EditorScreen.class));
+            boolean airBefore = state.pasteAir;
+            BlockEntities modeBefore = state.blockEntities;
+            c.afterTest(() -> {
+                state.globalMask.clear();
+                state.pasteAir = airBefore;
+                state.blockEntities = modeBefore;
+            });
+            c.screen(EditorScreen.class)
+                .builds()
+                .loadClipboard(clipboard);
+        })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Paste clipboard"))
+            .client("turn, mirror and pin over the platform", c -> {
+                c.afterTest(LwjglInput::release);
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.pasteAnchor = platform.block(0, 1);
+                state.pasteTransform = BlockTransform.NONE.rotated(1, 1)
+                    .mirrored(2);
+                state.pasteAir = true;
+            })
+            .awaitClient(
+                "only copied air clears blocks",
+                c -> assertPastePreview(
+                    c.screen(EditorScreen.class),
+                    Map.of(placed, dirt, cleared, air, protectedBlock, dirt, protectedAir, air)))
+            .client("compare pinned paste", c -> holdOriginal(c, true))
+            .awaitClient("restore the terrain under the ghost", c -> assertHidden(placed, false))
+            .capture("paste-original")
+            .client("release original", c -> holdOriginal(c, false))
+            .awaitClient(
+                "restore the turned paste at its pin",
+                c -> assertPastePreview(
+                    c.screen(EditorScreen.class),
+                    Map.of(placed, dirt, cleared, air, protectedBlock, dirt, protectedAir, air)))
+            .server("protect a ghost and a clear with block entities", () -> {
+                helper.setBlock(1, 0, 4, Blocks.chest);
+                helper.setBlock(3, 0, 4, Blocks.chest);
+            })
+            .client("skip block entities", c -> state(c.screen(EditorScreen.class)).blockEntities = BlockEntities.SKIP)
+            .awaitClient(
+                "both chests stay visible",
+                c -> assertPastePreview(c.screen(EditorScreen.class), Map.of(placed, dirt, cleared, air)))
+            .client(
+                "allow block entities",
+                c -> state(c.screen(EditorScreen.class)).blockEntities = BlockEntities.WITH_DATA)
+            .awaitClient(
+                "ghost and clear return",
+                c -> assertPastePreview(
+                    c.screen(EditorScreen.class),
+                    Map.of(placed, dirt, cleared, air, protectedBlock, dirt, protectedAir, air)))
+            .server("restore the mask targets", () -> {
+                helper.setBlock(1, 0, 4, Blocks.cobblestone);
+                helper.setBlock(3, 0, 4, Blocks.cobblestone);
+            })
+            .client(
+                "protect cobblestone while pinned",
+                c -> state(c.screen(EditorScreen.class)).globalMask.blocks.add(new EditorState.MatchEntry(STONE)))
+            .awaitClient(
+                "mask removes a ghost and a shell",
+                c -> assertPastePreview(c.screen(EditorScreen.class), Map.of(placed, dirt, cleared, air)))
+            .server("change destinations under the stationary pin", () -> {
+                helper.setBlock(1, 0, 4, Blocks.stone);
+                helper.setBlock(3, 0, 4, Blocks.stone);
+            })
+            .awaitClient(
+                "newly eligible blocks gain a ghost and a shell without moving",
+                c -> assertPastePreview(
+                    c.screen(EditorScreen.class),
+                    Map.of(placed, dirt, cleared, air, protectedBlock, dirt, protectedAir, air)))
+            .server("restore protected destinations", () -> {
+                helper.setBlock(1, 0, 4, Blocks.cobblestone);
+                helper.setBlock(3, 0, 4, Blocks.cobblestone);
+            })
+            .awaitClient(
+                "stationary pin releases protected destinations",
+                c -> assertPastePreview(c.screen(EditorScreen.class), Map.of(placed, dirt, cleared, air)))
+            .client("skip air", c -> state(c.screen(EditorScreen.class)).pasteAir = false)
+            .awaitClient(
+                "only the unmasked ghost remains",
+                c -> assertPastePreview(c.screen(EditorScreen.class), Map.of(placed, dirt)))
+            .client("restore paste air", c -> state(c.screen(EditorScreen.class)).pasteAir = true)
+            .awaitClient(
+                "restore the shell",
+                c -> assertPastePreview(c.screen(EditorScreen.class), Map.of(placed, dirt, cleared, air)))
+            .capture("pinned-masked-paste")
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitServer("paste matches preview", () -> assertPastePlatform(helper, true))
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo restores the platform", () -> assertPastePlatform(helper, false))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void stampGrid(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.setBlock(4, 1, 3, Blocks.gold_block);
+        var left = new BlockPos(0, 0, 0);
+        var right = new BlockPos(1, 0, 0);
+        var clipboard = new BlockClipboard(
+            right,
+            List.of(
+                new BlockClipboard.Cell(left, new BlockVariant("minecraft:dirt", 0)),
+                new BlockClipboard.Cell(right, new BlockVariant("minecraft:cobblestone", 0))));
+        lookingDownAtPlatform(helper).client("load a two-block stamp", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            boolean air = state.pasteAir;
+            c.afterTest(() -> state.pasteAir = air);
+            state.pasteAir = false;
+            screen.builds()
+                .loadClipboard(clipboard);
+        })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Paste clipboard"))
+            .click(FormaUi.label("Stamp grid"))
+            .rightClick(FormaUi.block("pin the grid origin", platform.block(3, 1)))
+            .awaitClient("first press pins without stamping", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!platform.at(3, 1)
+                    .equals(state.pasteAnchor) || state.stamping() || state.stampOrigin != null)
+                    throw new AssertionError("Unexpected first stamp pin " + state.pasteAnchor);
+            })
+            .server("pin writes nothing", () -> helper.assertBlockPresent(Blocks.air, 3, 1, 1))
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitServer("first row placed", () -> {
+                helper.assertBlockPresent(Blocks.dirt, 3, 1, 1);
+                helper.assertBlockPresent(Blocks.cobblestone, 4, 1, 1);
+            })
+            .awaitClient(
+                "grid starts after success",
+                c -> { if (!state(c.screen(EditorScreen.class)).stamping()) throw new AssertionError("Not stamping"); })
+            .capture("stamp-grid")
+            .rightClick(FormaUi.block("aim one block left of the grid origin", platform.block(2, 3)))
+            .awaitServer("second row snaps two blocks left", () -> {
+                helper.assertBlockPresent(Blocks.dirt, 1, 1, 3);
+                helper.assertBlockPresent(Blocks.cobblestone, 2, 1, 3);
+                helper.assertBlockPresent(Blocks.air, 3, 1, 3);
+            })
+            .awaitClient(
+                "second stamp finished",
+                c -> {
+                    if (!state(c.screen(EditorScreen.class)).stamping()) throw new AssertionError("Pending stamp");
+                })
+            .rightClick(FormaUi.block("pin a third stamp", platform.block(3, 3)))
+            .awaitClient("occupied footprint stays pinned", c -> {
+                if (!platform.at(3, 3)
+                    .equals(state(c.screen(EditorScreen.class)).pasteAnchor))
+                    throw new AssertionError("Third stamp was not pinned");
+            })
+            .escape()
+            .client("escape ends stamping", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.stampGrid || state.stampOrigin != null || state.pasteAnchor != null)
+                    throw new AssertionError("Stamp grid still active");
+            })
+            .server("no accidental third stamp", () -> {
+                helper.assertBlockPresent(Blocks.air, 3, 1, 3);
+                helper.assertBlockPresent(Blocks.gold_block, 4, 1, 3);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("one undo removes only the second stamp", () -> {
+                helper.assertBlockPresent(Blocks.air, 1, 1, 3);
+                helper.assertBlockPresent(Blocks.air, 2, 1, 3);
+                helper.assertBlockPresent(Blocks.dirt, 3, 1, 1);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void repeatPaste(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos first = new BlockPos(0, 0, 0);
+        BlockPos last = new BlockPos(2, 0, 0);
+        BlockClipboard clipboard = new BlockClipboard(
+            last,
+            List.of(
+                new BlockClipboard.Cell(first, new BlockVariant("minecraft:dirt", 0)),
+                new BlockClipboard.Cell(last, new BlockVariant("minecraft:cobblestone", 0))),
+            List.of(new Cuboid(first, last)));
+        BlockTransform turn = BlockTransform.NONE.rotated(1, 1)
+            .mirrored(2);
+        lookingDownAtPlatform(helper).client("load a two-material row", c -> {
+            EditorState state = state(c.screen(EditorScreen.class));
+            boolean repeatBefore = state.keepPlacing;
+            c.afterTest(() -> state.keepPlacing = repeatBefore);
+            c.screen(EditorScreen.class)
+                .builds()
+                .loadClipboard(clipboard);
+        })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Paste clipboard"))
+            .click(FormaUi.label("Keep placing"))
+            .client("aim the floating preview at the platform", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                var hints = EditorShortcut.footer(state(screen), screen.builds(), true, false, Keyboard.KEY_RSHIFT);
+                if (hints.stream()
+                    .anyMatch(
+                        hint -> hint.action()
+                            .equals("Paste")))
+                    throw new AssertionError("Offered Paste before pinning");
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.center);
+                if (point == null) throw new AssertionError("Platform outside the viewport");
+                LwjglInput.move(screen, point.x, point.y);
+            })
+            .client("repeat paste shortcut", c -> transformChord(c, Keyboard.KEY_V, 'v'))
+            .key(Keyboard.KEY_RETURN, '\r')
+            .client("neither shortcut placed a floating preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).pasteAnchor != null || screen.builds()
+                    .busy()) throw new AssertionError("Floating preview was committed");
+            })
+            .server("no blocks pasted", () -> {
+                platform.assertAll(Blocks.stone);
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+            })
+            .client("turn, mirror and pin the first row", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                state.pasteTransform = turn;
+                state.pasteAnchor = platform.block(0, 2);
+                var hints = EditorShortcut.footer(state, screen.builds(), true, false, Keyboard.KEY_RSHIFT);
+                if (!hints.get(0)
+                    .action()
+                    .equals("Paste")) throw new AssertionError("Missing pinned Paste hint");
+            })
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitServer("first row placed", () -> assertRepeatRows(helper, 1))
+            .awaitClient("aim again after the first row", c -> assertAiming(c.screen(EditorScreen.class), turn))
+            .awaitClient("hover the disabled paste action", c -> {
+                Point action = FormaUi.centerOfHelp("Paste here and aim again")
+                    .apply(c.mainWindow());
+                if (action == null) throw new AssertionError("Missing repeat action");
+                LwjglInput.move(c.screen(), action.x, action.y);
+            })
+            .awaitClient("the tooltip explains how to pin the next paste", c -> {
+                String tip = workspace(c.screen(EditorScreen.class)).input.tooltip();
+                if (!tip.equals("Right-click a face to pin the preview first"))
+                    throw new AssertionError("Tooltip " + tip);
+            })
+            .capture("repeat-paste-aiming")
+            .client(
+                "pin only the second target",
+                c -> state(c.screen(EditorScreen.class)).pasteAnchor = platform.block(2, 2))
+            .capture("repeat-paste-second-pin")
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitServer("both rows placed", () -> assertRepeatRows(helper, 2))
+            .awaitClient("aim again after the second row", c -> assertAiming(c.screen(EditorScreen.class), turn))
+            .escape()
+            .client("cancel the third preview", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.pasteAnchor != null || !state.pasteTransform.identity())
+                    throw new AssertionError("Paste preview still active");
+            })
+            .resizeWindow(680, 410)
+            .capture("clipboard-after-cancel")
+            .click(FormaUi.label("Preview paste"))
+            .click(FormaUi.label("Stop placing"))
+            .resizeWindow(1920, 1080)
+            .client("stopping from the shelf preserves the clipboard", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (screen.builds()
+                    .clipboard() != clipboard || state(screen).pasteAnchor != null)
+                    throw new AssertionError("Stopping placement changed the clipboard or left a pin");
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("only the second row undone", () -> assertRepeatRows(helper, 1))
+            .awaitClient(
+                "first undo finished",
+                c -> {
+                    if (c.screen(EditorScreen.class)
+                        .builds()
+                        .busy()) throw new AssertionError("Undo still busy");
+                })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("both rows undone", () -> platform.assertAll(Blocks.stone))
+            .succeed();
+    }
+
+    private static void assertAiming(EditorScreen screen, BlockTransform turn) {
+        EditorState state = state(screen);
+        if (!state.keepPlacing || state.pasteAnchor != null || !turn.equals(state.pasteTransform))
+            throw new AssertionError("Expected the same turn and mirror without a pin");
+    }
+
+    private static void assertRepeatRows(GameTestHelper helper, int rows) {
+        for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+            Block expected = Blocks.stone;
+            if (x % 2 == 1 && x < 2 * rows) {
+                if (z == 1) expected = Blocks.dirt;
+                if (z == 3) expected = Blocks.cobblestone;
+            }
+            helper.assertBlockPresent(expected, x, 0, z);
+        }
+    }
+
+    private static void assertPastePreview(EditorScreen screen, Map<BlockPos, BlockVariant> expected) {
+        Map<BlockPos, BlockVariant> actual = screen.viewport()
+            .pastePreview();
+        if (!actual.equals(expected)) throw new AssertionError("Paste preview " + actual + ", expected " + expected);
+        BlockPos anchor = state(screen).pasteAnchor;
+        for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+            BlockPos pos = anchor.add(new BlockPos(x, 0, z - 1));
+            boolean hidden = MoveHiding.hides(Minecraft.getMinecraft().theWorld, pos.x, pos.y, pos.z);
+            if (hidden != new BlockVariant("minecraft:dirt", 0).equals(expected.get(pos))) {
+                throw new AssertionError("Hidden " + hidden + " at " + pos);
+            }
+        }
+    }
+
+    private static void assertPastePlatform(GameTestHelper helper, boolean pasted) {
+        for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+            Block expected = z == 4 && (x == 1 || x == 3) ? Blocks.cobblestone : Blocks.stone;
+            if (pasted && x == 1 && z == 0) expected = Blocks.dirt;
+            if (pasted && x == 1 && z == 1) expected = Blocks.air;
+            helper.assertBlockPresent(expected, x, 0, z);
+        }
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void snapToGroundDropsAPinnedPaste(GameTestHelper helper) {
+        TestPos corner = helper.absolute(0, FLOAT_HEIGHT + 3, 0);
+        BlockPos pinned = new BlockPos(corner.x(), corner.y(), corner.z());
+        selectFloatingBlock(helper).click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Copy selection"))
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Paste clipboard"))
+            .client("pin the paste above the block", c -> state(c.screen(EditorScreen.class)).pasteAnchor = pinned)
+            .click(FormaUi.label("Snap to ground"))
+            .awaitClient("paste rests on the platform", c -> {
+                BlockPos anchor = state(c.screen(EditorScreen.class)).pasteAnchor;
+                int rest = helper.absolute(0, 1, 0)
+                    .y();
+                if (anchor == null || anchor.y != rest)
+                    throw new AssertionError("Anchor " + anchor + ", wanted y " + rest);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void snapToGroundWithNothingToPlaceWarnsAndKeepsTheOffset(GameTestHelper helper) {
+        TestPos at = helper.absolute(2, FLOAT_HEIGHT, 2);
+        selectFloatingBlock(helper)
+            .server("remove the selected block", () -> helper.setBlock(2, FLOAT_HEIGHT, 2, Blocks.air))
+            .awaitClient("the client sees air", c -> {
+                if (Minecraft.getMinecraft().theWorld.getBlock(at.x(), at.y(), at.z()) != Blocks.air) {
+                    throw new AssertionError("Block still there");
+                }
+            })
+            .client("switch to Move", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.MOVE))
+            .click(FormaUi.label("Snap to ground"))
+            .awaitClient("a toast explains and the offset is unchanged", c -> {
+                if (state(c.screen(EditorScreen.class)).moveOffset != null) throw new AssertionError("Offset moved");
+                boolean shown = workspace(c.screen(EditorScreen.class)).toastTexts()
+                    .stream()
+                    .anyMatch(text -> text.contains("No blocks to snap · Select a region with blocks"));
+                if (!shown) throw new AssertionError("No toast");
+            })
+            .succeed();
+    }
+
+    private static ClientScenario selectFloatingBlock(GameTestHelper helper) {
+        platform(helper, Blocks.stone);
+        helper.setBlock(2, FLOAT_HEIGHT, 2, Blocks.gold_block);
+        helper.afterTest(() -> helper.setBlock(2, FLOAT_HEIGHT, 2, Blocks.air));
+        TestPos at = helper.absolute(2, FLOAT_HEIGHT, 2);
+        BlockPos block = new BlockPos(at.x(), at.y(), at.z());
+        return lookingDownAtPlatform(helper).rightClick(FormaUi.block("floating block", block))
+            .rightClick(FormaUi.block("floating block", block))
+            .awaitClient("the floating block is selected", c -> {
+                List<Cuboid> boxes = state(c.screen(EditorScreen.class)).selection.disjointSnapshot();
+                if (boxes.size() != 1 || !boxes.get(0).min.equals(block) || !boxes.get(0).max.equals(block)) {
+                    throw new AssertionError("Selection is " + boxes);
+                }
+            });
+    }
+
+    private static void platformFill(GameTestHelper helper, Block block) {
+        for (int x = 0; x < PLATFORM_SIZE; x++) {
+            for (int z = 0; z < PLATFORM_SIZE; z++) helper.setBlock(x, 0, z, block);
+        }
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void stackAxisPreviewMatchesAppliedCells(GameTestHelper helper) {
+        BlockPos pivot = Platform.pos(helper.absolute(2, 0, 2));
+        BlockPos source = Platform.pos(helper.absolute(4, 1, 2));
+        Map<BlockPos, BlockVariant> rotated = Map
+            .of(Platform.pos(helper.absolute(2, 2, 4)), stairs(2), Platform.pos(helper.absolute(2, 4, 0)), stairs(3));
+        Map<BlockPos, BlockVariant> swept = Map.of(
+            Platform.pos(helper.absolute(4, 1, 3)),
+            stairs(0),
+            Platform.pos(helper.absolute(3, 1, 4)),
+            stairs(2),
+            Platform.pos(helper.absolute(2, 1, 4)),
+            stairs(2));
+        AtomicReference<Map<BlockPos, BlockVariant>> before = new AtomicReference<>();
+        helper.afterTest(() -> {
+            for (int x = 0; x < PLATFORM_SIZE; x++) for (int y = 1; y <= 4; y++) {
+                for (int z = 0; z < PLATFORM_SIZE; z++) helper.setBlock(x, y, z, Blocks.air);
+            }
+        });
+        platform(helper, Blocks.stone);
+        helper.setBlock(4, 1, 2, Blocks.stone_stairs, 0);
+        helper.setBlock(0, 3, 2, Blocks.dirt);
+        lookingDownAtPlatform(helper).client("select the stairs and configure a spiral and a partial sweep", c -> {
+            EditorState state = state((EditorScreen) c.screen());
+            state.selection.commit(List.of(new Cuboid(source, source)), false);
+            state.tool(Tool.STACK);
+            state.stackCopies = 3;
+            state.stackRise = 1;
+            state.revolveDegrees = 90;
+            boolean air = state.globalMask.air;
+            c.afterTest(() -> state.globalMask.air = air);
+            state.globalMask.air = true;
+        })
+            .click(FormaUi.label("Rotated copies"))
+            .awaitClient("rotated mode needs a pin", c -> {
+                EditorState state = state((EditorScreen) c.screen());
+                if (state.stackMode != EditorState.StackMode.ROTATE || state.stackPivot != null) {
+                    throw new AssertionError("Expected rotated copies with no axis yet");
+                }
+            })
+            .rightClick(FormaUi.block("axis block", pivot))
+            .awaitClient("spiral preview turns the stairs and skips the masked destination", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                if (!pivot.equals(state(screen).stackPivot))
+                    throw new AssertionError("Axis was not pinned at " + pivot);
+                assertStackCells(
+                    rotated,
+                    screen.viewport()
+                        .stackPreview());
+            })
+            .key(Keyboard.KEY_RIGHT, '\0')
+            .awaitClient("nudge shifts the axis and recomputes the spiral", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                BlockPos shifted = pivot.add(new BlockPos(-1, 0, 0));
+                if (!shifted.equals(state(screen).stackPivot)) throw new AssertionError("Expected axis at " + shifted);
+                if (rotated.equals(
+                    screen.viewport()
+                        .stackPreview()))
+                    throw new AssertionError("Preview did not move");
+            })
+            .key(Keyboard.KEY_LEFT, '\0')
+            .awaitClient("restore the original spiral", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                if (!pivot.equals(state(screen).stackPivot)) throw new AssertionError("Expected axis at " + pivot);
+                assertStackCells(
+                    rotated,
+                    screen.viewport()
+                        .stackPreview());
+            })
+            .capture("rotated-copies")
+            .server("snapshot before stacking", () -> before.set(stackCells(helper)))
+            .click(FormaUi.label("Rotate 3 copies"))
+            .awaitServer("spiral matches the preview", () -> assertStackChanges(helper, before.get(), rotated))
+            .click(FormaUi.label("Revolve"))
+            .awaitClient("partial sweep reuses the axis and previews the arc", c -> {
+                EditorScreen screen = (EditorScreen) c.screen();
+                EditorState state = state(screen);
+                if (state.stackMode != EditorState.StackMode.REVOLVE || !pivot.equals(state.stackPivot)) {
+                    throw new AssertionError("Expected Revolve mode and the original axis");
+                }
+                assertStackCells(
+                    swept,
+                    screen.viewport()
+                        .stackPreview());
+            })
+            .resizeWindow(680, 410)
+            .capture("compact-revolve")
+            .resizeWindow(1920, 1080)
+            .server("snapshot before revolving", () -> before.set(stackCells(helper)))
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitServer("sweep matches the preview", () -> assertStackChanges(helper, before.get(), swept))
+            .succeed();
+    }
+
+    private static BlockVariant stairs(int metadata) {
+        return new BlockVariant("minecraft:stone_stairs", metadata);
+    }
+
+    private static Map<BlockPos, BlockVariant> stackCells(GameTestHelper helper) {
+        Map<BlockPos, BlockVariant> blocks = new HashMap<>();
+        WorldServer world = helper.getWorld();
+        for (int x = 0; x < PLATFORM_SIZE; x++) for (int y = 1; y <= 4; y++) {
+            for (int z = 0; z < PLATFORM_SIZE; z++) {
+                BlockPos pos = Platform.pos(helper.absolute(x, y, z));
+                Block block = world.getBlock(pos.x, pos.y, pos.z);
+                blocks.put(
+                    pos,
+                    new BlockVariant(
+                        Block.blockRegistry.getNameForObject(block),
+                        world.getBlockMetadata(pos.x, pos.y, pos.z)));
+            }
+        }
+        return blocks;
+    }
+
+    private static void assertStackChanges(GameTestHelper helper, Map<BlockPos, BlockVariant> before,
+        Map<BlockPos, BlockVariant> expected) {
+        Map<BlockPos, BlockVariant> changes = stackCells(helper);
+        changes.entrySet()
+            .removeIf(
+                entry -> entry.getValue()
+                    .equals(before.get(entry.getKey())));
+        assertStackCells(expected, changes);
+    }
+
+    private static void assertStackCells(Map<BlockPos, BlockVariant> expected, Map<BlockPos, BlockVariant> actual) {
+        if (!expected.equals(actual)) throw new AssertionError("Expected Stack cells " + expected + ", got " + actual);
+    }
+
+    private static ClientScenario selectPlatform(ClientScenario scenario, Platform platform) {
+        return scenario.rightClick(FormaUi.block("first corner", platform.first))
+            .rightClick(FormaUi.block("second corner", platform.last))
+            .awaitClient("selection spans the platform", c -> {
+                List<Cuboid> boxes = state((EditorScreen) c.screen()).selection.disjointSnapshot();
+                if (boxes.size() != 1 || !boxes.get(0).min.equals(platform.first)
+                    || !boxes.get(0).max.equals(platform.last)) {
+                    throw new AssertionError("Selection is " + boxes);
+                }
+            });
+    }
+
+    private static ClientScenario type(ClientScenario scenario, String lowercaseLetters) {
+        for (char letter : lowercaseLetters.toCharArray()) {
+            scenario.key(Keyboard.getKeyIndex(String.valueOf(Character.toUpperCase(letter))), letter);
+        }
+        return scenario;
+    }
+
+    private static Platform platform(GameTestHelper helper, Block block) {
+        Platform platform = new Platform(helper);
+        helper.afterTest(() -> platform.fill(Blocks.air));
+        platform.fill(block);
+        return platform;
+    }
+
+    private static ClientScenario lookingDownAtPlatform(GameTestHelper helper) {
+        TestPos feet = helper.absolute(PLATFORM_SIZE / 2, HOVER_HEIGHT, PLATFORM_SIZE / 2);
+        ClientScenario scenario = ClientTest.scenario(helper)
+            .server(
+                "hover over the platform",
+                () -> FormaUi.flyTo(helper.getWorld(), feet.x() + 0.5, feet.y(), feet.z() + 0.5, 0, LOOKING_DOWN))
+            .awaitClient("player arrived and sees the platform", c -> {
+                Minecraft mc = Minecraft.getMinecraft();
+                TestPos corner = helper.absolute(0, 0, 0);
+                // The client player's posY is at eye height in 1.7.10; its box starts at the feet.
+                if (Math.abs(mc.thePlayer.boundingBox.minY - feet.y()) > 1
+                    || Math.abs(mc.thePlayer.rotationPitch - LOOKING_DOWN) > 1
+                    || mc.theWorld.getBlock(corner.x(), corner.y(), corner.z()) == Blocks.air) {
+                    throw new AssertionError(
+                        "Player feet at " + mc.thePlayer.boundingBox.minY + " pitch " + mc.thePlayer.rotationPitch);
+                }
+            });
+        return FormaUi.openWithoutSelection(scenario)
+            .awaitClient("editor camera looks down", c -> {
+                float pitch = camera((EditorScreen) c.screen()).pitch();
+                if (pitch < LOOKING_DOWN - 5) throw new AssertionError("Camera pitch " + pitch);
+            });
+    }
+
+    private static double distance(Object screen, BlockPos block) {
+        BlockPos eye = camera((EditorScreen) screen).block();
+        double dx = eye.x - block.x, dy = eye.y - block.y, dz = eye.z - block.z;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static void assertTool(Object screen, Tool expected) {
+        Tool tool = state((EditorScreen) screen).tool;
+        if (tool != expected) throw new AssertionError("Expected " + expected + ", active tool is " + tool);
+    }
+
+    private static void assertFilter(Object screen, String expected) {
+        String value = workspace((EditorScreen) screen).toolFilter()
+            .value();
+        if (!expected.equals(value)) throw new AssertionError("Filter reads '" + value + "'");
+    }
+
+    private static final class Platform {
+
+        final GameTestHelper helper;
+        final BlockPos first;
+        final BlockPos last;
+        final BlockPos center;
+
+        Platform(GameTestHelper helper) {
+            this.helper = helper;
+            first = pos(helper.absolute(0, 0, 0));
+            last = pos(helper.absolute(PLATFORM_SIZE - 1, 0, PLATFORM_SIZE - 1));
+            center = pos(helper.absolute(PLATFORM_SIZE / 2, 0, PLATFORM_SIZE / 2));
+        }
+
+        void fill(Block block) {
+            for (int x = 0; x < PLATFORM_SIZE; x++) {
+                for (int z = 0; z < PLATFORM_SIZE; z++) helper.setBlock(x, 0, z, block);
+            }
+        }
+
+        void assertAll(Block block) {
+            for (int x = 0; x < PLATFORM_SIZE; x++) {
+                for (int z = 0; z < PLATFORM_SIZE; z++) helper.assertBlockPresent(block, x, 0, z);
+            }
+        }
+
+        BlockPos block(int x, int z) {
+            return pos(helper.absolute(x, 0, z));
+        }
+
+        /** The air cell above a platform block, where a right-clicked path pin lands. */
+        BlockPos at(int x, int z) {
+            return pos(helper.absolute(x, 1, z));
+        }
+
+        private static BlockPos pos(TestPos pos) {
+            return new BlockPos(pos.x(), pos.y(), pos.z());
+        }
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void architectureSpiral(GameTestHelper helper) {
+        architectureStaircase(helper, "spiral", Shape.Type.SPIRAL, 4);
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void architectureSwitchback(GameTestHelper helper) {
+        architectureStaircase(helper, "switchback", Shape.Type.SWITCHBACK, 8);
+    }
+
+    private static void architectureStaircase(GameTestHelper helper, String query, Shape.Type type, int count) {
+        Platform platform = platform(helper, Blocks.stone);
+        Shape stairs = new Shape(type, Shape.Fill.SOLID, Shape.Anchor.BASE_CENTER, 3, 4, 3);
+        List<BlockPos> steps = stairs.blocks(platform.at(2, 2));
+        type(startFacade(helper, platform), query).key(Keyboard.KEY_RETURN, '\r')
+            .client("fit the stairs above the platform", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.shape.type() != type) throw new AssertionError("Expected " + type);
+                state.shape = stairs;
+            })
+            .rightClick(FormaUi.block("anchor", platform.center))
+            .awaitClient("preview the staircase", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!platform.at(2, 2)
+                    .equals(state.shapePin) || state.affected != count)
+                    throw new AssertionError("Expected " + count + " steps, got " + state.affected);
+                camera(screen).lookAlong(-28, 20);
+                camera(screen).frame(List.of(stairs.bounds(state.shapePin)), null);
+            })
+            .capture("stairs-" + query)
+            .click(FormaUi.label("Place shape"))
+            .awaitServer("each step matches the preview", () -> {
+                for (int x = 0; x < 3; x++)
+                    for (int y = 0; y < 4; y++) for (int z = 0; z < 3; z++) helper.assertBlockPresent(
+                        steps.contains(Platform.pos(helper.absolute(x + 1, y + 1, z + 1))) ? Blocks.stonebrick
+                            : Blocks.air,
+                        x + 1,
+                        y + 1,
+                        z + 1);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo clears the staircase", () -> {
+                for (int x = 1; x <= 3; x++) for (int y = 1; y <= 4; y++)
+                    for (int z = 1; z <= 3; z++) helper.assertBlockPresent(Blocks.air, x, y, z);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void architectureProfile(GameTestHelper helper) {
+        architecturePath(helper, "profile", EditorState.PathStyle.PROFILE, 10);
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void architectureArray(GameTestHelper helper) {
+        architecturePath(helper, "array", EditorState.PathStyle.ARRAY, 6);
+    }
+
+    @GameTest(timeoutTicks = 1200)
+    public static void architecturePiers(GameTestHelper helper) {
+        architecturePath(helper, "piers", EditorState.PathStyle.ROAD, 18);
+    }
+
+    private static void architecturePath(GameTestHelper helper, String query, EditorState.PathStyle style, int count) {
+        Platform platform = platform(helper, Blocks.stone);
+        Map<BlockPos, BlockVariant> preview = new HashMap<>();
+        boolean bridge = style == EditorState.PathStyle.ROAD;
+        ClientScenario scenario = startFacade(helper, platform).client("prepare the source blocks", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            BlockClipboard clipboard = screen.builds()
+                .clipboard();
+            var path = state.path;
+            var deck = state.deck;
+            var edge = state.deckEdge;
+            var copy = state.copyStyle;
+            int spacing = state.arraySpacing;
+            c.afterTest(() -> {
+                screen.builds()
+                    .loadClipboard(clipboard);
+                state.path = path;
+                state.deck = deck;
+                state.deckEdge = edge;
+                state.copyStyle = copy;
+                state.arraySpacing = spacing;
+            });
+            state.path = new BlockPath(0, false, false);
+            state.deckEdge = null;
+            if (bridge) return;
+            BlockPos top = new BlockPos(0, 1, style == EditorState.PathStyle.PROFILE ? 2 : 0);
+            screen.builds()
+                .loadClipboard(
+                    new BlockClipboard(
+                        top,
+                        List.of(
+                            new BlockClipboard.Cell(new BlockPos(0, 0, 0), STONE_BRICKS.block()),
+                            new BlockClipboard.Cell(top, new BlockVariant("minecraft:planks", 1)))));
+        });
+        type(scenario, query).key(Keyboard.KEY_RETURN, '\r')
+            .client("set a four-block span", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.pathStyle() != style || bridge && !state.supportedDeck())
+                    throw new AssertionError("Expected " + style);
+                if (bridge) state.deck = new PathDeck(1, false, 2);
+                else state.arraySpacing = 2;
+                BlockPos lift = new BlockPos(0, bridge ? 1 : 0, 0);
+                state.addPathPoint(
+                    platform.at(0, 2)
+                        .add(lift));
+                state.addPathPoint(
+                    platform.at(4, 2)
+                        .add(lift));
+                camera(screen).lookAlong(-28, 20);
+                camera(screen).frame(
+                    List.of(
+                        new Cuboid(
+                            platform.first,
+                            platform.at(4, 4)
+                                .add(lift))),
+                    null);
+            })
+            .awaitClient("review the complete preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!screen.builds()
+                    .canPlaceShape() || state.affected != count)
+                    throw new AssertionError("Expected " + count + " blocks, got " + state.affected);
+                preview.clear();
+                preview.putAll(state.maskedDeckCells());
+                if (preview.size() != count) throw new AssertionError("Incomplete preview");
+            })
+            .awaitServer("the preview leaves the world alone", () -> assertDeck(helper, platform, Map.of()))
+            .capture("path-" + query)
+            .click(FormaUi.label("Place path"))
+            .awaitServer("the placed blocks match the preview", () -> assertDeck(helper, platform, preview))
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo clears the entire path", () -> {
+                assertDeck(helper, platform, Map.of());
+                platform.assertAll(Blocks.stone);
+            })
+            .succeed();
+    }
+}

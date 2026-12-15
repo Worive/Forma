@@ -1,0 +1,553 @@
+package com.worive.forma.client.viewport;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.MovingObjectPosition;
+
+import com.worive.forma.client.editor.BuildActions;
+import com.worive.forma.client.editor.ConstructionGuides.Aim;
+import com.worive.forma.client.editor.ConstructionGuides.Face;
+import com.worive.forma.client.editor.EditorState;
+import com.worive.forma.client.editor.EditorState.Stroke;
+import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.Tool;
+import com.worive.forma.client.editor.WandGesture;
+import com.worive.forma.common.api.BuildRequest;
+import com.worive.forma.common.api.BuildRequest.Erase;
+import com.worive.forma.common.api.BuildRequest.Flood;
+import com.worive.forma.common.api.BuildRequest.PaintStroke;
+import com.worive.forma.common.api.BuildRequest.Sculpt;
+import com.worive.forma.common.core.BlockClipboard;
+import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.BlockTransform;
+import com.worive.forma.common.core.Brush.FaceBlock;
+import com.worive.forma.common.core.Cuboid;
+import com.worive.forma.common.core.Measure;
+
+/** Handles tool actions in the world panel after the screen routes input there. */
+public final class ViewportTools {
+
+    private final EditorState state;
+    private final WorldViewport scene;
+    private final BuildActions builds;
+    public final ViewportTransform transform;
+    private final Map<BlockPos, FaceBlock> stroke = new LinkedHashMap<>();
+    private final List<BlockPos> dabs = new ArrayList<>();
+    private int paintButton = -1;
+    private int wandX, wandY;
+    private BlockPos lastPaintPoint;
+    private int paintX;
+    private int paintY;
+    private boolean placing;
+    private long placementRevision;
+
+    public ViewportTools(Minecraft game, EditorState state, WorldViewport scene, BuildActions builds) {
+        this.state = state;
+        this.scene = scene;
+        this.builds = builds;
+        this.transform = new ViewportTransform(game, state, scene, this::placing, builds);
+    }
+
+    private static Face face(MovingObjectPosition hit) {
+        return Face.between(WorldViewport.blockPosition(hit), WorldViewport.adjacentPosition(hit));
+    }
+
+    private boolean guided() {
+        if (state.guides.pickingPlane || !state.guides.snap && state.guides.plane == null) return false;
+        if (placing) return true;
+        if (state.symmetryPicking || pickingGradient()) return false;
+        return switch (state.tool) {
+            case SHAPE, BOX, POLYGON, STACK -> true;
+            case INSPECT -> state.measuring;
+            case MOVE -> state.selection.count() > 0;
+            default -> false;
+        };
+    }
+
+    /** Bounds relative to the pin after turning. Paste, Move and Stack use a minimum-corner pin. */
+    private Cuboid relativeBounds() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        Cuboid box;
+        if (placing && builds.clipboard() != null) {
+            Cuboid span = builds.clipboard()
+                .span(zero);
+            box = state.pasteTransform.apply(span, span);
+        } else if (state.tool == Tool.SHAPE && !state.pathMode) {
+            Cuboid span = state.shape.bounds(zero);
+            return state.shapeTurn.apply(span, span);
+        } else if (state.tool == Tool.MOVE
+            || state.tool == Tool.STACK && !state.stackAround() && state.selection.count() > 0) {
+                box = Cuboid.span(state.selection.outlines());
+                if (state.tool == Tool.MOVE) box = state.moveTransform.apply(box, box);
+            } else return null;
+        return box.translated(box.min.times(-1));
+    }
+
+    private boolean placesOutside() {
+        return placing || state.tool == Tool.SHAPE
+            || state.tool == Tool.MOVE
+            || state.tool == Tool.STACK && !state.stackAround();
+    }
+
+    private Aim aim(MovingObjectPosition hit, int x, int y) {
+        Face plane = state.guides.plane;
+        if (plane != null) return align(plane, scene.onPlane(plane, x, y));
+        return align(
+            face(hit),
+            placesOutside() ? WorldViewport.adjacentPosition(hit) : WorldViewport.blockPosition(hit));
+    }
+
+    private Aim align(Face surface, BlockPos point) {
+        if (point == null) return null;
+        Cuboid bounds = state.guides.snap ? relativeBounds() : null;
+        if (surface != null && state.guides.snap && state.guides.plane == null && placesOutside())
+            return scene.magneticAim(surface, point, bounds);
+        return state.guides.align(surface, point, bounds, state.selection.activeBox());
+    }
+
+    private BlockPos constructionPoint(int x, int y) {
+        if (!guided()) return placesOutside() ? scene.pickPlacement(x, y) : scene.pick(x, y);
+        Aim result = aim(scene.traceBlock(x, y), x, y);
+        return result == null ? null : result.pin();
+    }
+
+    public void target(int x, int y) {
+        if (state.guides.pickingPlane) {
+            Face picked = face(scene.traceBlock(x, y));
+            if (picked != null) {
+                state.guides.plane = picked;
+                state.guides.pickingPlane = false;
+            }
+            return;
+        }
+        if (state.symmetryPicking && state.tool.supportsSymmetry() && !placing) {
+            BlockPos point = scene.pick(x, y);
+            if (point != null) state.centerSymmetry(new Cuboid(point, point));
+        } else if (pickingGradient()) {
+            BlockPos point = scene.pick(x, y);
+            if (point == null) return;
+            if (state.gradientPicking == 1) state.gradientFrom = point;
+            else state.gradientTo = point;
+            state.gradientPicking = 0;
+        } else if (!placing && state.tool == Tool.RECOLOR) {
+            state.recolor.pick(scene.pick(x, y));
+        } else if (placing || state.tool == Tool.SHAPE) {
+            BlockPos point = constructionPoint(x, y);
+            if (point != null) {
+                if (placing) {
+                    boolean stamp = state.stamping();
+                    if (stamp && !builds.canPaste()) return;
+                    state.pasteAnchor = anchorAt(point);
+                    if (stamp && scene.clearForStamp(builds.clipboard(), state.pasteAnchor)) paste(true);
+                } else if (state.pathMode) state.addPathPoint(point);
+                else state.shapePin = point;
+            }
+        } else if (state.tool == Tool.INSPECT && state.measuring) {
+            state.addMeasurePin(constructionPoint(x, y));
+            transform.resetPivot();
+        } else if (state.tool == Tool.MOVE && guided()) {
+            transform.moveTo(constructionPoint(x, y));
+        } else if (state.tool == Tool.STACK && !state.stackAround()) {
+            state.distributeTo(constructionPoint(x, y));
+        } else if (state.tool == Tool.STACK) {
+            BlockPos point = constructionPoint(x, y);
+            if (point != null) {
+                state.stackPivot = point;
+                transform.resetPivot();
+            }
+        } else if (state.tool == Tool.INSPECT || state.tool == Tool.ERASE && state.eraseMode != Erase.Mode.REGION
+            || state.tool == Tool.CLEANUP && state.cleanupRadiusMode
+            || state.tool == Tool.BIOME && !state.regenerate && state.biomeTarget == EditorState.BiomeTarget.COLUMN) {
+                BlockPos point = scene.pick(x, y);
+                if (point != null) state.editPin = point;
+            } else if (state.tool == Tool.FLOOD || state.tool == Tool.SURFACE) {
+                // Picking passes through liquid, so the liquid tool pins the cell in front of the clicked face.
+                BlockPos point = state.tool == Tool.FLOOD && state.floodMode == Flood.Mode.MATCHING ? scene.pick(x, y)
+                    : scene.pickPlacement(x, y);
+                if (point != null) state.editPin = point;
+            } else if (state.tool == Tool.BOX && state.selectCorner(constructionPoint(x, y))) {
+                transform.resetPivot();
+            } else if (state.tool == Tool.POLYGON) {
+                state.addPolygonPoint(constructionPoint(x, y), builds.worldHeight());
+            } else if (state.tool == Tool.SHAPE_SELECT) {
+                state.pickSolid(scene.pick(x, y), builds.worldHeight());
+            }
+    }
+
+    public boolean wandReady() {
+        return state.tool == Tool.WAND && !placing && !state.guides.pickingPlane && !pickingGradient();
+    }
+
+    public void beginWand(int x, int y) {
+        BlockPos seed = scene.pick(x, y);
+        if (seed == null) return;
+        wandX = x;
+        wandY = y;
+        state.wand = new WandGesture(state, seed, scene::connectedMatches);
+    }
+
+    /** Sample between events in framebuffer pixels, including a fast release. Never bridge a panel. */
+    public void sweepWand(int x, int y, boolean overWorld) {
+        if (!overWorld) {
+            wandX = -1;
+            return;
+        }
+        if (wandX < 0) state.wand.sample(scene.pick(x, y));
+        else {
+            int dx = x - wandX, dy = y - wandY;
+            int steps = Math.max(Math.abs(dx), Math.abs(dy));
+            for (int i = 1; i <= steps; i++) {
+                state.wand.sample(
+                    scene.pick(wandX + Math.round((float) dx * i / steps), wandY + Math.round((float) dy * i / steps)));
+            }
+        }
+        wandX = x;
+        wandY = y;
+    }
+
+    /** Grows the selected box to the clicked block. Returns false when the box tool has no box to grow. */
+    public boolean extend(int x, int y) {
+        if (placing || state.tool != Tool.BOX || !state.extendSelection(constructionPoint(x, y))) return false;
+        transform.resetPivot();
+        return true;
+    }
+
+    /** Starts a stroke for the paint and terrain brushes. Returns false when the active tool has no stroke. */
+    public boolean beginPaint(int button, int x, int y) {
+        if (state.guides.pickingPlane || state.symmetryPicking
+            || pickingGradient()
+            || !builds.canPaint() && !builds.canSculpt()) return false;
+        paintButton = button;
+        state.stroke = Stroke.AIMING;
+        paintX = x;
+        paintY = y;
+        samplePaint(scene.pick(x, y));
+        return true;
+    }
+
+    public boolean painting() {
+        return paintButton >= 0;
+    }
+
+    public void paintMouse(int button, boolean pressed, boolean overWorld, int x, int y) {
+        if (!overWorld) {
+            paintX = -1;
+        } else if (button < 0 || button == paintButton && !pressed) {
+            sweepPaint(x, y);
+        }
+        if (button == paintButton && !pressed) {
+            if (state.tool == Tool.PAINT) builds.paint(stroke.keySet());
+            else builds.sculpt(dabs);
+            cancelPaint();
+        }
+    }
+
+    private void sweepPaint(int x, int y) {
+        if (paintX < 0) {
+            samplePaint(scene.pick(x, y));
+        } else {
+            int dx = x - paintX;
+            int dy = y - paintY;
+            int steps = Math.max(Math.abs(dx), Math.abs(dy));
+            for (int step = 1; step <= steps && stroke.size() < PaintStroke.MAX_BLOCKS; step++) {
+                int sampleX = paintX + Math.round((float) dx * step / steps);
+                int sampleY = paintY + Math.round((float) dy * step / steps);
+                samplePaint(scene.pick(sampleX, sampleY));
+            }
+        }
+        paintX = x;
+        paintY = y;
+    }
+
+    private void samplePaint(BlockPos point) {
+        if (point == null || stroke.size() == PaintStroke.MAX_BLOCKS) return;
+        if (point.equals(lastPaintPoint)) {
+            if (state.stroke == Stroke.REACH_LIMIT) state.stroke = Stroke.ACTIVE;
+            return;
+        }
+        boolean painting = state.tool == Tool.PAINT;
+        if (!painting) {
+            if (dabs.size() == Sculpt.MAX_DABS) return;
+            if (!dabs.isEmpty() && !Sculpt.reaches(dabs.get(0), point)) {
+                state.stroke = Stroke.REACH_LIMIT;
+                return;
+            }
+            dabs.add(point);
+            state.stroke = dabs.size() == Sculpt.MAX_DABS ? Stroke.DAB_LIMIT : Stroke.ACTIVE;
+            if (state.tool == Tool.DEFORM) {
+                lastPaintPoint = point;
+                return;
+            }
+        }
+        List<FaceBlock> faces = scene.paintFaces(point, lastPaintPoint, painting && state.paintBuried);
+        if (state.tool.supportsSymmetry() && state.symmetry.active()) {
+            int additions = faces.size();
+            for (FaceBlock block : faces) {
+                if (stroke.containsKey(block.position)) additions--;
+            }
+            state.mirroredStrokeTooLarge = faces.size() > PaintStroke.MAX_BLOCKS
+                || stroke.size() + additions > PaintStroke.MAX_BLOCKS;
+            if (state.mirroredStrokeTooLarge) return;
+        }
+        for (FaceBlock block : faces) {
+            stroke.putIfAbsent(block.position, block);
+            if (stroke.size() == PaintStroke.MAX_BLOCKS) break;
+        }
+        if (state.stroke == Stroke.AIMING && !stroke.isEmpty()) state.stroke = Stroke.ACTIVE;
+        lastPaintPoint = point;
+    }
+
+    public void cancelPaint() {
+        paintButton = -1;
+        state.stroke = Stroke.IDLE;
+        lastPaintPoint = null;
+        stroke.clear();
+        dabs.clear();
+        state.mirroredStrokeTooLarge = false;
+    }
+
+    public void drawFeedback(MovingObjectPosition hit, int x, int y, boolean over, boolean popupOpen,
+        Material candidate) {
+        if (state.wand != null) state.wand.refresh(state.selection);
+        boolean guided = guided();
+        state.guides.hover = over && guided ? aim(hit, x, y) : null;
+        // A ray parallel to or behind the construction plane must not suggest a usable terrain hit.
+        scene.inspect(guided && state.guides.plane != null && state.guides.hover == null ? null : hit);
+        BlockPos adjacent = !guided ? WorldViewport.adjacentPosition(hit)
+            : state.guides.hover == null ? null : state.guides.hover.pin();
+        boolean shaping = !placing && state.tool == Tool.SHAPE;
+        if (shaping && state.pathMode) {
+            scene.inspectPath(candidate);
+        } else {
+            BlockPos pin = popupOpen ? state.shapePin : transform.shapePreview(x, y);
+            BlockPos shapePoint = pin == null ? adjacent : pin;
+            scene.inspectShape(shaping ? shapePoint : null, candidate == null ? state.material : candidate);
+        }
+        boolean measuring = !placing && state.tool == Tool.INSPECT && state.measuring;
+        scene.inspectMeasure(measuring ? shownPins(x, y, popupOpen) : List.of());
+        BlockPos anchor = !placing ? null
+            : state.pasteAnchor == null ? anchorAt(adjacent) : transform.pasteAnchor(x, y);
+        Collection<FaceBlock> paintPreview = Collections.emptyList();
+        if (!placing && !popupOpen
+            && !state.symmetryPicking
+            && !pickingGradient()
+            && (builds.canPaint() || builds.canSculpt())) {
+            BlockPos point = WorldViewport.blockPosition(hit);
+            if (state.tool == Tool.DEFORM) {
+                paintPreview = Collections.emptyList();
+            } else if (painting()) {
+                state.affected = stroke.size();
+                paintPreview = stroke.values();
+            } else {
+                paintPreview = scene.hoverPaintFaces(point);
+            }
+        }
+        BuildRequest edit = !placing && state.tool == Tool.FILL ? builds.previewFill(candidate) : null;
+        state.recolor.browsing = state.tool == Tool.RECOLOR && candidate != null;
+        if (!placing && state.previewingRecolor())
+            edit = state.recolor.limiting() ? state.recolor.areaPreview(state.visibleSelection())
+                : state.recolor.request(state.selection, candidate);
+        if (!placing && (state.tool == Tool.ERASE || state.tool == Tool.FLOOD
+            || state.tool == Tool.SURFACE && (state.surfaceMode == EditorState.SurfaceMode.FILL
+                || state.surfaceMode == EditorState.SurfaceMode.WATERFALL))) {
+            BlockPos pin = state.editPin;
+            if (pin == null && !popupOpen) {
+                pin = state.tool == Tool.ERASE || state.tool == Tool.FLOOD && state.floodMode == Flood.Mode.MATCHING
+                    ? WorldViewport.blockPosition(hit)
+                    : adjacent;
+            }
+            edit = builds.previewTarget(pin, candidate);
+        }
+        if (!placing && state.tool == Tool.DEFORM
+            && builds.formulaProblem(candidate)
+                .isEmpty()) {
+            if (!state.formulaBrush) edit = builds.previewFormula(List.of(), candidate);
+            else if (painting() && !dabs.isEmpty()) edit = builds.formulaRequest(dabs);
+            else if (!popupOpen && hit != null) {
+                BlockPos point = WorldViewport.blockPosition(hit);
+                if (point != null) edit = builds.formulaRequest(List.of(point));
+            }
+        }
+        scene.inspectTarget(edit, candidate != null, builds.resultSerial());
+        scene.scatterSources = builds.scatterSources();
+        scene.drawOverlays(
+            anchor == null ? null : builds.clipboard(),
+            anchor,
+            popupOpen ? null : transform.selectionPreview(x, y),
+            transform.moveOffset(x, y),
+            transform.stackPreview(x, y),
+            transform.stackPivot() == null ? null : popupOpen ? state.stackPivot : transform.pinPreview(x, y),
+            builds.busy(),
+            transform.axisGuide(),
+            paintPreview);
+    }
+
+    private List<BlockPos> shownPins(int x, int y, boolean popupOpen) {
+        List<BlockPos> pins = new ArrayList<>(state.measurePins);
+        if (!popupOpen && state.measureFocus >= 0) pins.set(state.measureFocus, transform.pinPreview(x, y));
+        return pins;
+    }
+
+    /** Removes the focused measure pin. Returns false outside Measure or without pins. */
+    public boolean removeMeasurePin() {
+        return !placing && state.tool == Tool.INSPECT && state.measuring && state.removeMeasurePin();
+    }
+
+    public List<Cuboid> frameBoxes(boolean popupOpen) {
+        if (state.tool == Tool.INSPECT && state.measuring && !state.measurePins.isEmpty())
+            return Collections.singletonList(Measure.bounds(state.measurePins));
+        BlockPos pin = popupOpen ? null : transform.editableShape();
+        if (pin == null) return state.selection.outlines();
+        return Collections.singletonList(state.pathMode ? new Cuboid(pin, pin) : state.shape.bounds(pin));
+    }
+
+    public boolean cancelPreview() {
+        if (state.symmetryPicking) {
+            state.symmetryPicking = false;
+            return true;
+        }
+        if (state.gradientPicking != 0) {
+            state.gradientPicking = 0;
+            return true;
+        }
+        if (state.movePending()) {
+            state.clearMove();
+            return true;
+        }
+        if (state.solidCenter != null) {
+            state.solidCenter = null;
+            return true;
+        }
+        if (!state.polygon.isEmpty()) {
+            state.polygon.clear();
+            return true;
+        }
+        if (state.tool == Tool.STACK && state.stackAround() && state.stackPivot != null) {
+            state.stackPivot = null;
+            transform.resetPivot();
+            return true;
+        }
+        if (state.editPin != null) {
+            state.editPin = null;
+            return true;
+        }
+        if (state.tool == Tool.INSPECT && state.measuring && state.clearMeasurePins()) return true;
+        if (!state.shapePinned()) return state.cancelCorner();
+        state.discardShapePreview();
+        return true;
+    }
+
+    public boolean placing() {
+        return placing;
+    }
+
+    private boolean pickingGradient() {
+        return !placing && state.gradientPicking != 0 && state.gradientPins();
+    }
+
+    public boolean pastePinned() {
+        return placing && state.pasteAnchor != null;
+    }
+
+    public boolean hasConfirmation() {
+        if (placing) return true;
+        return switch (state.tool) {
+            case SHAPE -> state.shapeReady();
+            case POLYGON -> !state.polygonBoxes(builds.worldHeight())
+                .isEmpty();
+            case SHAPE_SELECT -> !state.solidBoxes(builds.worldHeight())
+                .isEmpty() && state.solidMode != EditorState.SolidMode.CHUNK;
+            case STACK -> state.selection.count() > 0;
+            default -> false;
+        };
+    }
+
+    public boolean beginPlacement() {
+        if (!builds.canPaste()) return false;
+        state.frame.center();
+        state.cancelCorner();
+        state.pasteAnchor = null;
+        state.stampMode(false);
+        // The catalog can request a mirror before placement starts. Cancel resets the transform.
+        placementRevision++;
+        placing = true;
+        return true;
+    }
+
+    public void confirm() {
+        if (!placing) {
+            switch (state.tool) {
+                case POLYGON -> state.commitPolygon(builds.worldHeight());
+                case SHAPE_SELECT -> state.commitSolid(builds.worldHeight());
+                case STACK -> builds.stack();
+                case SHAPE -> builds.placeShape();
+                default -> {}
+            }
+            return;
+        }
+        if (pastePinned() && builds.canPaste()) paste(false);
+    }
+
+    private void paste(boolean emptyOnly) {
+        BlockPos pin = state.pasteAnchor;
+        if (pin == null) return;
+        BlockTransform turn = state.pasteTransform;
+        BlockClipboard source = builds.clipboard();
+        long revision = ++placementRevision;
+        builds.paste(pin, emptyOnly, () -> {
+            // A new pin at even the same coordinates belongs to the user's next placement.
+            if (!placing || revision != placementRevision
+                || builds.clipboard() != source
+                || state.pasteAnchor != pin
+                || !state.pasteTransform.equals(turn)
+                || transform.dragging()) return;
+            if (state.stampGrid && state.stampOrigin == null) {
+                Cuboid span = source.span(pin);
+                state.startStampGrid(source, turn.apply(span, span).min);
+            }
+            if (state.repeatPaste()) state.pasteAnchor = null;
+            else cancelPlacement();
+        });
+    }
+
+    /** The anchor that puts the turned clipboard's minimum corner at {@code corner}, the cell the cursor aims at. */
+    private BlockPos anchorAt(BlockPos corner) {
+        return state.pasteAnchorAt(builds.clipboard(), corner);
+    }
+
+    public void leaveWorkspace() {
+        state.guides.clear();
+        cancelPlacement();
+    }
+
+    /** Leaves placement and discards its pin, turn, and mirror. */
+    public boolean cancelPlacement() {
+        // A catalog action can set a mirror before the first preview exists.
+        state.pasteTransform = BlockTransform.NONE;
+        if (!placing) return false;
+        state.frame.center();
+        placing = false;
+        state.stampMode(false);
+        state.pasteAnchor = null;
+        transform.clearDrag();
+        return true;
+    }
+
+    public String placementStatus() {
+        if (!placing) return "";
+        if (state.stamping()) return "Right-click to stamp in air · Esc stops";
+        if (state.stampGrid && state.stampOrigin != null && state.pasteAnchor == null)
+            return "Right-click to pin · Confirm each paste";
+        if (state.pasteAnchor == null) return "Right-click a face to pin the preview";
+        if (state.mask() != null) return "Pinned · Mask filters destinations";
+        if (state.stampGrid && state.stampOrigin == null) return "Paste to set the stamp grid";
+        if (state.stampGrid) return "Pinned · Confirm paste";
+        return state.repeatPaste() ? "Pinned · Aim again after paste" : "Pinned · Drag to adjust";
+    }
+}
