@@ -3,6 +3,8 @@ name: Build and test
 on:
   pull_request:
     branches: [main]
+  release:
+    types: [published]
   push:
     branches: [main]
     tags: ['[0-9]+.[0-9]+.[0-9]+']
@@ -16,6 +18,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - name: Validate release tag
+        if: github.event_name == 'release'
+        run: '[[ "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -67,7 +72,8 @@ jobs:
 
   release:
     needs: build
-    if: github.repository == 'Worive/Forma' && github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.repository == 'Worive/Forma' && github.event_name != 'pull_request' && github.ref_type == 'tag'
+    concurrency: publish-${{ github.ref_name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -77,9 +83,27 @@ jobs:
         with:
           name: forma
           path: dist
-      - name: Create GitHub release
+      - name: Publish release JARs
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            "dist/forma-$GITHUB_REF_NAME.jar" "dist/forma-$GITHUB_REF_NAME-sources.jar"
+          tag="$GITHUB_REF_NAME"
+          jars=("dist/forma-$tag.jar" "dist/forma-$tag-sources.jar")
+          flags=()
+          if [[ "$tag" == 0.* ]]; then
+            flags+=(--prerelease)
+          fi
+
+          if release=$(gh release view "$tag" --json isPrerelease,assets); then
+            if [[ "$tag" == 0.* ]] && jq -e '.isPrerelease == false' <<< "$release" >/dev/null; then
+              gh release edit "$tag" --prerelease
+            fi
+            for jar in "${jars[@]}"; do
+              if ! jq -e --arg name "${jar##*/}" 'any(.assets[]; .name == $name and .state == "uploaded")' <<< "$release" >/dev/null; then
+                gh release upload "$tag" "$jar"
+              fi
+            done
+          else
+            gh release create "$tag" --verify-tag --title "Forma $tag" --generate-notes "${flags[@]}" "${jars[@]}"
+          fi

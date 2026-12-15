@@ -6,7 +6,7 @@ Check `git status --short --branch` before editing. Preserve concurrent changes.
 
 - [Architecture](../docs/ARCHITECTURE.md) for package boundaries, viewport input and edit history.
 - [Visual language](../docs/VISUAL-LANGUAGE.md) for overlay roles, depth and draw order.
-- [Tool catalog](../docs/TOOL-CATALOG.md) for editing tools. Update the [player guide](../docs/PLAYER-GUIDE.md) and [changelog](../CHANGELOG.md) when behavior changes.
+- [Tool catalog](../docs/TOOL-CATALOG.md) for editing tools. Update the [player guide](../docs/PLAYER-GUIDE.md) when behavior changes.
 - [Testing](../docs/TESTING.md) for builds and runtime profiles. Check available Gradle tasks. Use supported GTNH convention and RetroFuturaGradle properties or addon scripts and mapped Minecraft 1.7.10 APIs.
 
 Implement Forma independently. Research other editors through public documentation, videos and written observations. Exclude their source code, binaries and assets.

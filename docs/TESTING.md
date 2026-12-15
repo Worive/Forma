@@ -16,7 +16,9 @@ Development clients have a **Forma UI Preview** button on the title screen that 
 
 Pull requests into `main` and pushes to `main` run the build, checks and Java 8 server tests. The mod and sources JARs are available for seven days.
 
-Pushing a numeric tag like `0.1.0` (no `v`) to `Worive/Forma` runs the same checks and automatically publishes both JARs in a GitHub release. No external publishing credentials are needed.
+Write clear commit subjects and summarize player-facing changes in [GitHub Releases](https://github.com/Worive/Forma/releases). Link to the comparison between tags for the full commit history.
+
+Publish a GitHub release with a new numeric tag like `0.1.1` (no `v`) to write your own notes, or push the tag directly for generated notes. After checks pass, Actions attaches both JARs, preserving existing notes and uploaded files. All `0.x.x` releases are marked as pre-releases.
 
 ## Game tests
 
