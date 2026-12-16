@@ -19,7 +19,7 @@ public class Slider extends Widget {
     }
 
     protected final int min;
-    private final int max;
+    private int max;
     protected int limit;
     protected final IntSupplier current;
     private final IntConsumer change;
@@ -27,6 +27,11 @@ public class Slider extends Widget {
     public BooleanSupplier enabled = () -> true;
     public String help = "";
     public Track rail = Slider::plainTrack;
+
+    protected final void maximum(int value) {
+        if (value <= min) throw new IllegalArgumentException("Empty slider range");
+        max = limit = value;
+    }
 
     public Slider(int max, IntSupplier current, IntConsumer change) {
         this(1, max, current, change, false);

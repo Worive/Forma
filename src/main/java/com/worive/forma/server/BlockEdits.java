@@ -2054,8 +2054,10 @@ public final class BlockEdits {
                 () -> original.values()
                     .iterator(),
                 old -> {
-                    if (!loaded(world, old.pos) || !snapshot(world, old.pos).sameSaved(old.after)) {
-                        job.finish("Previous shape changed or is unloaded at " + old.pos);
+                    if (!loaded(world, old.pos)) {
+                        job.blockedAt("Unloaded chunk at " + old.pos, old.pos);
+                    } else if (!snapshot(world, old.pos).sameSaved(old.after)) {
+                        job.blockedAt("Block changed at " + old.pos, old.pos);
                     } else if (!placement.footprint.containsKey(old.pos) && !old.before.sameSaved(old.after)) {
                         placement.planned.add(new Change(old.pos, old.after, old.before));
                     }

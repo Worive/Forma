@@ -411,6 +411,8 @@ public final class EditCodec {
             clipboard(result.clipboard());
             out.writeBoolean(result.placementChanged());
             ordinal(result.outcome());
+            // Optional suffix. Older clients stop at the outcome and still show the coordinates in the message.
+            if (result.conflict() != null) pos(result.conflict());
         }
 
         private void pos(BlockPos value) throws IOException {
@@ -787,7 +789,8 @@ public final class EditCodec {
                 timeline,
                 clipboard(),
                 in.readBoolean(),
-                ordinal(BuildResult.Outcome.values()));
+                ordinal(BuildResult.Outcome.values()),
+                in.available() == 0 ? null : pos());
         }
 
         private BlockPos pos() throws IOException {

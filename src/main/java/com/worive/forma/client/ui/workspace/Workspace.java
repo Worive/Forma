@@ -1121,7 +1121,7 @@ public final class Workspace {
         Button plane = guides.item("Construction plane", null, state.guides::togglePlane);
         plane.checkbox = true;
         plane.active = () -> state.guides.pickingPlane || state.guides.plane != null;
-        plane.help = "Right-click a face, then aim anywhere on its plane. Choose again to clear.";
+        plane.help = "Choose a face, then aim anywhere on its plane. Choose again to clear.";
 
         inspectorSplit = root.add(new Split());
 
@@ -2890,9 +2890,10 @@ public final class Workspace {
             return "Drag pins to adjust, then place" + keyHint("Apply or place");
         }
         if (guideComplete) return "Review the result";
-        if (state.first != null) return "Right-click Corner B to finish the selection";
+        if (state.first != null) return "Set Corner B to finish the selection" + keyHint("Set corner / pin preview");
         if (state.selection.count() == 0)
-            return state.tool == Tool.BOX ? "Right-click Corner A" : "Return to Select to choose two corners";
+            return state.tool == Tool.BOX ? "Set Corner A" + keyHint("Set corner / pin preview")
+                : "Return to Select to choose two corners";
         if (!guideApply.visible) return "Choose a fill block";
         return sidebar.visible ? "Review fill" : inspector.actionStatus(true, true);
     }
@@ -2911,7 +2912,8 @@ public final class Workspace {
             label += "  ·  " + region.dimensions();
         if (state.isolated && state.isolationLoading) label += "  ·  Loading…";
         if (state.editPin != null) label += "  ·  Pinned";
-        else if (state.hoveringTarget() && !sidebar.visible && !hintClose.visible) label += "  ·  Right-click to pin";
+        else if (state.hoveringTarget() && !sidebar.visible && !hintClose.visible)
+            label += "  ·  Pin preview" + keyHint("Set corner / pin preview");
         if (pickingJump()) label = status();
         else if (label.equals(tool) && sidebar.visible && inInspector(sections.get(Panel.TOOL).bounds)) return;
         int right = handles.visible ? handles.bounds.x
@@ -3144,7 +3146,19 @@ public final class Workspace {
                 else toasts.result(Toasts.Kind.SUCCESS, text, label, run);
             }
             case UNCHANGED -> toasts.result(Toasts.Kind.INFO, text, label, run);
-            case BLOCKED -> toasts.result(Toasts.Kind.ERROR, text, label, run);
+            case BLOCKED -> {
+                BlockPos conflict = builds.conflict();
+                if (conflict == null) toasts.result(Toasts.Kind.ERROR, text, label, run);
+                else {
+                    String key = host.originalKey();
+                    String hint = state.revisingShape && !key.isEmpty() ? " · Hold " + key + " for original" : "";
+                    toasts.result(
+                        Toasts.Kind.ERROR,
+                        text + hint,
+                        "Show block",
+                        () -> host.frameBox(new Cuboid(conflict, conflict)));
+                }
+            }
             case PARTIAL, STOPPED -> toasts.result(Toasts.Kind.WARNING, text, label, run);
         }
     }

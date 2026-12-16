@@ -35,6 +35,9 @@ import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Expression;
 import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.ShapeRepeat;
+import com.worive.forma.common.core.ShapeRepeat.Direction;
+import com.worive.forma.common.core.Symmetry;
 import com.worive.forma.common.core.Terrain;
 
 public class BuildActionsTest {
@@ -42,6 +45,105 @@ public class BuildActionsTest {
     private final EditorState state = new EditorState();
     private final Backend backend = new Backend();
     private final BuildActions actions = new BuildActions(state, backend, () -> 4);
+
+    @Test
+    public void repeatRejectsPartialOrUneditablePlacementsBeforeSubmitting() {
+        state.tool(Tool.SHAPE);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        BlockPos at = state.shapePin = new BlockPos(-1, 1, 2);
+        state.shapeRepeat = new ShapeRepeat(2, Direction.UP, 0);
+        assertFalse(actions.canPlaceShape());
+        assertNull(state.shapeBlocks(at, 4));
+        state.shapeRepeat = new ShapeRepeat(2, Direction.EAST, 0);
+        state.selection.commit(new Cuboid(at, at), false);
+        assertFalse(actions.canPlaceShape());
+        state.toggleShapeClipping();
+        assertTrue(actions.canPlaceShape());
+        state.settleEdits = true;
+        assertFalse(actions.canPlaceShape());
+        state.settleEdits = false;
+        state.globalMask.air = true;
+        assertFalse(actions.canPlaceShape());
+        state.globalMask.clear();
+        state.symmetry = new Symmetry(at, 1);
+        assertFalse(actions.canPlaceShape());
+        state.symmetry = Symmetry.OFF;
+        state.shapeRepeat = new ShapeRepeat(5_000, Direction.EAST, 0);
+        assertFalse(actions.canPlaceShape());
+        actions.placeShape();
+        assertNull(backend.request);
+        state.shapeRepeat = new ShapeRepeat(2, Direction.EAST, 0);
+        state.material = new Material("Oversized", "a".repeat(BuildRequest.PlaceShape.MAX_RECIPE), 0, null);
+        actions.placeShape();
+        assertNull(backend.request);
+        assertEquals(BuildResult.Outcome.BLOCKED, actions.outcome());
+    }
+
+    @Test
+    public void repeatReopensAsOneVersionAndCopiesAreIndependent() {
+        state.tool(Tool.SHAPE);
+        Material stone = state.material = new Material("Stone", "minecraft:stone", 0, null);
+        BlockPos at = state.shapePin = new BlockPos(4, 0, 7);
+        ShapeRepeat repeat = state.shapeRepeat = new ShapeRepeat(3, Direction.WEST, 2);
+        state.shapeTurn = BlockTransform.NONE.rotated(1, -1);
+        List<BlockPos> preview = state.shapeBlocks(at, 4);
+        assertSame(preview, state.shapeBlocks(at, 4));
+        actions.placeShape();
+        var original = (BuildRequest.PlaceShape) backend.request;
+        assertEquals(preview, original.blocks());
+        assertFalse(
+            original.recipe()
+                .isEmpty());
+        assertTrue(original.shapeId() > 0);
+        backend.finish(new BuildResult("Placed", BuildTimeline.EMPTY, null, true));
+        state.shapeRepeat = ShapeRepeat.SINGLE;
+        actions.reopenShape();
+        assertEquals(repeat, state.shapeRepeat);
+        state.shapeRepeat = ShapeRepeat.SINGLE;
+        actions.placeShape();
+        var revision = (BuildRequest.PlaceShape) backend.request;
+        assertEquals(original.shapeId(), revision.revisionOf());
+        assertEquals(preview.subList(0, 27), revision.blocks());
+        String reason = "The original pier changed";
+        backend.finish(
+            new BuildResult(
+                reason,
+                BuildTimeline.EMPTY,
+                null,
+                false,
+                BuildResult.Outcome.BLOCKED,
+                new BlockPos(-5, 1, 7)));
+        assertEquals(new BlockPos(-5, 1, 7), state.shapeConflict);
+        assertFalse(actions.canPlaceShape());
+        state.discardShapePreview();
+        assertNull(state.shapeConflict);
+        var design = new BuildTimeline.Design(original.shapeId(), original.recipe(), List.of(at));
+        var loaded = new BuildResult("", new BuildTimeline(List.of(), 0, -1, List.of(design)), null);
+        List<Cuboid> frames = new ArrayList<>();
+        actions.openSaved(original.shapeId() + 1, List.of(stone), false, () -> true, () -> {}, frames::add);
+        backend.finish(loaded);
+        assertFalse(state.shapePinned());
+        actions.openSaved(original.shapeId(), List.of(stone), true, () -> true, () -> {}, frames::add);
+        backend.finish(loaded);
+        assertEquals(1, frames.size());
+        assertEquals(new BlockPos(-7, 0, 6), frames.get(0).min);
+        assertEquals(new BlockPos(5, 2, 8), frames.get(0).max);
+        assertEquals(repeat, state.shapeRepeat);
+        assertTrue(state.revisionAir.isEmpty());
+        assertFalse(actions.canPlaceShape());
+        state.shapePin = new BlockPos(9, 0, 7);
+        assertFalse(actions.canPlaceShape());
+        state.shapePin = new BlockPos(4, 0, 17);
+        assertTrue(actions.canPlaceShape());
+        actions.placeShape();
+        var copy = (BuildRequest.PlaceShape) backend.request;
+        assertFalse(copy.revise());
+        assertTrue(copy.shapeId() != original.shapeId());
+        assertEquals(
+            preview.size(),
+            copy.blocks()
+                .size());
+    }
 
     @Test
     public void fillCapturesSelectionAndBlockVariantWithoutAnIcon() {
@@ -1254,7 +1356,7 @@ public class BuildActionsTest {
         state.material = stone;
         BlockPos at = new BlockPos(-32, 50, 12);
         state.shapePin = at;
-        var design = new BuildTimeline.Design(18, BuildRecipe.encode(state), List.of(at));
+        var design = new BuildTimeline.Design(18, BuildRecipe.encode(state, 256), List.of(at));
         var result = new BuildResult("", new BuildTimeline(List.of(), 0, -1, List.of(design)), null);
         state.clearShape();
         actions.openSaved(

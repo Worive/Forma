@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 
@@ -15,6 +16,9 @@ import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.Shape;
+import com.worive.forma.common.core.ShapeRepeat;
+import com.worive.forma.common.core.ShapeRepeat.Direction;
 import com.worive.forma.common.core.Symmetry;
 
 public class BuildRecipeTest {
@@ -23,6 +27,62 @@ public class BuildRecipeTest {
     private static final Material EDGE = new Material("Brick", "minecraft:brick_block", 0, null);
     private static final BlockPos A = new BlockPos(-16, 77, 32);
     private static final BlockPos B = new BlockPos(18, 80, 40);
+
+    @Test
+    public void versionOneAlwaysRestoresASingleShape() {
+        String old = "AQBkU0hBUEV8bWluZWNyYWZ0OnN0b25lfDB8Qk9YfFNPTElEfEJBU0VfQ0VOVEVSfDN8M3wzfGZhbHNlfGZhbHNlfDB8"
+            + "ZmFsc2V8ZmFsc2V8U1RSQUlHSFR8MHxmYWxzZXxmYWxzZQECAwD////wAAAATQAAACA=";
+        EditorState target = new EditorState();
+        target.shapeRepeat = new ShapeRepeat(5, Direction.DOWN, 3);
+        BuildRecipe.decode(new Design(5, old, List.of()), List.of(STONE), 256)
+            .restore(target);
+        assertEquals(ShapeRepeat.SINGLE, target.shapeRepeat);
+        assertEquals(A, target.shapePin);
+        assertEquals(target.shape.blocks(A), target.shapeBlocks(A, 256));
+    }
+
+    @Test
+    public void repeatedWallsRoundTripWithTheirRotationAndSeparateOpenings() {
+        EditorState source = new EditorState();
+        source.tool(Tool.SHAPE);
+        source.material = STONE;
+        source.shapePin = A;
+        source.setShapeType(Shape.Type.WINDOW_WALL);
+        source.shapeTurn = BlockTransform.NONE.rotated(1, 1);
+        source.shapeRepeat = new ShapeRepeat(3, Direction.NORTH, 2, 2);
+        String encoded = BuildRecipe.encode(source, 256);
+        byte[] bytes = Base64.getDecoder()
+            .decode(encoded);
+        assertEquals(2, bytes[0]);
+        Design model = new Design(4, encoded, List.of(A));
+        EditorState restored = new EditorState();
+        restored.tool(Tool.SHAPE);
+        BuildRecipe.decode(model, List.of(STONE), 256)
+            .restore(restored);
+        assertEquals(source.shapeRepeat, restored.shapeRepeat);
+        assertEquals(source.shape, restored.shape);
+        assertEquals(source.shapeBlocks(A, 256), restored.shapeBlocks(A, 256));
+        assertEquals(Set.of(A), restored.revisionAir);
+        assertFalse(restored.clipsShape());
+        assertNull(BuildRecipe.decode(model, List.of(STONE), A.y + 1));
+        bytes[0] = 1;
+        assertNull(
+            BuildRecipe.decode(
+                new Design(
+                    4,
+                    Base64.getEncoder()
+                        .encodeToString(bytes),
+                    List.of()),
+                List.of(STONE),
+                256));
+        String preset = ToolPreset.capture(source);
+        assertNull(ToolPreset.apply(preset.replace("OPEN|2", "OPEN|4"), restored, List.of(STONE)));
+        assertNull(ToolPreset.apply(preset.replace("NORTH", "SIDEWAYS"), restored, List.of(STONE)));
+        assertNull(ToolPreset.apply(preset.replace("NORTH|2", "NORTH|-1"), restored, List.of(STONE)));
+        assertEquals(source.shapeRepeat, restored.shapeRepeat);
+        source.symmetry = new Symmetry(A, 1);
+        assertEquals("", BuildRecipe.encode(source, 256));
+    }
 
     @Test
     public void roadPreservesTangentsPaletteAndControlPoints() {
@@ -36,10 +96,10 @@ public class BuildRecipeTest {
         source.focusedPin = 1;
         source.symmetry = new Symmetry(A, 1);
         source.shapeTurn = BlockTransform.NONE.rotated(1, -1);
-        Design design = new Design(17, BuildRecipe.encode(source), List.of(A));
+        Design design = new Design(17, BuildRecipe.encode(source, 256), List.of(A));
         EditorState preview = new EditorState();
         preview.tool(Tool.SHAPE);
-        BuildRecipe.decode(design, List.of(STONE, EDGE))
+        BuildRecipe.decode(design, List.of(STONE, EDGE), 256)
             .restore(preview);
         assertEquals(source.pathPoints, preview.pathPoints);
         assertEquals(source.deck, preview.deck);
@@ -50,8 +110,8 @@ public class BuildRecipeTest {
         assertEquals(Set.of(A), preview.revisionAir);
         assertTrue(preview.revisingShape);
         assertFalse(preview.clipsShape());
-        assertNull(BuildRecipe.decode(design, List.of(STONE)));
-        assertNull(BuildRecipe.decode(new Design(1, "bad!", List.of()), List.of(STONE)));
+        assertNull(BuildRecipe.decode(design, List.of(STONE), 256));
+        assertNull(BuildRecipe.decode(new Design(1, "bad!", List.of()), List.of(STONE), 256));
     }
 
     @Test
@@ -61,10 +121,10 @@ public class BuildRecipeTest {
         source.material = STONE;
         source.shapePin = A;
         source.selection.commit(new Cuboid(A, B), false);
-        assertEquals("", BuildRecipe.encode(source));
+        assertEquals("", BuildRecipe.encode(source, 256));
         source.toggleShapeClipping();
         assertFalse(
-            BuildRecipe.encode(source)
+            BuildRecipe.encode(source, 256)
                 .isEmpty());
     }
 }

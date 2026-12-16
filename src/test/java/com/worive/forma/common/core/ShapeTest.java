@@ -2,20 +2,123 @@ package com.worive.forma.common.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.util.HashSet;
 import java.util.List;
 
 import org.junit.Test;
 
+import com.worive.forma.common.api.BuildRequest.PlaceShape;
 import com.worive.forma.common.core.Shape.Anchor;
 import com.worive.forma.common.core.Shape.Fill;
 import com.worive.forma.common.core.Shape.Preview;
 import com.worive.forma.common.core.Shape.Type;
+import com.worive.forma.common.core.ShapeRepeat.Direction;
 
 public class ShapeTest {
 
     private static final BlockPos POINT = new BlockPos(-16, 10, -1);
+
+    @Test
+    public void openBaysMatchTheCorrespondingSlicesOfARotatedGroup() {
+        Shape arch = new Shape(Type.ARCH, Fill.HOLLOW, Anchor.BASE_CENTER, 7, 5, 2);
+        BlockTransform turn = BlockTransform.NONE.rotated(1, 1);
+        BlockPos pin = new BlockPos(-16, 110, -1);
+        int size = arch.blockCount();
+        for (Direction direction : Direction.values()) {
+            ShapeRepeat group = new ShapeRepeat(5, direction, 3);
+            List<BlockPos> all = group.blocks(arch, pin, turn, 256, 5 * size);
+            for (int bay = 1; bay <= 5; bay++) {
+                ShapeRepeat open = group.withOpening(bay);
+                var expected = new java.util.ArrayList<>(all);
+                expected.subList((bay - 1) * size, bay * size)
+                    .clear();
+                assertEquals(expected, open.blocks(arch, pin, turn, 256, 4 * size));
+                assertNull(open.blocks(arch, pin, turn, 256, 4 * size - 1));
+                Cuboid box = open.bounds(arch, pin, turn);
+                for (BlockPos cell : expected) assertTrue(box.contains(cell.x, cell.y, cell.z));
+                assertEquals(group, open.withOpening(0));
+            }
+            assertEquals(
+                0,
+                group.withOpening(5)
+                    .resized(4)
+                    .opening());
+            assertEquals(
+                2,
+                group.withOpening(2)
+                    .resized(4)
+                    .opening());
+            assertEquals(
+                0,
+                group.withOpening(1)
+                    .resized(1)
+                    .opening());
+            assertThrows(IllegalArgumentException.class, () -> group.withOpening(6));
+        }
+    }
+
+    @Test
+    public void repeatUsesSignedWorldSpanAndIncludesTheSourceExactlyOnce() {
+        Shape arch = new Shape(Type.ARCH, Fill.HOLLOW, Anchor.BASE_CENTER, 7, 5, 2);
+        List<BlockPos> source = arch.blocks(POINT);
+        assertEquals(source, ShapeRepeat.SINGLE.blocks(arch, POINT, BlockTransform.NONE, 256, source.size()));
+        for (Direction direction : List.of(Direction.EAST, Direction.WEST)) {
+            ShapeRepeat row = new ShapeRepeat(3, direction, 2);
+            Cuboid bounds = row.bounds(arch, POINT, BlockTransform.NONE);
+            assertEquals(25, bounds.max.x - bounds.min.x + 1);
+            List<BlockPos> cells = row.blocks(arch, POINT, BlockTransform.NONE, 256, source.size() * 3);
+            assertEquals(source.size() * 3, new HashSet<>(cells).size());
+            assertEquals(
+                cells.size(),
+                Shape.previewCells(cells)
+                    .count());
+            for (int i = 0; i < cells.size(); i++) {
+                int dx = (direction == Direction.EAST ? 9 : -9) * (i / source.size());
+                assertEquals(
+                    source.get(i % source.size())
+                        .add(new BlockPos(dx, 0, 0)),
+                    cells.get(i));
+            }
+        }
+        BlockTransform turn = BlockTransform.NONE.rotated(1, 1);
+        ShapeRepeat joined = new ShapeRepeat(2, Direction.EAST, 0);
+        List<BlockPos> cells = joined.blocks(arch, POINT, turn, 256, 200);
+        for (int i = 0; i < source.size(); i++) {
+            BlockPos landed = turn.apply(source.get(i), arch.bounds(POINT));
+            assertEquals(landed, cells.get(i));
+            assertEquals(landed.add(new BlockPos(2, 0, 0)), cells.get(i + source.size()));
+        }
+        assertEquals(4, joined.bounds(arch, POINT, turn).max.x - joined.bounds(arch, POINT, turn).min.x + 1);
+    }
+
+    @Test
+    public void repeatsRejectPartialGroupsAndCountOccupiedCellsBeforeExpansion() {
+        assertThrows(IllegalArgumentException.class, () -> new ShapeRepeat(0, Direction.UP, 0));
+        assertThrows(IllegalArgumentException.class, () -> new ShapeRepeat(2, Direction.SOUTH, -1));
+        assertThrows(IllegalArgumentException.class, () -> new ShapeRepeat(Integer.MAX_VALUE, Direction.DOWN, 0));
+        assertThrows(IllegalArgumentException.class, () -> new ShapeRepeat(3, Direction.EAST, Integer.MAX_VALUE));
+        Shape box = new Shape(Type.BOX, Fill.SOLID, Anchor.MIN_CORNER, 64, 16, 64);
+        int limit = PlaceShape.MAX_REVISION_CELLS;
+        ShapeRepeat pair = new ShapeRepeat(2, Direction.EAST, 0);
+        assertEquals(
+            limit,
+            pair.blocks(box, POINT, BlockTransform.NONE, 256, limit)
+                .size());
+        assertNull(pair.blocks(box, POINT, BlockTransform.NONE, 256, limit - 1));
+        for (int x : new int[] { Integer.MIN_VALUE, 29_999_900, Integer.MAX_VALUE })
+            assertNull(pair.blocks(box, new BlockPos(x, 0, 0), BlockTransform.NONE, 256, limit));
+        assertNull(new ShapeRepeat(2, Direction.UP, 1).blocks(box, POINT, BlockTransform.NONE, 42, limit));
+        assertNull(new ShapeRepeat(2, Direction.DOWN, 0).blocks(box, POINT, BlockTransform.NONE, 256, limit));
+        Shape hollow = new Shape(Type.BOX, Fill.HOLLOW, Anchor.MIN_CORNER, 100, 100, 100);
+        assertEquals(
+            2 * hollow.blockCount(),
+            pair.blocks(hollow, POINT, BlockTransform.NONE, 256, limit)
+                .size());
+    }
 
     @Test
     public void windowAndDoorOpeningsSpanTheFullDepthWithSingleSharedPiers() {

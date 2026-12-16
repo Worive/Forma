@@ -72,6 +72,224 @@ public class SchematicFilesTest {
                     CompressedStreamTools.compress(chest))));
     }
 
+    private static NBTTagCompound alpha(int... metadata) {
+        NBTTagCompound root = new NBTTagCompound();
+        root.setString("Materials", "Alpha");
+        root.setShort("Width", (short) metadata.length);
+        root.setShort("Height", (short) 1);
+        root.setShort("Length", (short) 1);
+        byte[] blocks = new byte[metadata.length];
+        Arrays.fill(blocks, (byte) 1);
+        byte[] low = new byte[blocks.length];
+        byte[] high = new byte[blocks.length];
+        for (int i = 0; i < metadata.length; i++) {
+            low[i] = (byte) metadata[i];
+            high[i] = (byte) (metadata[i] >>> 8);
+        }
+        root.setByteArray("Blocks", blocks);
+        root.setByteArray("Data", low);
+        root.setByteArray("SchematicaDataHigh", high);
+        NBTTagCompound mapping = new NBTTagCompound();
+        mapping.setShort("example:ore", (short) 1);
+        root.setTag("SchematicaMapping", mapping);
+        return root;
+    }
+
+    @Test
+    public void alphaReadsBothUnsignedMetadataBytesBeforeCheckingPlacementSupport() throws IOException {
+        SchematicFiles files = files(Map.of("minecraft:stone", 1, "example:ore", 5000));
+        assertThrows(IOException.class, () -> files.decode(alpha(3, 19, 259)));
+        NBTTagCompound root = alpha(0, 3, 15);
+        BlockClipboard clipboard = files.decode(root)
+            .clipboard();
+        assertEquals(new BlockVariant("example:ore", 0), clipboard.cells.get(0).block);
+        assertEquals(new BlockVariant("example:ore", 3), clipboard.cells.get(1).block);
+        assertEquals(new BlockVariant("example:ore", 15), clipboard.cells.get(2).block);
+        for (int value : new int[] { 19, 259, 16, 127, 128, 255, 256, 65535 }) {
+            NBTTagCompound invalid = alpha(3, value);
+            if (value <= 255) invalid.removeTag("SchematicaDataHigh");
+            IOException error = assertThrows(IOException.class, () -> files.decode(invalid));
+            assertTrue(
+                error.getMessage(),
+                error.getMessage()
+                    .contains("example:ore"));
+            assertTrue(
+                error.getMessage(),
+                error.getMessage()
+                    .contains("metadata " + value));
+        }
+    }
+
+    @Test
+    public void malformedByteArraysCannotAliasLowerIdsOrMetadata() {
+        SchematicFiles files = files(IDS);
+        for (String key : List.of("Blocks", "Data", "SchematicaDataHigh", "AddBlocks", "AddBlocks2", "AddBlocks3")) {
+            NBTTagCompound root = alpha(0, 0, 0);
+            int size = key.equals("AddBlocks") || key.equals("AddBlocks2") ? 2 : 3;
+            for (int length : new int[] { 0, size - 1, size + 1 }) {
+                root.setByteArray(key, new byte[length]);
+                IOException invalid = assertThrows(IOException.class, () -> files.decode(root));
+                assertTrue(
+                    invalid.getMessage(),
+                    invalid.getMessage()
+                        .contains(key));
+            }
+            root.setIntArray(key, new int[size]);
+            assertThrows(IOException.class, () -> files.decode(root));
+        }
+    }
+
+    @Test
+    public void packedIdsKeepBothNibblesAndAnOddFinalCellSeparateFromMetadata() throws IOException {
+        Map<String, Integer> ids = Map.of("mod:a", 0xA01, "mod:b", 0xFFF, "mod:c", 0x100);
+        List<BlockClipboard.Cell> cells = List.of(
+            new BlockClipboard.Cell(new BlockPos(0, 0, 0), new BlockVariant("mod:a", 15)),
+            new BlockClipboard.Cell(new BlockPos(1, 0, 0), new BlockVariant("mod:b", 3)),
+            new BlockClipboard.Cell(new BlockPos(2, 0, 0), new BlockVariant("mod:c", 0)));
+        NBTTagCompound root = files(ids).encode(new BlockClipboard(new BlockPos(2, 0, 0), cells));
+        assertArrayEquals(new byte[] { 1, -1, 0 }, root.getByteArray("Blocks"));
+        assertArrayEquals(new byte[] { (byte) 0xAF, 0x10 }, root.getByteArray("AddBlocks"));
+        assertArrayEquals(new byte[] { 15, 3, 0 }, root.getByteArray("Data"));
+        SchematicFiles remapped = files(Map.of("mod:a", 2, "mod:b", 0x100, "mod:c", 70000, "other:ore", 0xA01));
+        for (boolean worldEdit : new boolean[] { false, true }) {
+            if (worldEdit) {
+                root.setTag("BlockMapping", root.getCompoundTag("SchematicaMapping"));
+                root.removeTag("SchematicaMapping");
+                root.setByteArray("AddBlocks", new byte[] { (byte) 0xFA, 0x01 });
+            }
+            BlockClipboard loaded = remapped.decode(root)
+                .clipboard();
+            for (int i = 0; i < cells.size(); i++) assertEquals(cells.get(i).block, loaded.cells.get(i).block);
+            root.setByteArray("SchematicaDataHigh", new byte[] { 0, 1, 0 });
+            IOException invalid = assertThrows(IOException.class, () -> remapped.decode(root));
+            assertTrue(
+                invalid.getMessage(),
+                invalid.getMessage()
+                    .contains("259 for mod:b"));
+            root.removeTag("SchematicaDataHigh");
+        }
+    }
+
+    @Test
+    public void invalidMappingsAndDimensionsCannotFallBackToStone() {
+        SchematicFiles files = files(IDS);
+        NBTTagCompound root = alpha(3);
+        NBTTagCompound mapping = root.getCompoundTag("SchematicaMapping");
+        mapping.setInteger("example:other", 1);
+        assertThrows(IOException.class, () -> files.decode(root));
+        mapping.removeTag("example:other");
+        for (int id : new int[] { -1, 0, 4097, 65537 }) {
+            mapping.setInteger("example:ore", id);
+            assertThrows(IOException.class, () -> files.decode(root));
+        }
+        mapping.setString("example:ore", "1");
+        assertThrows(IOException.class, () -> files.decode(root));
+        root.setString("SchematicaMapping", "invalid");
+        assertThrows(IOException.class, () -> files.decode(root));
+        root.removeTag("SchematicaMapping");
+        root.setInteger("Width", 65537);
+        assertThrows(IOException.class, () -> files.decode(root));
+    }
+
+    @Test
+    public void missingMappingCannotSilentlyUseAnotherPacksBlockAtTheSameId() throws IOException {
+        NBTTagCompound root = alpha(3, 0);
+        root.getByteArray("Blocks")[1] = 2;
+        SchematicFiles files = files(Map.of("example:ore", 300, "other:ore", 2));
+        BlockPos at = new BlockPos(1, 0, 0);
+        SchematicImport loaded = files.decode(root);
+        assertEquals(List.of(new SchematicImport.Missing("#2", List.of(at))), loaded.missing());
+        assertEquals(Set.of(at), loaded.clipboard().omitted);
+        assertEquals(1, loaded.clipboard().cells.size());
+    }
+
+    @Test
+    public void worldEditUnsignedShortAndExtendedIdBoundariesStayDistinct() throws IOException {
+        NBTTagCompound root = alpha(15, 3);
+        root.removeTag("SchematicaMapping");
+        root.setByteArray("Blocks", new byte[] { -1, -1 });
+        root.setByteArray("AddBlocks", new byte[] { -1 });
+        root.setByteArray("AddBlocks2", new byte[] { -1 });
+        root.setByteArray("AddBlocks3", new byte[] { 0, -1 });
+        NBTTagCompound base = new NBTTagCompound();
+        base.setShort("mod:a", (short) -1);
+        root.setTag("BlockMapping", base);
+        NBTTagCompound extended = new NBTTagCompound();
+        extended.setInteger("mod:b", 0xFFFFFF);
+        root.setTag("BlockMappingE", extended);
+        SchematicFiles files = files(Map.of("mod:a", 200, "mod:b", 300));
+        BlockClipboard result = files.decode(root)
+            .clipboard();
+        assertEquals(new BlockVariant("mod:a", 15), result.cells.get(0).block);
+        assertEquals(new BlockVariant("mod:b", 3), result.cells.get(1).block);
+        extended.setInteger("mod:b", 0x1FFFFFF);
+        assertThrows(IOException.class, () -> files.decode(root));
+    }
+
+    @Test
+    public void libraryAndLoadReportUnsupportedMetadataEvenForAMissingBlock() throws IOException {
+        SchematicFiles files = files(IDS);
+        Path path = folder.getRoot()
+            .toPath()
+            .resolve("ore.schematic");
+        try (java.io.OutputStream out = Files.newOutputStream(path)) {
+            SchematicFiles.writeNamed(alpha(3, 259), out);
+        }
+        byte[] before = Files.readAllBytes(path);
+        IOException error = assertThrows(IOException.class, () -> files.load("ore"));
+        assertTrue(
+            error.getMessage()
+                .contains("metadata 259 for example:ore"));
+        assertEquals(
+            error.getMessage(),
+            files.list()
+                .get(0)
+                .error());
+        assertArrayEquals(before, Files.readAllBytes(path));
+    }
+
+    @Test
+    public void lossySavesCannotReplaceOrArchiveTheBuildOrItsSidecars() throws IOException {
+        SchematicFiles files = files(IDS);
+        files.save("bay", sample(), new Workspace.Notes("author", "original", List.of()), new byte[] { 4, 5 });
+        files.favorite("bay", true);
+        Path directory = folder.getRoot()
+            .toPath();
+        Map<Path, byte[]> original = new HashMap<>();
+        for (File file : folder.getRoot()
+            .listFiles()) original.put(file.toPath(), Files.readAllBytes(file.toPath()));
+
+        BlockPos at = new BlockPos(0, 0, 0);
+        for (int value : new int[] { -1, 16, 19, 255, 259, 65535 }) {
+            BlockVariant block = new BlockVariant("minecraft:stone", value);
+            BlockClipboard source = new BlockClipboard(at, List.of(new BlockClipboard.Cell(at, block)));
+            IOException error = assertThrows(IOException.class, () -> files.save("bay", source));
+            assertTrue(
+                error.getMessage()
+                    .contains("metadata " + value + " for minecraft:stone"));
+        }
+        for (int id : new int[] { -1, 0, 4096, 4097, 65537 }) {
+            SchematicFiles invalid = files(Map.of("minecraft:stone", id));
+            IOException error = assertThrows(IOException.class, () -> invalid.save("bay", sample()));
+            assertTrue(
+                error.getMessage()
+                    .contains("minecraft:stone"));
+            assertTrue(
+                error.getMessage()
+                    .contains("ID " + id));
+        }
+        assertTrue(
+            files.versions("bay")
+                .isEmpty());
+        assertEquals(
+            original.size(),
+            directory.toFile()
+                .list().length);
+        for (Map.Entry<Path, byte[]> file : original.entrySet()) {
+            assertArrayEquals(file.getValue(), Files.readAllBytes(file.getKey()));
+        }
+    }
+
     @Test
     public void roundTripKeepsBlocksMetadataAndBlockEntities() throws IOException {
         SchematicFiles files = files(IDS);
@@ -327,6 +545,35 @@ public class SchematicFilesTest {
     }
 
     @Test
+    public void changedSnapshotCannotReplaceTheCurrentBuildWithUnsupportedData() throws IOException {
+        SchematicFiles files = files(IDS);
+        files.save("bay", sample());
+        Workspace.Notes notes = new Workspace.Notes("author", "current", List.of());
+        byte[] preview = { 7, 8, 9 };
+        files.save("bay", sample(), notes, preview);
+        long version = files.versions("bay")
+            .get(0);
+        files.loadVersion("bay", version);
+        Path original = folder.getRoot()
+            .toPath()
+            .resolve("bay.schematic");
+        byte[] before = Files.readAllBytes(original);
+        Path archived = original.resolveSibling(".forma-versions/bay.schematic/" + version + "/build");
+        try (java.io.OutputStream out = Files.newOutputStream(archived)) {
+            SchematicFiles.writeNamed(alpha(259), out);
+        }
+        assertThrows(IOException.class, () -> files.restore("bay", version));
+        assertArrayEquals(before, Files.readAllBytes(original));
+        assertEquals(notes, files.notes("bay"));
+        assertArrayEquals(
+            preview,
+            Files.readAllBytes(
+                files.sidecar("bay", SchematicFiles.THUMBNAIL)
+                    .toPath()));
+        assertEquals(List.of(version), files.versions("bay"));
+    }
+
+    @Test
     public void substitutionsUseOriginalVariantsAndOnlyDropDataForChangedBlocks() throws IOException {
         BlockClipboard source = sample();
         BlockVariant stone = source.cells.get(0).block;
@@ -429,6 +676,90 @@ public class SchematicFilesTest {
         assertArrayEquals(imported.clipboard().cells.get(1).data, result.cells.get(1).data);
         assertEquals(gt, result.cells.get(2).block);
         assertEquals(stone, result.cells.get(3).block);
+    }
+
+    @Test
+    public void machineIdentityAndTileDataSurviveRemappingAndRejectInvalidIds() throws IOException {
+        SchematicFiles files = files(IDS);
+        BlockPos at = new BlockPos(0, 0, 0);
+        BlockVariant block = new BlockVariant(SchematicImport.GT_MACHINES, 15);
+        NBTTagCompound tile = new NBTTagCompound();
+        tile.setShort("mID", Short.MAX_VALUE);
+        tile.setByteArray("covers", new byte[] { 0, 3, 19, -1 });
+        BlockClipboard source = new BlockClipboard(
+            at,
+            List.of(new BlockClipboard.Cell(at, block, CompressedStreamTools.compress(tile))));
+        files.save("machine", source);
+        SchematicImport loaded = files(Map.of(SchematicImport.GT_MACHINES, 99, "other:ore", 3000)).load("machine");
+        assertEquals(Map.of(at, (int) Short.MAX_VALUE), loaded.machineIds());
+        BlockClipboard.Cell cell = loaded.clipboard().cells.get(0);
+        assertEquals(block, cell.block);
+        NBTTagCompound saved = CompressedStreamTools.func_152457_a(cell.data, NBTSizeTracker.field_152451_a);
+        assertTrue(saved.hasKey("mID", 2));
+        assertArrayEquals(tile.getByteArray("covers"), saved.getByteArray("covers"));
+
+        NBTTagCompound root = files.encode(source);
+        NBTTagCompound machine = root.getTagList("TileEntities", 10)
+            .getCompoundTagAt(0);
+        for (int id : new int[] { -1, 0, 32768, 65537 }) {
+            machine.setInteger("mID", id);
+            IOException error = assertThrows(IOException.class, () -> files.decode(root));
+            assertTrue(
+                error.getMessage()
+                    .contains("machine ID " + id));
+            BlockClipboard invalid = new BlockClipboard(
+                at,
+                List.of(new BlockClipboard.Cell(at, block, CompressedStreamTools.compress(machine))));
+            assertThrows(IOException.class, () -> files.save("machine", invalid));
+        }
+        machine.setLong("mID", (1L << 32) + 1);
+        assertThrows(IOException.class, () -> files.decode(root));
+        assertEquals(
+            loaded.machineIds(),
+            files.load("machine")
+                .machineIds());
+        assertTrue(
+            files.versions("machine")
+                .isEmpty());
+    }
+
+    @Test
+    public void invalidTilePositionsCannotOverwriteAnotherBlocksData() throws IOException {
+        SchematicFiles files = files(IDS);
+        NBTTagCompound root = files.encode(sample());
+        NBTTagList tiles = root.getTagList("TileEntities", 10);
+        NBTTagCompound tile = tiles.getCompoundTagAt(0);
+        tile.removeTag("x");
+        assertThrows(IOException.class, () -> files.decode(root));
+        tile.setLong("x", 1L << 32);
+        assertThrows(IOException.class, () -> files.decode(root));
+        tile.setInteger("x", 3);
+        assertThrows(IOException.class, () -> files.decode(root));
+        tile.setInteger("x", 1);
+        assertThrows(IOException.class, () -> files.decode(root));
+        tile.setInteger("x", 2);
+        tiles.appendTag(tile.copy());
+        assertThrows(IOException.class, () -> files.decode(root));
+        root.setString("TileEntities", "invalid");
+        assertThrows(IOException.class, () -> files.decode(root));
+    }
+
+    @Test
+    public void invalidOrDuplicateCellOffsetsCannotAliasAnotherCell() {
+        SchematicFiles files = files(Map.of("mod:ore", 256));
+        BlockPos origin = new BlockPos(0, 0, 0);
+        BlockPos extent = new BlockPos(1, 0, 1);
+        BlockPos outside = new BlockPos(2, 0, 0);
+        BlockVariant ore = new BlockVariant("mod:ore", 1);
+        BlockClipboard.Cell first = new BlockClipboard.Cell(origin, ore);
+        assertThrows(IOException.class, () -> files.encode(new BlockClipboard(extent, List.of(first, first))));
+        assertThrows(
+            IOException.class,
+            () -> files.encode(new BlockClipboard(extent, List.of(new BlockClipboard.Cell(outside, ore)))));
+        for (BlockPos hole : List.of(origin, outside)) {
+            BlockClipboard invalid = BlockClipboard.imported(extent, List.of(first), Set.of(hole), List.of());
+            assertThrows(IOException.class, () -> files.encode(invalid));
+        }
     }
 
     @Test
@@ -727,7 +1058,8 @@ public class SchematicFilesTest {
 
     @Test
     public void worldEditAddBlocks2And3ExtendIds() throws IOException {
-        NBTTagCompound root = files(IDS).encode(sample());
+        NBTTagCompound root = alpha(0, 7);
+        root.setByteArray("Blocks", new byte[] { 1, (byte) 0xB8 });
         root.removeTag("SchematicaMapping");
         // Id 0x12BB8 at index 1: bits 8–11 and 12–15 in the high (odd) nibbles, bits 16–23 a byte per block.
         root.setByteArray("AddBlocks", new byte[] { (byte) 0xB0 });
@@ -812,6 +1144,18 @@ public class SchematicFilesTest {
             new int[] { 300, 5, 0x7FFFFFFF },
             SchematicFiles.varints(new byte[] { (byte) 0xAC, 0x02, 5, -1, -1, -1, -1, 7 }, 3));
         assertThrows(IOException.class, () -> SchematicFiles.varints(new byte[] { (byte) 0xAC }, 1));
+        assertThrows(IOException.class, () -> SchematicFiles.varints(new byte[] { -1, -1, -1, -1, 16 }, 1));
+        assertThrows(IOException.class, () -> SchematicFiles.varints(new byte[] { 1, 2 }, 1));
+    }
+
+    @Test
+    public void invalidSpongePaletteIdsCannotOverwriteValidStates() {
+        NBTTagCompound root = sponge(2);
+        NBTTagCompound palette = root.getCompoundTag("Palette");
+        palette.setInteger("other:ore", 1);
+        assertThrows(IOException.class, () -> files(IDS).decodeSponge(root));
+        palette.setLong("other:ore", 1L << 32);
+        assertThrows(IOException.class, () -> files(IDS).decodeSponge(root));
     }
 
     @Test

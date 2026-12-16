@@ -29,6 +29,26 @@ import com.worive.forma.common.core.Terrain;
 public class EditCodecTest {
 
     @Test
+    public void conflictLocationIsAnOptionalResultSuffix() throws IOException {
+        var pos = new BlockPos(-200, 64, 32);
+        var bytes = new ByteArrayOutputStream();
+        var writer = new EditCodec.Writer(new DataOutputStream(bytes));
+        writer.result(new BuildResult("Blocked", BuildTimeline.EMPTY, null, false, BuildResult.Outcome.BLOCKED));
+        byte[] original = bytes.toByteArray();
+        var legacy = new EditCodec.Reader(new DataInputStream(new ByteArrayInputStream(original))).result();
+        org.junit.Assert.assertNull(legacy.conflict());
+        bytes.reset();
+        writer.result(new BuildResult("Blocked", BuildTimeline.EMPTY, null, false, BuildResult.Outcome.BLOCKED, pos));
+        assertArrayEquals(original, java.util.Arrays.copyOf(bytes.toByteArray(), original.length));
+        var input = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
+        assertEquals(
+            pos,
+            new EditCodec.Reader(input).result()
+                .conflict());
+        assertEquals(0, input.available());
+    }
+
+    @Test
     public void quickStampKeepsEmptyOnlyAcrossTheWire() throws IOException {
         var origin = new BlockPos(0, 0, 0);
         var source = new BlockClipboard(

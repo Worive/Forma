@@ -178,6 +178,11 @@ public record Shape(Type type, Fill fill, Anchor anchor, int width, int height, 
         return new Preview(count, Collections.unmodifiableList(surface));
     }
 
+    /** Count a full section without allocating its blocks or surface. */
+    public int blockCount() {
+        return forEachOccupied(new BlockPos(0, 0, 0), null, 0, (x, y, z) -> {});
+    }
+
     /** Returns all occupied world cells, including interior cells, after selection and height clipping. */
     public List<BlockPos> blocks(BlockPos point, Selection selection, int worldHeight) {
         BlockPos min = minimum(point);

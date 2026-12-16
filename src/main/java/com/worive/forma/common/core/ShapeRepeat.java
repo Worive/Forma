@@ -1,0 +1,116 @@
+package com.worive.forma.common.core;
+
+import java.util.List;
+
+/** A row of identical shapes. The pin belongs to the first shape and direction is in world space. */
+public record ShapeRepeat(int count, Direction direction, int gap, int opening) {
+
+    public static final ShapeRepeat SINGLE = new ShapeRepeat(1, Direction.EAST, 0);
+    public static final int MAX_GAP = Shape.MAX_SIZE;
+    private static final int EDGE = 30_000_000;
+
+    public enum Direction {
+
+        EAST(1, 0, 0),
+        WEST(-1, 0, 0),
+        SOUTH(0, 0, 1),
+        NORTH(0, 0, -1),
+        UP(0, 1, 0),
+        DOWN(0, -1, 0);
+
+        private final BlockPos unit;
+
+        Direction(int x, int y, int z) {
+            unit = new BlockPos(x, y, z);
+        }
+    }
+
+    public ShapeRepeat(int count, Direction direction, int gap) {
+        this(count, direction, gap, 0);
+    }
+
+    public ShapeRepeat {
+        if (count < 1 || count > Shape.MAX_BLOCKS
+            || direction == null
+            || gap < 0
+            || gap > MAX_GAP
+            || opening < 0
+            || opening > count
+            || count == 1 && opening != 0) throw new IllegalArgumentException("Invalid shape repetition");
+    }
+
+    /** Positions are numbered from the pin. Zero fills every bay. */
+    public ShapeRepeat withOpening(int bay) {
+        return new ShapeRepeat(count, direction, gap, bay);
+    }
+
+    public ShapeRepeat resized(int slots) {
+        return new ShapeRepeat(slots, direction, gap, slots > 1 && opening <= slots ? opening : 0);
+    }
+
+    public int occupied() {
+        return count - (opening == 0 ? 0 : 1);
+    }
+
+    public boolean active() {
+        return count > 1;
+    }
+
+    private int step(Cuboid turned) {
+        BlockPos unit = direction.unit;
+        int span = unit.x != 0 ? turned.max.x - turned.min.x + 1
+            : unit.y != 0 ? turned.max.y - turned.min.y + 1 : turned.max.z - turned.min.z + 1;
+        // Even at the shape and gap limits the offset fits in an int, and adjacent boxes never overlap.
+        return span + gap;
+    }
+
+    public int length(Shape shape, BlockTransform turn) {
+        Cuboid source = shape.bounds(new BlockPos(0, 0, 0));
+        return step(turn.apply(source, source)) * span() - gap;
+    }
+
+    private int span() {
+        return opening == 1 || opening == count ? count - 1 : count;
+    }
+
+    public Cuboid bounds(Shape shape, BlockPos pin, BlockTransform turn) {
+        Cuboid source = shape.bounds(pin);
+        Cuboid turned = turn.apply(source, source);
+        BlockPos stride = direction.unit.times(step(turned));
+        if (opening == 1) turned = turned.translated(stride);
+        return turned.expanded(stride.times(span() - 1));
+    }
+
+    public boolean fits(Shape shape, BlockPos pin, BlockTransform turn, int height) {
+        // Check the pin before doing the doubled-coordinate arithmetic in BlockTransform.
+        if (pin.x < -EDGE || pin.x >= EDGE || pin.z < -EDGE || pin.z >= EDGE || pin.y < 0 || pin.y >= height)
+            return false;
+        Cuboid box = bounds(shape, pin, turn);
+        return box.min.x >= -EDGE && box.max.x < EDGE
+            && box.min.z >= -EDGE
+            && box.max.z < EDGE
+            && box.min.y >= 0
+            && box.max.y < height;
+    }
+
+    /** Reject a partial row before allocating any cells. Only occupied cells consume the edit budget. */
+    public List<BlockPos> blocks(Shape shape, BlockPos pin, BlockTransform turn, int height, int limit) {
+        if (!fits(shape, pin, turn, height)) return null;
+        Cuboid source = shape.bounds(pin);
+        if (source.volume() > limit / occupied() && shape.blockCount() > limit / occupied()) return null;
+        BlockPos stride = direction.unit.times(step(turn.apply(source, source)));
+        List<BlockPos> cells = shape.blocks(pin);
+        int size = cells.size();
+        if (!turn.identity()) cells.replaceAll(cell -> turn.apply(cell, source));
+        // The first occupied shape is the template, even if the pinned bay is empty.
+        if (opening == 1) cells.replaceAll(cell -> cell.add(stride));
+        for (int copy = 1; copy < span(); copy++) {
+            if (opening != 1 && copy + 1 == opening) continue;
+            BlockPos offset = stride.times(copy);
+            for (int i = 0; i < size; i++) cells.add(
+                cells.get(i)
+                    .add(offset));
+        }
+        return cells;
+    }
+}

@@ -6,6 +6,7 @@ import java.util.function.Consumer;
 
 import com.worive.forma.client.editor.EditorState.MixEntry;
 import com.worive.forma.client.editor.EditorState.PatternMode;
+import com.worive.forma.common.api.BuildRequest.PlaceShape;
 import com.worive.forma.common.api.BuildRequest.Sculpt;
 import com.worive.forma.common.api.OutputPattern;
 import com.worive.forma.common.core.BlockPath;
@@ -13,6 +14,7 @@ import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.PathCopies;
 import com.worive.forma.common.core.PathDeck;
 import com.worive.forma.common.core.Shape;
+import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Terrain;
 
 /** Saves repeatable tool settings without carrying targets, pending strokes, or selection geometry. */
@@ -51,7 +53,7 @@ final class ToolPreset {
                     Integer.toString(path.slack()),
                     Boolean.toString(path.inverted()),
                     Boolean.toString(path.stepped())));
-            if (state.deck != null) {
+            if (state.deck != null && !state.groupingShape()) {
                 values.add(Integer.toString(state.deck.radius()));
                 values.add(Boolean.toString(state.deck.curbs()));
                 values.add(state.deckEdge == null ? "" : state.deckEdge.registry);
@@ -63,6 +65,18 @@ final class ToolPreset {
             }
             if (shape.type()
                 .repeated()) values.add(Integer.toString(shape.bays()));
+            if (!state.pathMode && !ShapeRepeat.SINGLE.equals(state.shapeRepeat)) {
+                values.add("REPEAT");
+                values.add(Integer.toString(state.shapeRepeat.count()));
+                values.add(
+                    state.shapeRepeat.direction()
+                        .name());
+                values.add(Integer.toString(state.shapeRepeat.gap()));
+                if (state.shapeRepeat.opening() != 0) {
+                    values.add("OPEN");
+                    values.add(Integer.toString(state.shapeRepeat.opening()));
+                }
+            }
         } else {
             values.addAll(
                 List.of(
@@ -190,7 +204,20 @@ final class ToolPreset {
     private static Consumer<EditorState> shape(String[] parts, List<Material> materials) {
         // 14 legacy, 18 base, 20 copied path, 22 deck or 23 deck with piers. Repeated openings append a bay count.
         Shape.Type type = Shape.Type.valueOf(parts[3]);
-        int size = parts.length - (type.repeated() ? 1 : 0);
+        int end = parts.length;
+        boolean opening = end >= 24 && parts[end - 2].equals("OPEN");
+        if (opening) end -= 2;
+        boolean grouped = parts[end - 4].equals("REPEAT");
+        if (opening && !grouped || grouped && (end < 22 || flag(parts[10])))
+            throw new IllegalArgumentException("Invalid repeat");
+        ShapeRepeat repeat = grouped
+            ? new ShapeRepeat(
+                integer(parts[end - 3], 1, PlaceShape.MAX_REVISION_CELLS),
+                ShapeRepeat.Direction.valueOf(parts[end - 2]),
+                integer(parts[end - 1], 0, ShapeRepeat.MAX_GAP),
+                opening ? integer(parts[end + 1], 1, PlaceShape.MAX_REVISION_CELLS) : 0)
+            : ShapeRepeat.SINGLE;
+        int size = end - (grouped ? 4 : 0) - (type.repeated() ? 1 : 0);
         if (size != 18 && size != 20 && size != 22 && size != 23 && (size != 14 || type.repeated()))
             throw new IllegalArgumentException("Invalid shape preset");
         Shape shape = new Shape(
@@ -228,6 +255,7 @@ final class ToolPreset {
             : resolve(materials, parts[20], integer(parts[21], 0, 15));
         return state -> {
             state.shape = shape;
+            if (!Boolean.parseBoolean(parts[10])) state.shapeRepeat = repeat;
             state.copyStyle = copyStyle;
             state.arraySpacing = spacing;
             state.deck = deck;

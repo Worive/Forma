@@ -68,8 +68,16 @@ To mark a point in midair, choose **Guides → Construction plane**, right-click
    - Choose stone for **Deck** and cobblestone for **Edge & curbs**. **Reset** lets the edges follow the deck again.
    - Focus a pin and use **Override** to change the surface halfway to each neighboring pin. In pinned **Materials**, choose **Deck**, **Edge** or the numbered **Pin** before clicking a block. Check the preview and choose **Place path**.
 2. Use **Shape & Path** for arches, roofs or stairs. **Edit → Revise last shape or path** reopens an editable design. Adjust its pins or dimensions and apply when ready.
-3. Select a finished section. Choose **Stack → Line** to repeat it along an axis. For a circular layout, try **Rotated copies** around a pivot. Check the far end of the preview for gaps.
+3. Select a finished section. Choose **Stack → Line**, pick a direction and set **Air gap (blocks)**. Zero puts copies edge to edge. A gap of two leaves two blocks untouched between copies, even if they already contain a wall. Choosing a direction resets the gap to zero. For a circular layout, try **Rotated copies** around a pivot. Check the far end of the preview for gaps.
 4. Use **Move Blocks** to reposition the original. To keep it, use **Ctrl+C** then **Ctrl+V**. Right-click to pin the copy, **Ctrl+R** to rotate, **Ctrl+F** to mirror and **Enter** to paste.
+
+### Repeat an editable shape
+
+Choose **Shape & Path → Shape** and set **Repeat** to the number of positions, including the first. Pick a direction and set **Gap** to the number of blocks to leave untouched. Three seven-block arches with a gap of two span 25 blocks. Check the preview and choose **Place group**.
+
+To reserve a doorway, enable **Leave opening** and choose the bay to skip. Count from the pin, starting at 1. For example, five positions with bay 3 open give you two arches on each side. You can build in the opening independently. Keep the same bay open when revising the group. Turning off the opening fills that position again.
+
+Use one material and turn off clipping, masks, symmetry and settling. The group can contain up to 131,072 blocks. In **Edit → Saved builds…**, choose **Reopen** to adjust the whole group or **Use a copy** to start an independent one. Shrinking a group restores the terrain under removed copies.
 
 ### Adjust a paste
 
@@ -96,6 +104,8 @@ Copy a selection, then choose **Schematics → Save as schematic…**. Add notes
 
 In **Paste & Schematics**, choose **Block only** for empty inventories and default settings. **With data** preserves inventories and settings. Check machine IDs and facing after rotating or changing packs. Replacing a material discards its old block entity data.
 
+If a file contains an unsupported block variant, hover over its entry to see the reason. A rejected import leaves your clipboard and pinned paste intact. Forma supports block metadata from 0 to 15. When saving an Alpha `.schematic`, block IDs must fit in 1–4095. If a block falls outside these ranges, Forma reports its position and leaves the existing file, notes and thumbnail alone.
+
 ## World utilities
 
 | Tool | When to use it |
@@ -112,6 +122,7 @@ In **Paste & Schematics**, choose **Block only** for empty inventories and defau
 
 - **Wrong selection?** Use **Select → Undo selection**. For path pins and Recolor drafts, **Ctrl+Z** can undo a draft change. Choose **Edit → Undo world edit** to target the world explicitly.
 - **Unsure which edit to undo?** In **History**, use the frame button to look at an edit. Clicking the row itself can undo or redo several steps. Read the count first.
+- **Revision blocked?** Choose **Show block** to inspect the first changed or unloaded position. **Resume preview** returns to your draft. Cancel the revision to leave the world as it is.
 - **Job still running?** Use **Stop Job** when available. Completed writes remain in the world. Check History before starting another edit.
 - **Leaving the world?** Undo unwanted **Session only** edits first. History is per player and dimension. A save retains up to 64 steps within a size budget.
 

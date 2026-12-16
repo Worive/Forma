@@ -70,8 +70,10 @@ final class SchematicFiles {
 
     static final String EXTENSION = ".schematic";
     static final String SPONGE = ".schem";
+    private static final int BYTE_ARRAY = 7;
     private static final int COMPOUND = 10;
     private static final int INT_ARRAY = 11;
+    private static final int MAX_ALPHA_ID = 0xFFF;
     private static final String OMITTED = "FormaOmitted";
     static final String NOTES = ".forma.json";
     private static final String FAVORITE = ".forma.favorite";
@@ -239,6 +241,8 @@ final class SchematicFiles {
                 null);
         } catch (VolumeLimit limit) {
             schematic = Workspace.Schematic.unreadable(name, modified, "Too large");
+        } catch (InvalidData invalid) {
+            schematic = Workspace.Schematic.unreadable(name, modified, invalid.getMessage());
         } catch (IOException | RuntimeException exception) {
             schematic = Workspace.Schematic.unreadable(name, modified, "Unreadable file");
         }
@@ -413,6 +417,8 @@ final class SchematicFiles {
             StagedFile json = new StagedFile(sidecar(name, NOTES).toPath(), source.resolve(NOTES));
             StagedFile png = new StagedFile(sidecar(name, THUMBNAIL).toPath(), source.resolve(THUMBNAIL))) {
             if (main.temporary == null) throw new IOException("Missing snapshot");
+            // Validate the actual bytes being restored. A snapshot can change after the review opened.
+            load(main.temporary.toFile(), false);
             publish(name, true, main, json, png);
         }
     }
@@ -608,11 +614,31 @@ final class SchematicFiles {
         if (volume > MAX_CELLS) throw new VolumeLimit();
     }
 
+    /** A player-facing validation error, also safe to display when indexing the library. */
+    private static final class InvalidData extends IOException {
+
+        InvalidData(String message) {
+            super(message);
+        }
+    }
+
+    private static void checkMetadata(String registry, int metadata, BlockPos at) throws InvalidData {
+        if (metadata < 0 || metadata > 15) throw new InvalidData(
+            "Unsupported metadata " + metadata + " for " + registry + " at " + at + ". Forma supports 0–15.");
+    }
+
+    private static int index(BlockPos at, int width, int height, int length) throws InvalidData {
+        if (at.x < 0 || at.x >= width || at.y < 0 || at.y >= height || at.z < 0 || at.z >= length)
+            throw new InvalidData("Position outside the schematic at " + at);
+        return (at.y * length + at.z) * width + at.x;
+    }
+
     NBTTagCompound encode(BlockClipboard clipboard) throws IOException {
         int width = clipboard.extent.x + 1;
         int height = clipboard.extent.y + 1;
         int length = clipboard.extent.z + 1;
         long volume = (long) width * height * length;
+        if (width <= 0 || height <= 0 || length <= 0) throw new InvalidData("Invalid schematic dimensions");
         if (width > Short.MAX_VALUE || height > Short.MAX_VALUE
             || length > Short.MAX_VALUE
             || volume > Integer.MAX_VALUE - 8) throw new IOException("Too large for a schematic file");
@@ -625,15 +651,23 @@ final class SchematicFiles {
         boolean extended = false;
         NBTTagCompound mapping = new NBTTagCompound();
         NBTTagList tiles = new NBTTagList();
-        Set<BlockPos> omitted = new HashSet<>(clipboard.omitted);
+        Map<Integer, String> mapped = new HashMap<>();
         for (BlockClipboard.Cell cell : clipboard.cells) {
-            int id = ids.applyAsInt(cell.block.registry());
             BlockPos at = cell.offset;
-            if (id <= 0) {
-                omitted.add(at);
-                continue;
+            int index = index(at, width, height, length);
+            String registry = cell.block.registry();
+            int id = ids.applyAsInt(registry);
+            if (id <= 0 || id > MAX_ALPHA_ID) throw new InvalidData(
+                "Cannot save " + registry + " at " + at + " with ID " + id + ". Alpha supports IDs 1–4095.");
+            checkMetadata(registry, cell.block.metadata(), at);
+            if (blocks[index] != 0 || add(add, index, true) != 0 || clipboard.omitted.contains(at))
+                throw new InvalidData("Conflicting blocks at " + at);
+            String previous = mapped.putIfAbsent(id, registry);
+            if (previous == null) {
+                mapping.setShort(registry, (short) id);
+            } else if (!previous.equals(registry)) {
+                throw new InvalidData("Both " + previous + " and " + registry + " have ID " + id);
             }
-            int index = (at.y * length + at.z) * width + at.x;
             blocks[index] = (byte) id;
             data[index] = (byte) cell.block.metadata();
             // Schematica's nibble order: the even index takes the high four bits.
@@ -641,9 +675,9 @@ final class SchematicFiles {
                 extended = true;
                 add[index >> 1] |= (byte) ((index & 1) == 0 ? (id >> 8 & 0xF) << 4 : id >> 8 & 0xF);
             }
-            mapping.setShort(cell.block.registry(), (short) id);
             if (cell.data != null) {
                 NBTTagCompound tile = CompressedStreamTools.func_152457_a(cell.data, NBTSizeTracker.field_152451_a);
+                machineId(registry, tile, at);
                 tile.setInteger("x", at.x);
                 tile.setInteger("y", at.y);
                 tile.setInteger("z", at.z);
@@ -669,12 +703,12 @@ final class SchematicFiles {
         root.setInteger("WEOffsetY", 0);
         root.setInteger("WEOffsetZ", 0);
         root.setTag("SchematicaMapping", mapping);
-        if (!omitted.isEmpty()) {
+        if (!clipboard.omitted.isEmpty()) {
             // Legacy editors see air. Forma preserves holes when this file returns to its clipboard.
-            int[] indices = omitted.stream()
-                .mapToInt(at -> (at.y * length + at.z) * width + at.x)
-                .sorted()
-                .toArray();
+            int[] indices = new int[clipboard.omitted.size()];
+            int i = 0;
+            for (BlockPos at : clipboard.omitted) indices[i++] = index(at, width, height, length);
+            java.util.Arrays.sort(indices);
             root.setIntArray(OMITTED, indices);
         }
         return root;
@@ -683,24 +717,23 @@ final class SchematicFiles {
     SchematicImport decode(NBTTagCompound root) throws IOException {
         if (!root.getString("Materials")
             .equals("Alpha")) throw new IOException("Unsupported schematic materials");
-        int width = root.getShort("Width");
-        int height = root.getShort("Height");
-        int length = root.getShort("Length");
-        byte[] blocks = root.getByteArray("Blocks");
-        byte[] data = root.getByteArray("Data");
-        if (width <= 0 || height <= 0
-            || length <= 0
-            || blocks.length != (long) width * height * length
-            || data.length != blocks.length) throw new IOException("Corrupt schematic");
-        checkVolume(blocks.length);
+        int width = dimension(root, "Width", false);
+        int height = dimension(root, "Height", false);
+        int length = dimension(root, "Length", false);
+        long volume = (long) width * height * length;
+        checkVolume(volume);
+        byte[] blocks = bytes(root, "Blocks", (int) volume);
+        byte[] data = bytes(root, "Data", blocks.length);
+        byte[] high = optionalBytes(root, "SchematicaDataHigh", blocks.length);
+        int pairs = (blocks.length + 1) / 2;
+        byte[][] add = { optionalBytes(root, "AddBlocks", pairs), optionalBytes(root, "AddBlocks2", pairs),
+            optionalBytes(root, "AddBlocks3", blocks.length) };
         boolean worldEdit = worldEdit(root);
-        NBTTagCompound mapping = root.getCompoundTag(worldEdit ? "BlockMapping" : "SchematicaMapping");
         Map<Integer, String> named = new HashMap<>();
-        for (String name : mapping.func_150296_c()) named.put(mapping.getShort(name) & 0xFFFF, name);
-        // GTNH WorldEdit names ids past 65535 in BlockMappingE.
-        NBTTagCompound extended = worldEdit ? root.getCompoundTag("BlockMappingE") : new NBTTagCompound();
-        for (String name : extended.func_150296_c()) named.put(extended.getInteger(name), name);
-        byte[][] add = add(root);
+        if (worldEdit) {
+            readMapping(root, "BlockMapping", named, 0xFFFF);
+            readMapping(root, "BlockMappingE", named, 0xFFFFFF);
+        } else readMapping(root, "SchematicaMapping", named, MAX_ALPHA_ID);
         Set<BlockPos> omitted = new HashSet<>();
         if (root.hasKey(OMITTED) && !root.hasKey(OMITTED, INT_ARRAY)) throw new IOException("Corrupt omitted cells");
         for (int index : root.getIntArray(OMITTED)) {
@@ -715,37 +748,43 @@ final class SchematicFiles {
         Map<Integer, BlockClipboard.Cell> cells = new HashMap<>();
         for (int index = 0; index < blocks.length; index++) {
             int id = id(blocks, add, index, !worldEdit);
-            if (id == 0) continue;
+            // Metadata is independent of the packed high bits of the block ID.
+            int metadata = data[index] & 0xFF;
+            if (high.length != 0) metadata |= (high[index] & 0xFF) << 8;
+            if (id == 0) {
+                if (metadata != 0) throw new InvalidData(
+                    "Invalid metadata " + metadata + " for air at " + offset(index, width, length));
+                continue;
+            }
             BlockPos offset = offset(index, width, length);
-            String registry = resolved.computeIfAbsent(id, key -> resolve(key, named));
+            String registry = resolved.computeIfAbsent(id, key -> resolve(key, named, worldEdit));
             if (registry.isEmpty()) {
-                missing.computeIfAbsent(named.getOrDefault(id, "#" + id), key -> new ArrayList<>())
+                String name = named.getOrDefault(id, "#" + id);
+                checkMetadata(name, metadata, offset);
+                missing.computeIfAbsent(name, key -> new ArrayList<>())
                     .add(offset);
                 omitted.add(offset);
             } else {
-                cells.put(index, new BlockClipboard.Cell(offset, new BlockVariant(registry, data[index] & 0xF)));
+                checkMetadata(registry, metadata, offset);
+                cells.put(index, new BlockClipboard.Cell(offset, new BlockVariant(registry, metadata)));
             }
         }
         Map<BlockPos, Integer> machineIds = new HashMap<>();
-        NBTTagList tiles = root.getTagList("TileEntities", COMPOUND);
+        NBTTagList tiles = compounds(root, "TileEntities");
         for (int i = 0; i < tiles.tagCount(); i++) {
             NBTTagCompound tile = tiles.getCompoundTagAt(i);
-            int x = tile.getInteger("x");
-            int y = tile.getInteger("y");
-            int z = tile.getInteger("z");
-            if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= length) continue;
-            int index = (y * length + z) * width + x;
+            BlockPos at = new BlockPos(integer(tile, "x"), integer(tile, "y"), integer(tile, "z"));
+            int index = index(at, width, height, length);
             BlockClipboard.Cell cell = cells.get(index);
-            if (cell != null) {
-                if (SchematicImport.GT_MACHINES.equals(cell.block.registry())) {
-                    // The last tile at a duplicate offset owns both the payload and its identity.
-                    int id = tile.getInteger("mID");
-                    if (id > 0 && id <= Short.MAX_VALUE) machineIds.put(cell.offset, id);
-                    else machineIds.remove(cell.offset);
-                }
-                cells
-                    .put(index, new BlockClipboard.Cell(cell.offset, cell.block, CompressedStreamTools.compress(tile)));
+            if (cell == null) {
+                // Missing block types go to review. Never transfer their tile data to another block.
+                if (id(blocks, add, index, !worldEdit) != 0) continue;
+                throw new InvalidData("Block entity on air at " + at);
             }
+            if (cell.data != null) throw new InvalidData("Duplicate block entity at " + at);
+            int machine = machineId(cell.block.registry(), tile, at);
+            if (machine != 0) machineIds.put(cell.offset, machine);
+            cells.put(index, new BlockClipboard.Cell(cell.offset, cell.block, CompressedStreamTools.compress(tile)));
         }
         List<BlockClipboard.Cell> ordered = new ArrayList<>(cells.size());
         for (int index = 0; index < blocks.length; index++) {
@@ -755,7 +794,7 @@ final class SchematicFiles {
         // GTNH WorldEdit saves entities at world positions, with the minimum corner in WEOrigin.
         int[] origin = { root.getInteger("WEOriginX"), root.getInteger("WEOriginY"), root.getInteger("WEOriginZ") };
         List<BlockClipboard.Entity> entities = new ArrayList<>();
-        NBTTagList saved = root.getTagList("Entities", COMPOUND);
+        NBTTagList saved = compounds(root, "Entities");
         for (int i = 0; i < saved.tagCount(); i++) {
             BlockClipboard.Entity entity = entity(saved.getCompoundTagAt(i), origin, width, height, length);
             if (entity != null) entities.add(entity);
@@ -777,18 +816,22 @@ final class SchematicFiles {
      */
     SchematicImport decodeSponge(NBTTagCompound root) throws IOException {
         NBTTagCompound schematic = root.hasKey("Schematic", COMPOUND) ? root.getCompoundTag("Schematic") : root;
-        int version = schematic.getInteger("Version");
+        int version = integer(schematic, "Version");
         if (version < 1 || version > 3) throw new IOException("Unsupported Sponge schematic version");
-        int width = schematic.getShort("Width") & 0xFFFF;
-        int height = schematic.getShort("Height") & 0xFFFF;
-        int length = schematic.getShort("Length") & 0xFFFF;
+        int width = dimension(schematic, "Width", true);
+        int height = dimension(schematic, "Height", true);
+        int length = dimension(schematic, "Length", true);
         long volume = (long) width * height * length;
         if (volume == 0 || volume > Integer.MAX_VALUE - 8) throw new IOException("Corrupt schematic");
         checkVolume(volume);
         NBTTagCompound blocks = version == 3 ? schematic.getCompoundTag("Blocks") : schematic;
         NBTTagCompound palette = blocks.getCompoundTag("Palette");
         Map<Integer, String> states = new HashMap<>();
-        for (String state : palette.func_150296_c()) states.put(palette.getInteger(state), state);
+        for (String state : palette.func_150296_c()) {
+            int id = integer(palette, state);
+            if (id < 0 || states.put(id, state) != null)
+                throw new InvalidData("Invalid palette ID " + id + " for " + state);
+        }
         int[] indices = varints(blocks.getByteArray(version == 3 ? "Data" : "BlockData"), (int) volume);
 
         Map<String, BlockVariant> mapped = new HashMap<>();
@@ -843,11 +886,13 @@ final class SchematicFiles {
             for (int shift = 0;; shift += 7) {
                 if (at >= data.length || shift > 28) throw new IOException("Corrupt schematic block data");
                 byte next = data[at++];
+                if (shift == 28 && (next & 0xF8) != 0) throw new InvalidData("Schematic palette ID too large");
                 value |= (next & 0x7F) << shift;
                 if (next >= 0) break;
             }
             values[i] = value;
         }
+        if (at != data.length) throw new InvalidData("Extra schematic block data");
         return values;
     }
 
@@ -878,9 +923,70 @@ final class SchematicFiles {
         return new BlockClipboard.Entity(x, y, z, CompressedStreamTools.compress(tag));
     }
 
-    /** Schematica names ids in SchematicaMapping; GTNH WorldEdit in BlockMapping with the opposite nibble order. */
-    private static boolean worldEdit(NBTTagCompound root) {
-        return !root.hasKey("SchematicaMapping") && root.hasKey("BlockMapping");
+    /** NBT's numeric getters silently narrow larger types and return zero for missing or non-numeric tags. */
+    private static int integer(NBTTagCompound tag, String key) throws InvalidData {
+        if (!tag.hasKey(key, 1) && !tag.hasKey(key, 2) && !tag.hasKey(key, 3))
+            throw new InvalidData("Expected an integer for " + key);
+        return tag.getInteger(key);
+    }
+
+    private static int dimension(NBTTagCompound root, String key, boolean unsigned) throws InvalidData {
+        int value = integer(root, key);
+        if (unsigned && root.hasKey(key, 2)) value &= 0xFFFF;
+        if (value <= 0 || value > (unsigned ? 0xFFFF : Short.MAX_VALUE))
+            throw new InvalidData("Invalid schematic " + key + " " + value);
+        return value;
+    }
+
+    private static NBTTagList compounds(NBTTagCompound root, String key) throws InvalidData {
+        if (!root.hasKey(key)) return new NBTTagList();
+        if (root.getTag(key) instanceof NBTTagList list && (list.tagCount() == 0 || list.func_150303_d() == COMPOUND))
+            return list;
+        throw new InvalidData("Invalid " + key + " list");
+    }
+
+    private static int machineId(String registry, NBTTagCompound tile, BlockPos at) throws InvalidData {
+        if (!SchematicImport.GT_MACHINES.equals(registry) || !tile.hasKey("mID")) return 0;
+        int id = integer(tile, "mID");
+        if (id <= 0 || id > Short.MAX_VALUE)
+            throw new InvalidData("Unsupported machine ID " + id + " for " + registry + " at " + at);
+        return id;
+    }
+
+    private static byte[] bytes(NBTTagCompound root, String key, int length) throws InvalidData {
+        if (!root.hasKey(key, BYTE_ARRAY) || root.getByteArray(key).length != length)
+            throw new InvalidData("Invalid " + key + " array. Expected " + length + " bytes.");
+        return root.getByteArray(key);
+    }
+
+    private static byte[] optionalBytes(NBTTagCompound root, String key, int length) throws InvalidData {
+        return root.hasKey(key) ? bytes(root, key, length) : new byte[0];
+    }
+
+    /** Schematica and GTNH WorldEdit use opposite nibble orders for AddBlocks. */
+    private static boolean worldEdit(NBTTagCompound root) throws InvalidData {
+        boolean worldEdit = root.hasKey("BlockMapping") || root.hasKey("BlockMappingE")
+            || root.hasKey("AddBlocks2")
+            || root.hasKey("AddBlocks3");
+        if (worldEdit && root.hasKey("SchematicaMapping"))
+            throw new InvalidData("Conflicting schematic block mappings");
+        return worldEdit;
+    }
+
+    private static void readMapping(NBTTagCompound root, String key, Map<Integer, String> named, int max)
+        throws InvalidData {
+        if (!root.hasKey(key)) return;
+        if (!root.hasKey(key, COMPOUND)) throw new InvalidData("Invalid " + key);
+        NBTTagCompound mapping = root.getCompoundTag(key);
+        for (String name : mapping.func_150296_c()) {
+            int id = integer(mapping, name);
+            if (mapping.hasKey(name, 2)) id &= 0xFFFF;
+            if (id < 0 || id > max || name.isBlank() || (id == 0) != name.equals("minecraft:air"))
+                throw new InvalidData("Invalid block ID " + id + " for " + name);
+            String previous = named.put(id, name);
+            if (previous != null && !previous.equals(name))
+                throw new InvalidData("Both " + previous + " and " + name + " have ID " + id);
+        }
     }
 
     /**
@@ -891,11 +997,6 @@ final class SchematicFiles {
         return blocks[index] & 0xFF | add(add[0], index, highFirst) << 8
             | add(add[1], index, false) << 12
             | (index < add[2].length ? (add[2][index] & 0xFF) << 16 : 0);
-    }
-
-    private static byte[][] add(NBTTagCompound root) {
-        return new byte[][] { root.getByteArray("AddBlocks"), root.getByteArray("AddBlocks2"),
-            root.getByteArray("AddBlocks3") };
     }
 
     private static BlockPos offset(int index, int width, int length) {
@@ -910,13 +1011,14 @@ final class SchematicFiles {
     }
 
     /** The current registry name for a stored id, or empty when this game lacks it. */
-    private String resolve(int id, Map<Integer, String> named) {
+    private String resolve(int id, Map<Integer, String> named, boolean worldEdit) {
         String name = named.get(id);
         if (name != null) {
             if (ids.applyAsInt(name) > 0) return name;
         } else {
             name = names.apply(id);
-            if (name != null) return name;
+            // WorldEdit may only name modded blocks. Don't infer a missing mapping from another pack's mod IDs.
+            if (name != null && (named.isEmpty() || worldEdit && name.startsWith("minecraft:"))) return name;
         }
         return "";
     }

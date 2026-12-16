@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +43,7 @@ import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.Shape.Anchor;
 import com.worive.forma.common.core.Shape.Fill;
 import com.worive.forma.common.core.Shape.Type;
+import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.StepBlocks;
 import com.worive.forma.common.core.Symmetry;
 import com.worive.forma.common.core.Terrain;
@@ -225,6 +227,14 @@ public final class EditorState {
     public Inspection inspection;
     public Material material;
     public Shape shape = new Shape(Type.BOX, Fill.SOLID, Anchor.BASE_CENTER, 3, 3, 3);
+    public ShapeRepeat shapeRepeat = ShapeRepeat.SINGLE;
+    public String repeatPreviewProblem = "";
+    public BlockPos shapeConflict;
+    boolean openedGroup;
+    private Set<BlockPos> copiedGroup;
+    private GroupGeometry groupGeometry;
+    private Shape countedShape;
+    private int sectionBlocks;
     public boolean separateShapeXZ;
     public BlockPos shapePin;
     public boolean revisingShape;
@@ -1107,6 +1117,11 @@ public final class EditorState {
         deckPreview = null;
         roadGeometry = null;
         revisingShape = false;
+        openedGroup = false;
+        copiedGroup = null;
+        groupGeometry = null;
+        shapeConflict = null;
+        repeatPreviewProblem = "";
         revisionAir = Set.of();
         shapePin = null;
         beforePinDrag = null;
@@ -1121,11 +1136,73 @@ public final class EditorState {
         mirroredShapeTooLarge = false;
     }
 
-    /** Returns the exact placement cells, or null when their mirrored total exceeds the edit limit. */
+    public boolean groupingShape() {
+        return !pathMode && (shapeRepeat.active() || openedGroup);
+    }
+
+    /** A copy gets a new identity and may use gaps or openings, but never the original's occupied cells. */
+    void useShapeCopy(int height) {
+        revisingShape = false;
+        revisionAir = Set.of();
+        if (openedGroup) {
+            copiedGroup = new HashSet<>(groupCells(shapePin, height));
+            groupGeometry = null;
+        }
+    }
+
+    private record GroupGeometry(Shape shape, ShapeRepeat repeat, BlockTransform turn, BlockPos pin, int height,
+        List<BlockPos> cells) {}
+
+    /** Share one expansion between the surface, textured models, overlap check and final request. */
+    private List<BlockPos> groupCells(BlockPos pin, int height) {
+        GroupGeometry cached = groupGeometry;
+        if (cached != null && cached.height == height
+            && cached.pin.equals(pin)
+            && cached.shape.equals(shape)
+            && cached.repeat.equals(shapeRepeat)
+            && cached.turn.equals(shapeTurn)) return cached.cells;
+        List<BlockPos> cells = shapeRepeat
+            .blocks(shape, pin, shapeTurn, height, BuildRequest.PlaceShape.MAX_REVISION_CELLS);
+        if (copiedGroup != null && cells != null && !Collections.disjoint(copiedGroup, cells)) cells = null;
+        groupGeometry = new GroupGeometry(
+            shape,
+            shapeRepeat,
+            shapeTurn,
+            pin,
+            height,
+            cells == null ? null : Collections.unmodifiableList(cells));
+        return groupGeometry.cells;
+    }
+
+    /** A revision can shrink back to one section but must still be a complete, editable placement. */
+    public String repeatProblem(BlockPos pin, int height) {
+        if (!groupingShape()) return "";
+        if (symmetry.active()) return "Turn off symmetry to repeat";
+        if (clipsShape() && selection.count() > 0) return "Turn off Clip to selection to repeat";
+        if (globalMask.active()) return "Turn off the mask to repeat";
+        if (settleEdits) return "Turn off settling to repeat";
+        if (pin != null && !shapeRepeat.fits(shape, pin, shapeTurn, height))
+            return "Group outside world · Move or shorten";
+        if (!shape.equals(countedShape)) {
+            countedShape = shape;
+            sectionBlocks = shape.blockCount();
+        }
+        if (sectionBlocks > BuildRequest.PlaceShape.MAX_REVISION_CELLS / shapeRepeat.occupied())
+            return "Reduce group to 131,072 blocks";
+        if (copiedGroup != null && pin != null && groupCells(pin, height) == null)
+            return "Move the copy clear of the original";
+        return "";
+    }
+
+    /** Returns the exact placement cells, or null when the whole preview cannot be placed. */
     public List<BlockPos> shapeBlocks(BlockPos pin, int worldHeight) {
         if (pathMode) {
             Map<BlockPos, BlockVariant> cells = pathCells(worldHeight);
             return cells == null ? null : new ArrayList<>(cells.keySet());
+        }
+        if (groupingShape()) {
+            if (!repeatProblem(pin, worldHeight).isEmpty()) return null;
+            return groupCells(pin, worldHeight);
         }
         Selection limit = shapeLimit();
         if (shapeTurn.identity() && !symmetry.active()) return shape.blocks(pin, limit, worldHeight);

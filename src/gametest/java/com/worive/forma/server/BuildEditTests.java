@@ -210,6 +210,7 @@ public final class BuildEditTests {
                 edits.start(new BuildRequest.PlaceShape(List.of(a, c), GLASS, Map.of(), 101, 102));
                 edits.finishNow();
                 helper.assertTrue(edits.result.outcome() == BuildResult.Outcome.BLOCKED, "stale matching block");
+                helper.assertEquals(a, edits.result.conflict(), "find the changed block");
                 helper.assertBlockPresent(Blocks.chest, 0, 1, 0);
                 helper.assertBlockPresent(Blocks.stonebrick, 1, 1, 0);
                 helper.assertBlockPresent(Blocks.air, 2, 1, 0);

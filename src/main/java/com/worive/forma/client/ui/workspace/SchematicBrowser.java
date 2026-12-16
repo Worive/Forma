@@ -308,6 +308,8 @@ final class SchematicBrowser extends Widget {
 
     /** Who made the selected schematic, its tags, and the mods its blocks come from. */
     private static String details(Schematic schematic) {
+        if (!schematic.error()
+            .isEmpty()) return schematic.error();
         List<String> parts = new ArrayList<>();
         if (!schematic.folder()
             .isEmpty()) parts.add(schematic.folder());
@@ -1229,6 +1231,8 @@ final class SchematicBrowser extends Widget {
             int index = at(x, y);
             if (index < 0) return "";
             Schematic schematic = visible().get(index);
+            if (!inTrash && !schematic.error()
+                .isEmpty()) return schematic.name() + "\n" + schematic.error();
             String description = schematic.notes()
                 .description();
             String body = schematic.missing() > 0 ? "Loading opens the missing-entry review"

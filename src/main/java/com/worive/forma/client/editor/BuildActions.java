@@ -75,6 +75,7 @@ public final class BuildActions {
     }
 
     private String message = "";
+    private BlockPos conflict;
     private boolean recentEdit;
     private boolean terrainChanged;
     private int resultSerial;
@@ -803,7 +804,7 @@ public final class BuildActions {
         submit(new BuildRequest.SavedBuilds(0), null, result -> {
             List<SavedBuild> rows = new ArrayList<>();
             for (BuildTimeline.Design model : result.timeline().designs) {
-                ShapeDraft draft = BuildRecipe.decode(model, materials);
+                ShapeDraft draft = BuildRecipe.decode(model, materials, worldHeight());
                 if (draft == null) {
                     rows.add(new SavedBuild(model.id(), "Unavailable material or build version", null));
                     continue;
@@ -820,6 +821,11 @@ public final class BuildActions {
                             .name()
                             .substring(1)
                             .toLowerCase(java.util.Locale.ROOT);
+                if (draft.repeat()
+                    .active())
+                    kind = draft.repeat()
+                        .count() + " × "
+                        + kind;
                 BlockPos anchor = draft.pathMode() ? draft.points()
                     .get(0)
                     .pos() : draft.pin();
@@ -838,23 +844,19 @@ public final class BuildActions {
             if (!current.getAsBoolean() || state.shapePinned() || state.pausedPath()) return;
             for (BuildTimeline.Design model : result.timeline().designs) {
                 if (model.id() != id) continue;
-                ShapeDraft draft = BuildRecipe.decode(model, materials);
+                ShapeDraft draft = BuildRecipe.decode(model, materials, worldHeight());
                 if (draft == null) break;
                 selectShape.run();
                 draft.restore(state);
-                if (copy) {
-                    state.revisingShape = false;
-                    state.revisionAir = Set.of();
-                } else {
+                if (copy) state.useShapeCopy(worldHeight());
+                else {
                     lastShape = draft;
                     lastShapeId = id;
                 }
                 if (!draft.pathMode()) {
-                    Cuboid bounds = draft.shape()
-                        .bounds(draft.pin());
                     frame.accept(
-                        draft.turn()
-                            .apply(bounds, bounds));
+                        draft.repeat()
+                            .bounds(draft.shape(), draft.pin(), draft.turn()));
                 } else {
                     List<Cuboid> pins = new ArrayList<>();
                     for (EditorState.PathPin point : draft.points()) pins.add(new Cuboid(point.pos(), point.pos()));
@@ -887,6 +889,9 @@ public final class BuildActions {
             && (state.copyPath() || state.material != null)
             && canWrite()
             && !state.symmetryPicking
+            && state.shapeConflict == null
+            && state.repeatProblem(state.shapePin, worldHeight())
+                .isEmpty()
             && !state.mirroredShapeTooLarge
             && (!state.revisingShape
                 || revisionProblem().isEmpty() && state.affected <= BuildRequest.PlaceShape.MAX_REVISION_CELLS)
@@ -933,6 +938,14 @@ public final class BuildActions {
             && state.mask() == null
             && !state.settleEdits
             && blocks.size() <= BuildRequest.PlaceShape.MAX_REVISION_CELLS;
+        String recipe = editable ? BuildRecipe.encode(state, worldHeight()) : "";
+        if (state.groupingShape() && recipe.isEmpty()) {
+            message = "Group settings are too large to save";
+            outcome = Outcome.BLOCKED;
+            recentEdit = false;
+            resultSerial++;
+            return;
+        }
         ShapeDraft draft = editable ? draft(blocks) : null;
         // Bind a delayed revision to exactly the placement the player reopened.
         long id = editable ? ThreadLocalRandom.current()
@@ -945,8 +958,12 @@ public final class BuildActions {
             variants,
             state.revisingShape ? lastShapeId : 0,
             id,
-            editable ? BuildRecipe.encode(state) : "");
+            recipe);
         submit(physics(shape), result -> {
+            if (shape.revise() && state.revisingShape
+                && state.shapePin == pin
+                && !state.pathMode
+                && result.outcome() == Outcome.BLOCKED) state.shapeConflict = result.conflict();
             if (result.outcome() == Outcome.COMPLETED && result.placementChanged()) {
                 lastShape = draft;
                 lastShapeId = id;
@@ -1118,6 +1135,10 @@ public final class BuildActions {
         return message;
     }
 
+    public BlockPos conflict() {
+        return conflict;
+    }
+
     public boolean busy() {
         return backend.busy();
     }
@@ -1274,10 +1295,12 @@ public final class BuildActions {
             || edit instanceof BuildRequest.SetBiome
             || edit instanceof BuildRequest.Relight
             || edit instanceof BuildRequest.Cleanup ? edit : new BuildRequest.Masked(edit, mask);
+        conflict = null;
         boolean queued = backend.submit(request, result -> {
             stopping = false;
             historyProgress = "";
             message = result.message();
+            conflict = result.conflict();
             outcome = result.outcome();
             terrainChanged = result.placementChanged() || edit instanceof BuildRequest.Navigate;
             if (terrainChanged && state.recolor.task() == null

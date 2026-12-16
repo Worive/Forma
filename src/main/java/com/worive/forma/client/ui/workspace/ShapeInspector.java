@@ -21,6 +21,7 @@ import com.worive.forma.client.ui.widget.Icon;
 import com.worive.forma.client.ui.widget.Slider;
 import com.worive.forma.client.ui.widget.TextField;
 import com.worive.forma.client.ui.widget.Theme;
+import com.worive.forma.common.api.BuildRequest.PlaceShape;
 import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPath.Curve;
 import com.worive.forma.common.core.PathCopies;
@@ -29,6 +30,8 @@ import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.Shape.Anchor;
 import com.worive.forma.common.core.Shape.Fill;
 import com.worive.forma.common.core.Shape.Type;
+import com.worive.forma.common.core.ShapeRepeat;
+import com.worive.forma.common.core.ShapeRepeat.Direction;
 
 final class ShapeInspector extends Widget {
 
@@ -71,6 +74,11 @@ final class ShapeInspector extends Widget {
     private final Button separate;
     private final NumberSlider bays;
     private final NumberSlider openings;
+    private final NumberSlider repeat;
+    private final Choice<Direction> direction;
+    private final NumberSlider gap;
+    private final Button leaveOpening;
+    private final NumberSlider bay;
     private final Slider[] sliders = new Slider[3];
     private final TextField[] sizes = new TextField[3];
     private final Button place;
@@ -248,6 +256,46 @@ final class ShapeInspector extends Widget {
                 changeSize(axis, Math.max(1, Math.min(Shape.MAX_SIZE, base + amount)));
             };
         }
+        repeat = add(
+            new NumberSlider(
+                12,
+                PlaceShape.MAX_REVISION_CELLS,
+                () -> state.shapeRepeat.count(),
+                count -> state.shapeRepeat = state.shapeRepeat.resized(count)));
+        repeat.help = "Total shapes including the first and any open bay. Set to 1 for a single shape.";
+        direction = new Choice<>(
+            Direction.values(),
+            () -> state.shapeRepeat.direction(),
+            value -> state.shapeRepeat = new ShapeRepeat(
+                state.shapeRepeat.count(),
+                value,
+                state.shapeRepeat.gap(),
+                state.shapeRepeat.opening()),
+            "Build from the first shape along this world axis");
+        gap = add(
+            new NumberSlider(
+                0,
+                ShapeRepeat.MAX_GAP,
+                () -> state.shapeRepeat.gap(),
+                value -> state.shapeRepeat = new ShapeRepeat(
+                    state.shapeRepeat.count(),
+                    state.shapeRepeat.direction(),
+                    value,
+                    state.shapeRepeat.opening()),
+                false));
+        leaveOpening = add(new Button("Leave opening", null, () -> {
+            ShapeRepeat group = state.shapeRepeat;
+            state.shapeRepeat = group.withOpening(group.opening() == 0 ? (group.count() + 1) / 2 : 0);
+        }));
+        leaveOpening.active = () -> state.shapeRepeat.opening() != 0;
+        leaveOpening.help = "Skip one shape for a doorway or custom detail. Turn off to fill that bay again.";
+        bay = add(
+            new NumberSlider(
+                2,
+                () -> state.shapeRepeat.opening(),
+                n -> state.shapeRepeat = state.shapeRepeat.withOpening(n)));
+        bay.help = "Bay to leave open, counted from the pin. The first bay is 1.";
+        gap.help = "Blocks to leave untouched between shapes. Zero joins their edges.";
         fill = new Choice<>(Fill.values(), this::fill, value -> {
             if (state.pathMode) {
                 state.path = state.path.withHollow(value == Fill.HOLLOW);
@@ -315,6 +363,7 @@ final class ShapeInspector extends Widget {
     boolean editingText() {
         if (input.focused(radius) || bays.editing() || openings.editing() || spacing.editing() || piers.editing())
             return true;
+        if (repeat.editing() || gap.editing() || bay.editing()) return true;
         for (TextField size : sizes) {
             if (input.focused(size)) return true;
         }
@@ -342,13 +391,23 @@ final class ShapeInspector extends Widget {
         return rows * step + (compact ? 0 : SECTION) + (pin() == null ? 0 : pinRows * step + SECTION);
     }
 
+    // Keep the entire repeat control visible on short screens, even with separate axes and bay controls.
+    private boolean compactShape() {
+        return !state.pathMode && availableHeight < 8 * STEP + SECTION;
+    }
+
+    private int rowStep() {
+        return compactShape() ? ROW + 1 : compactRoad() ? ROW + 2 : STEP;
+    }
+
     int contentHeight() {
         if (state.pathMode) return pathHeight(compactRoad());
         int axes = 1 + (state.shape.type()
             .isFlat() ? 0 : 1) + (state.separateShapeXZ ? 1 : 0);
         Type type = state.shape.type();
         int settings = type.staircase() ? 4 : type.architectural() && type != Type.ARCADE ? 5 : 6;
-        return (settings + axes) * STEP + 2 * SECTION;
+        return (settings + axes + (state.shapeRepeat.active() ? 3 : 1)) * rowStep()
+            + (compactShape() ? 1 : 2) * SECTION;
     }
 
     void layout(int x, int top, int width, Rect viewport, boolean shown, boolean active, Rect actions) {
@@ -357,7 +416,7 @@ final class ShapeInspector extends Widget {
         place.visible = active;
         if (!shown) {
             invalidSize = false;
-            type.menu.visible = fill.menu.visible = anchor.menu.visible = curve.menu.visible = false;
+            type.menu.visible = fill.menu.visible = anchor.menu.visible = curve.menu.visible = direction.menu.visible = false;
             return;
         }
 
@@ -371,7 +430,7 @@ final class ShapeInspector extends Widget {
         pathMode.help = state.pausedPath() ? "Resume the path and its pin history"
             : !state.pathMode && state.shapePinned() ? "Switch to paths and unpin the shape"
                 : "Right-click to add pins. Drag a cube to move it or click + on a span to insert a pin.";
-        int step = compactRoad() ? ROW + 2 : STEP;
+        int step = rowStep();
         top += step;
         boolean path = state.pathMode;
         boolean sag = path && state.path.curve() == Curve.SAG;
@@ -392,7 +451,12 @@ final class ShapeInspector extends Widget {
         previousPin.visible = nextPin.visible = deletePin.visible = focused;
         pinRadius.visible = resetRadius.visible = focused && tube;
         resetMaterial.visible = pinMaterial.visible = focused && !state.copyPath();
-        type.button.visible = anchor.button.visible = !path;
+        type.button.visible = anchor.button.visible = repeat.visible = !path;
+        direction.button.visible = gap.visible = !path && state.shapeRepeat.active();
+        leaveOpening.visible = gap.visible;
+        bay.visible = gap.visible && state.shapeRepeat.opening() != 0;
+        if (bay.visible) bay.rangeTo(state.shapeRepeat.count());
+        if (!gap.visible) direction.menu.visible = false;
         separate.visible = !path && !shapeType.architectural();
         bays.visible = !path && shapeType == Type.ARCADE;
         openings.visible = !path && shapeType.wall();
@@ -458,10 +522,14 @@ final class ShapeInspector extends Widget {
         }
         type.button.icon = icon(state.shape.type());
         type.layout(new Rect(controlX, top, controlWidth, ROW), viewport, null);
-        separate.bounds = bays.bounds = openings.bounds = new Rect(controlX, dimensionsY + SECTION, controlWidth, ROW);
+        separate.bounds = bays.bounds = openings.bounds = new Rect(
+            controlX,
+            dimensionsY + (compactShape() ? 0 : SECTION),
+            controlWidth,
+            ROW);
 
         invalidSize = false;
-        int next = separate.bounds.y + (separate.visible || bays.visible || openings.visible ? STEP : 0);
+        int next = separate.bounds.y + (separate.visible || bays.visible || openings.visible ? step : 0);
         for (int axis = 0; axis < sizes.length; axis++) {
             boolean shownAxis = axis == 0 || (axis == 1 ? !state.shape.type()
                 .isFlat() : state.separateShapeXZ);
@@ -471,17 +539,28 @@ final class ShapeInspector extends Widget {
                 sizes[axis].help = sizeHint(axis) + " · Arithmetic supported";
                 invalidSize |= input.focused(sizes[axis]) && !valid(axis, sizes[axis].value());
                 layoutSize(axis, controlX, next, controlWidth, ROW);
-                next += STEP;
+                next += step;
             }
+        }
+        repeat.bounds = new Rect(controlX, next, controlWidth, ROW);
+        next += step;
+        if (gap.visible) {
+            gap.bounds = new Rect(x + width - 78, next, 78, ROW);
+            direction.layout(new Rect(x, next, width - 120, ROW), viewport, null);
+            next += step;
+            int buttonWidth = bay.visible ? Math.min(125, width - 90) : width;
+            leaveOpening.bounds = new Rect(x, next, buttonWidth, ROW);
+            bay.bounds = new Rect(x + buttonWidth + 4, next, width - buttonWidth - 4, ROW);
+            next += step;
         }
         placementY = next;
         int placementRow = placementY + SECTION;
         if (fill.button.visible) {
             fill.layout(new Rect(controlX, placementRow, controlWidth, ROW), viewport, hiddenFill());
-            placementRow += STEP;
+            placementRow += step;
         } else fill.menu.visible = false;
         anchor.layout(new Rect(controlX, placementRow, controlWidth, ROW), viewport, null);
-        clipSelection.bounds = new Rect(x, anchor.button.bounds.y + STEP, width, ROW);
+        clipSelection.bounds = new Rect(x, anchor.button.bounds.y + step, width, ROW);
         bounds = new Rect(x, pathMode.bounds.y, width, contentHeight());
     }
 
@@ -538,7 +617,7 @@ final class ShapeInspector extends Widget {
             return;
         }
         label(paint, "Type", bounds.x, type.button.bounds);
-        section(paint, "Dimensions", bounds.x, dimensionsY, bounds.width);
+        if (!compactShape()) section(paint, "Dimensions", bounds.x, dimensionsY, bounds.width);
         String horizontalSize = switch (state.shape.type()) {
             case CYLINDER, ELLIPSOID, ELLIPSE -> "Diameter";
             default -> "X and Z";
@@ -550,6 +629,9 @@ final class ShapeInspector extends Widget {
         label(paint, architectural ? "Width" : state.separateShapeXZ ? "X" : horizontalSize, bounds.x, sizes[0].bounds);
         if (sizes[1].visible) label(paint, "Height", bounds.x, sizes[1].bounds);
         if (sizes[2].visible) label(paint, architectural ? "Depth" : "Z", bounds.x, sizes[2].bounds);
+        label(paint, "Repeat", bounds.x, repeat.bounds);
+        if (gap.visible) paint
+            .label("Gap", new Rect(gap.bounds.x - 42, gap.bounds.y, 42, ROW), Theme.MUTED, Face.BODY, Align.CENTER);
         section(paint, "Placement", bounds.x, placementY, bounds.width);
         if (fill.button.visible) label(paint, "Fill", bounds.x, fill.button.bounds);
         label(paint, "Anchor", bounds.x, anchor.button.bounds);
@@ -565,6 +647,8 @@ final class ShapeInspector extends Widget {
     }
 
     String actionStatus(boolean guided, NumberFormat numbers) {
+        if (state.shapeConflict != null) return "Revision blocked · " + state.shapeConflict;
+        if (state.groupingShape() && !state.repeatPreviewProblem.isEmpty()) return state.repeatPreviewProblem;
         if (invalidSize && !state.pathMode
             && state.shape.type()
                 .architectural()) {
@@ -595,6 +679,14 @@ final class ShapeInspector extends Widget {
             if (cells.isEmpty() && state.copyPath()) return "Check path direction, mask and clipping";
             if (cells.isEmpty()) return "No deck blocks · Check mask and clipping";
             count = cells.size();
+        }
+        if (state.groupingShape() && state.shapeRepeat.active()) {
+            ShapeRepeat group = state.shapeRepeat;
+            return numbers.format(group.occupied()) + (group.occupied() == 1 ? " shape · " : " shapes · ")
+                + numbers.format(group.length(state.shape, state.shapeTurn))
+                + " long · "
+                + numbers.format(count)
+                + " blocks";
         }
         String geometry = state.pathMode ? state.pathPoints.size() + " pins" : dimensions();
         if (count == 0 && state.pathMode
@@ -709,6 +801,12 @@ final class ShapeInspector extends Widget {
 
     private static String label(Enum<?> value) {
         return switch (value.name()) {
+            case "EAST" -> "East +X";
+            case "WEST" -> "West −X";
+            case "SOUTH" -> "South +Z";
+            case "NORTH" -> "North −Z";
+            case "UP" -> "Up +Y";
+            case "DOWN" -> "Down −Y";
             case "STRAIGHT" -> "Straight";
             case "SMOOTH" -> "Smooth";
             case "SAG" -> "Sag";

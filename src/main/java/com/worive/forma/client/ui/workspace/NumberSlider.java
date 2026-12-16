@@ -34,6 +34,10 @@ final class NumberSlider extends Slider {
         limit = max;
     }
 
+    void rangeTo(int value) {
+        maximum(value);
+    }
+
     NumberSlider format(int units, String suffix) {
         this.units = units;
         this.suffix = suffix;

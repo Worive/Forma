@@ -92,6 +92,7 @@ import com.worive.forma.common.core.SelectionShapes;
 import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.Shape.Preview;
 import com.worive.forma.common.core.Shape.Surface;
+import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Symmetry;
 import com.worive.forma.common.core.Terrain;
 import com.worive.forma.common.world.BlockOrientation;
@@ -223,6 +224,7 @@ public final class WorldViewport {
     private IIcon[] compiledSprites;
     private int compiledOpacity;
     private Shape shapeSettings;
+    private ShapeRepeat previewRepeat;
     private BlockTransform previewShapeTurn;
     private SelectionHull polygonHull;
     private List<Cuboid> polygonBoxes = List.of();
@@ -665,7 +667,8 @@ public final class WorldViewport {
 
     void inspectShape(BlockPos point, Material material) {
         pathSettings = null;
-        if (point == null) {
+        state.repeatPreviewProblem = point == null ? "" : state.repeatProblem(point, mc.theWorld.getHeight());
+        if (point == null || !state.repeatPreviewProblem.isEmpty() || state.shapeConflict != null) {
             shapePreview = null;
             shapeGhost = null;
             closeShape();
@@ -675,6 +678,7 @@ public final class WorldViewport {
         }
         long revision = state.clipsShape() ? state.selection.revision() : -1;
         boolean changed = shapePreview == null || !state.shape.equals(shapeSettings)
+            || !state.shapeRepeat.equals(previewRepeat)
             || !state.shapeTurn.equals(previewShapeTurn)
             || revision != shapeSelectionRevision
             || !state.symmetry.equals(shapeSymmetry);
@@ -696,6 +700,7 @@ public final class WorldViewport {
             shapeMaterial = material;
             shapePoint = point;
             shapeSettings = state.shape;
+            previewRepeat = state.shapeRepeat;
             previewShapeTurn = state.shapeTurn;
             shapeSelectionRevision = revision;
             shapeSymmetry = state.symmetry;
@@ -794,7 +799,7 @@ public final class WorldViewport {
 
     private Preview shapePreview(BlockPos point) {
         int height = mc.theWorld.getHeight();
-        if (state.symmetry.active() || !state.shapeTurn.identity()) {
+        if (state.groupingShape() || state.symmetry.active() || !state.shapeTurn.identity()) {
             List<BlockPos> blocks = state.shapeBlocks(point, height);
             state.mirroredShapeTooLarge = blocks == null;
             return blocks == null ? new Preview(0, List.of()) : Shape.previewCells(blocks);
@@ -1109,6 +1114,8 @@ public final class WorldViewport {
                 }
                 keyedOutline(hoverBounds, TARGET_EDGE);
             }
+            if (state.tool == Tool.SHAPE && state.shapeConflict != null)
+                keyedOutline(bounds(new Cuboid(state.shapeConflict, state.shapeConflict)), INVALID);
             if (guide != null) drawAxisGuide(guide);
             sweepReplaced();
         } finally {

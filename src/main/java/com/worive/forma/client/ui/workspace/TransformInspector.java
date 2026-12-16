@@ -35,7 +35,7 @@ import com.worive.forma.common.core.Revolve;
 
 final class TransformInspector extends Widget {
 
-    private static final int STACK_HEIGHT = 246;
+    private static final int STACK_HEIGHT = 278;
     private static final int MODE_HEIGHT = 34;
     private static final int ESTIMATE_HEIGHT = 22;
     private static final int FIELD_WIDTH = 78;
@@ -61,6 +61,8 @@ final class TransformInspector extends Widget {
     private final Button[] stackModes = new Button[StackMode.values().length];
     private final TextField riseField;
     private final TextField sweepField;
+    private final TextField gapField;
+    private StackSpacing spacing;
     private final Button[] directions = new Button[6];
     private final TextField[] offsets = new TextField[3];
     private boolean typingPosition;
@@ -128,6 +130,19 @@ final class TransformInspector extends Widget {
         dial = add(new SweepDial(state));
         sweep = add(new Slider(360, () -> state.revolveDegrees, value -> state.revolveDegrees = value));
         copies = add(new Slider(Stack.MAX_COPIES, () -> state.stackCopies, state::setStackCopies));
+        gapField = add(
+            numberField(
+                0,
+                () -> spacing == null ? 0 : spacing.maxGap(),
+                () -> spacing == null ? 0 : spacing.gap,
+                gap -> {
+                    if (spacing != null) {
+                        state.setStackStep(spacing.step(gap));
+                        spacing = StackSpacing.from(stackSource(), state.stackStep());
+                    }
+                },
+                clipboard,
+                "Blocks left untouched between sections. Zero places them edge to edge."));
         // Presets that put the first copy right next to the source; the step fields then fine-tune it.
         for (int i = 0; i < directions.length; i++) {
             int axis = i / 2;
@@ -136,8 +151,7 @@ final class TransformInspector extends Widget {
             Button button = add(
                 new Button(label, null, () -> state.setStackStep(Stack.adjacent(stackSource(), axis, negative))));
             button.centerLabel = true;
-            button.active = () -> state.selection.count() > 0 && state.stackStep()
-                .equals(Stack.adjacent(stackSource(), axis, negative));
+            button.active = () -> spacing != null && spacing.axis == axis && spacing.negative == negative;
             button.help = "Place copies edge to edge toward " + label + " and reset the other two axes";
             directions[i] = button;
         }
@@ -405,16 +419,21 @@ final class TransformInspector extends Widget {
      */
     private TextField numberField(int min, int max, IntSupplier get, IntConsumer set, TextEdit.Clipboard clipboard,
         String help) {
+        return numberField(min, () -> max, get, set, clipboard, help);
+    }
+
+    private TextField numberField(int min, IntSupplier max, IntSupplier get, IntConsumer set,
+        TextEdit.Clipboard clipboard, String help) {
         TextField field = NumberText.showResult(
             new NumberField(
                 NumberText.edit(get.getAsInt(), clipboard),
                 Integer.toString(min),
-                value -> { if (inRange(value, min, max)) set.accept(NumberText.value(value)); },
+                value -> { if (inRange(value, min, max.getAsInt())) set.accept(NumberText.value(value)); },
                 () -> {},
-                value -> inRange(value, min, max)));
-        field.enter = () -> { if (inRange(field.value(), min, max)) input.focus(null); };
+                value -> inRange(value, min, max.getAsInt())));
+        field.enter = () -> { if (inRange(field.value(), min, max.getAsInt())) input.focus(null); };
         field.step = amount -> {
-            set.accept(Math.max(min, Math.min(max, get.getAsInt() + amount)));
+            set.accept(Math.max(min, Math.min(max.getAsInt(), get.getAsInt() + amount)));
             field.set(Integer.toString(get.getAsInt()));
         };
         field.help = help;
@@ -479,7 +498,9 @@ final class TransformInspector extends Widget {
         for (TextField field : offsets) {
             if (input.focused(field)) return true;
         }
-        return input.focused(copiesField) || input.focused(riseField) || input.focused(sweepField);
+        return input.focused(gapField) || input.focused(copiesField)
+            || input.focused(riseField)
+            || input.focused(sweepField);
     }
 
     boolean apply() {
@@ -510,6 +531,10 @@ final class TransformInspector extends Widget {
         if (state.stackMode == StackMode.REVOLVE) return rangeError(sweepField, 1, 360);
         String error = rangeError(copiesField, 1, Stack.MAX_COPIES);
         if (!error.isEmpty()) return error;
+        if (spacing != null) {
+            error = rangeError(gapField, 0, spacing.maxGap());
+            if (!error.isEmpty()) return error;
+        }
         return state.stackAround() ? rangeError(riseField, -Revolve.MAX_RISE, Revolve.MAX_RISE) : offsetError();
     }
 
@@ -558,10 +583,15 @@ final class TransformInspector extends Widget {
         sweepField.bounds = copiesField.bounds;
         sync(sweepField, state.revolveDegrees);
         row(directions, x, y + 108, width, linear);
+        spacing = linear && state.distributionEnd() == null ? StackSpacing.from(stackSource(), state.stackStep())
+            : null;
+        gapField.visible = spacing != null;
+        gapField.bounds = new Rect(bounds.right() - FIELD_WIDTH, y + 140, FIELD_WIDTH, 25);
+        if (spacing != null) sync(gapField, spacing.gap);
         bothSides.visible = linear;
-        bothSides.bounds = new Rect(x, y + 140, width, 26);
+        bothSides.bounds = new Rect(x, y + 172, width, 26);
         selectResult.visible = linear || pasting;
-        selectResult.bounds = new Rect(x, pasting ? y + 200 : y + 192, width, 26);
+        selectResult.bounds = new Rect(x, pasting ? y + 200 : y + 224, width, 26);
         selectResult.help = pasting ? "Select the pasted region, including skipped cells"
             : "Select the copy regions, including skipped cells";
         for (int i = 0; i < offsets.length; i++) {
@@ -584,13 +614,13 @@ final class TransformInspector extends Widget {
         row(turns, x, y + 63, width, moving);
         row(mirrors, x, y + 111, width, moving);
         skipAir.visible = !empty && !pasting;
-        int skipY = moving ? 144 : linear ? 166 : axisOptionsHeight();
+        int skipY = moving ? 144 : linear ? 198 : axisOptionsHeight();
         skipAir.bounds = new Rect(x, y + skipY, width, 26);
         pasteAir.visible = keepPlacing.visible = stampGrid.visible = pasting;
         pasteAir.bounds = new Rect(x, y + 144, width, 26);
         keepPlacing.bounds = new Rect(x, y + 172, width / 2, 26);
         stampGrid.bounds = new Rect(x + width / 2 + 2, y + 172, width - width / 2 - 2, 26);
-        int blockEntityY = pasting ? y + 274 : moving ? y + 218 : linear ? y + 266 : skipAir.bounds.y + 44;
+        int blockEntityY = pasting ? y + 274 : moving ? y + 218 : linear ? y + 298 : skipAir.bounds.y + 44;
         snap.visible = moving || linear;
         snap.help = linear ? "Set the Y step to land the first copy on solid ground. Later copies repeat the step."
             : "Lower the preview onto solid ground or lift its base out of terrain";
@@ -687,7 +717,12 @@ final class TransformInspector extends Widget {
                     y + 44,
                     Theme.MUTED);
                 drawAxisLabels(paint);
-                paint.smallText("Next to source", x, y + 92, Theme.MUTED);
+                paint.smallText("Direction · reset gap to 0", x, y + 92, Theme.MUTED);
+                paint.smallText(
+                    spacing == null ? "Choose a direction for an air gap" : "Air gap (blocks)",
+                    x,
+                    y + 147,
+                    Theme.MUTED);
             }
         }
         drawBlockEntities(paint, x);

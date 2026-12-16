@@ -1,13 +1,18 @@
 package com.worive.forma.client.viewport;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 
 import java.util.BitSet;
+import java.util.Collections;
 
 import org.junit.Test;
 
+import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.BlockVariant;
 
 public class PreviewSectionsTest {
 
@@ -16,6 +21,19 @@ public class PreviewSectionsTest {
         assertNull(PreviewSections.dense(new BlockPos(10000, 50, 10000), 50));
         assertNull(PreviewSections.dense(new BlockPos(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE), 1));
         assertNull(PreviewSections.dense(new BlockPos(1023, 255, 1023), Integer.MAX_VALUE));
+    }
+
+    @Test
+    public void schematicOverTheModelLimitSkipsBothRenderersBeforeAccessingGraphics() {
+        int limit = WorldViewport.MAX_MODELED_CLIPBOARD_CELLS;
+        BlockClipboard.Cell stone = new BlockClipboard.Cell(
+            new BlockPos(0, 0, 0),
+            new BlockVariant("minecraft:stone", 0));
+        BlockClipboard oversized = new BlockClipboard(new BlockPos(255, 2, 255), Collections.nCopies(limit + 1, stone));
+        assertNull(SchematicThumbnail.render(oversized));
+        try (SchematicThumbnail.Viewer viewer = new SchematicThumbnail.Viewer()) {
+            assertFalse(viewer.render(oversized, new Rect(0, 0, 160, 120), 0, 0, 1));
+        }
     }
 
     @Test

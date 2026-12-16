@@ -16,17 +16,21 @@ import com.worive.forma.common.api.BuildTimeline.Design;
 import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
+import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Symmetry;
 
 /** Reusable tool settings plus the actual control points. Server terrain snapshots never enter the recipe. */
 final class BuildRecipe {
 
-    private static final int VERSION = 1;
+    // Version 2 extends the shape preset with optional repetition. Pins and paths retain their original format.
+    private static final int VERSION = 2;
 
     private BuildRecipe() {}
 
-    static String encode(EditorState state) {
+    static String encode(EditorState state, int worldHeight) {
         if (state.clipsShape() && state.selection.count() > 0) return "";
+        if (!state.repeatProblem(state.shapePin, worldHeight)
+            .isEmpty()) return "";
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeByte(VERSION);
@@ -73,17 +77,19 @@ final class BuildRecipe {
         return new BlockPos(x, y, z);
     }
 
-    static ShapeDraft decode(Design model, List<Material> materials) {
+    static ShapeDraft decode(Design model, List<Material> materials, int worldHeight) {
         if (model.recipe()
             .length() > BuildRequest.PlaceShape.MAX_RECIPE) return null;
         try (DataInputStream in = new DataInputStream(
             new ByteArrayInputStream(
                 Base64.getDecoder()
                     .decode(model.recipe())))) {
-            if (in.readUnsignedByte() != VERSION) return null;
+            int version = in.readUnsignedByte();
+            if (version != 1 && version != VERSION) return null;
             EditorState state = new EditorState();
             state.tool(Tool.SHAPE);
             if (ToolPreset.apply(in.readUTF(), state, materials) != Tool.SHAPE || state.material == null) return null;
+            if (version == 1 && !ShapeRepeat.SINGLE.equals(state.shapeRepeat)) return null;
             int x = in.readByte(), y = in.readByte(), z = in.readByte();
             if (Math.abs(x) > 3 || Math.abs(y) > 3 || Math.abs(z) > 3) return null;
             state.shapeTurn = new BlockTransform(x, y, z);
@@ -110,7 +116,8 @@ final class BuildRecipe {
                 }
                 state.pathPoints = List.copyOf(points);
             }
-            if (in.available() != 0) return null;
+            if (in.available() != 0 || !state.repeatProblem(state.shapePin, worldHeight)
+                .isEmpty()) return null;
             if (state.clipsShape()) state.toggleShapeClipping();
             return new ShapeDraft(state, Set.copyOf(model.air()));
         } catch (IOException | IllegalArgumentException invalid) {

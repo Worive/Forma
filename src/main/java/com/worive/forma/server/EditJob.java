@@ -263,11 +263,19 @@ public final class EditJob {
     }
 
     void finish(String message, BlockClipboard clipboard, boolean changed, Outcome outcome) {
+        finish(message, clipboard, changed, outcome, null);
+    }
+
+    void blockedAt(String message, BlockPos pos) {
+        finish(message, null, false, Outcome.BLOCKED, pos);
+    }
+
+    private void finish(String message, BlockClipboard clipboard, boolean changed, Outcome outcome, BlockPos conflict) {
         if (writes) {
             history.finishTracking();
             history.dirty.run();
         }
-        result = new BuildResult(message, history.timeline(designs), clipboard, changed, outcome);
+        result = new BuildResult(message, history.timeline(designs), clipboard, changed, outcome, conflict);
     }
 
     public BuildResult tick(WorldServer currentWorld) {

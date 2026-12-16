@@ -62,6 +62,7 @@ public class WorkspaceTest {
     private int deletions;
     private int pasteStarts;
     private int completedEdits;
+    private Cuboid framed;
     private String placement = "";
     private static final String VERSION = "1.0.0";
     private final WorldActions world = new WorldActions();
@@ -173,6 +174,31 @@ public class WorkspaceTest {
         workspace.selectTool(Tool.INSPECT);
         workspace.selectTool(Tool.SHAPE);
         assertFalse(state.editingPins());
+    }
+
+    @Test
+    public void showBlockFramesTheConflictWithoutChangingTheSelectionOrHistory() {
+        var selection = new Cuboid(new BlockPos(0, 0, 0), new BlockPos(1, 0, 0));
+        var conflict = new BlockPos(1, 0, 0);
+        state.selection.commit(selection, false);
+        state.material = bricks;
+        backend.result = new BuildResult(
+            "Blocked",
+            BuildTimeline.EMPTY,
+            null,
+            false,
+            BuildResult.Outcome.BLOCKED,
+            conflict);
+        builds.fill();
+        workspace.tick();
+        workspace.layout(960, 540);
+        assertTrue(framed == null);
+        clickControl(workspace, label("Show block"), 0);
+        assertEquals(conflict, framed.min);
+        assertEquals(conflict, framed.max);
+        assertEquals(2, state.selection.count());
+        assertEquals(0, completedEdits);
+        assertTrue(backend.last instanceof BuildRequest.Fill);
     }
 
     @Test
@@ -3138,7 +3164,9 @@ public class WorkspaceTest {
         public void frameSelection() {}
 
         @Override
-        public void frameBox(Cuboid box) {}
+        public void frameBox(Cuboid box) {
+            framed = box;
+        }
 
         @Override
         public String navigate(Navigation.Move move) {

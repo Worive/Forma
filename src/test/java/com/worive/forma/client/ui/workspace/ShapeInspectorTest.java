@@ -25,8 +25,55 @@ import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.PathDeck;
 import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.Shape.Type;
+import com.worive.forma.common.core.ShapeRepeat;
 
 public class ShapeInspectorTest {
+
+    @Test
+    public void compactRepeatKeepsCountDirectionAndGapTogetherAndOutOfPaths() {
+        EditorState state = new EditorState();
+        state.setShapeType(Type.ARCADE);
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 226, 540);
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("", null, () -> {})));
+        inspector.availableHeight = 215;
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        NumberSlider count = inspector.childrenView()
+            .stream()
+            .filter(w -> w instanceof NumberSlider slider && slider.help.startsWith("Total shapes"))
+            .map(NumberSlider.class::cast)
+            .findFirst()
+            .orElseThrow();
+        input.focus(count);
+        input.key(UiKey.RIGHT, '\0', false, false);
+        input.key(UiKey.RIGHT, '\0', false, false);
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        Button direction = button(inspector, "East +X");
+        assertTrue(direction.bounds.bottom() <= inspector.availableHeight);
+        assertTrue(direction.press());
+        tab(input, 1, false);
+        input.key(UiKey.ENTER, '\0', false, false);
+        assertEquals(ShapeRepeat.Direction.WEST, state.shapeRepeat.direction());
+        NumberSlider gap = inspector.childrenView()
+            .stream()
+            .filter(w -> w instanceof NumberSlider slider && slider.help.startsWith("Blocks to leave"))
+            .map(NumberSlider.class::cast)
+            .findFirst()
+            .orElseThrow();
+        assertTrue(gap.bounds.x > direction.bounds.right());
+        input.focus(gap);
+        input.key(UiKey.RIGHT, '\0', false, false);
+        assertEquals(new ShapeRepeat(3, ShapeRepeat.Direction.WEST, 1), state.shapeRepeat);
+        assertEquals(3, state.shape.bays());
+        state.setPathMode(true);
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertFalse(count.visible || gap.visible || direction.visible);
+        assertFalse(state.groupingShape());
+        state.setPathMode(false);
+        assertTrue(state.groupingShape());
+    }
 
     @Test
     public void arrowKeysStepLinkedAndSeparateDimensions() {

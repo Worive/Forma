@@ -59,6 +59,7 @@ import com.worive.forma.common.api.BuildRequest.Erase;
 import com.worive.forma.common.api.BuildRequest.Fill;
 import com.worive.forma.common.api.BuildRequest.Flood;
 import com.worive.forma.common.api.BuildRequest.Formula;
+import com.worive.forma.common.api.BuildResult;
 import com.worive.forma.common.api.OutputPattern;
 import com.worive.forma.common.api.WorldProperties;
 import com.worive.forma.common.core.BlockClipboard;
@@ -72,6 +73,7 @@ import com.worive.forma.common.core.Measure;
 import com.worive.forma.common.core.PathDeck;
 import com.worive.forma.common.core.SelectionShapes;
 import com.worive.forma.common.core.Shape;
+import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Symmetry;
 import com.worive.forma.common.core.Terrain;
 import com.worive.forma.server.WorldEnvironment;
@@ -272,6 +274,34 @@ public final class WorkspaceTests {
                     helper.assertBlockPresent(i == 2 ? Blocks.brick_block : Blocks.stone, i, 0, j);
                 }
             })
+            .client("repeat the same wall with a gap", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                workspace(screen).selectTool(Tool.STACK);
+                state.selection.commit(new Cuboid(platform.block(2, 0), platform.block(2, 4)), false);
+                state.setStackCopies(1);
+                state.setStackStep(new BlockPos(1, 0, 0));
+            })
+            .click(
+                FormaUi.widget(
+                    "air gap",
+                    w -> w instanceof TextField field && field.help.startsWith("Blocks left untouched")))
+            .key(Keyboard.KEY_UP, '\0')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("one untouched column in the preview", c -> {
+                if (!new BlockPos(2, 0, 0).equals(state(c.screen(EditorScreen.class)).stackStep()))
+                    throw new AssertionError("Wrong step");
+            })
+            .capture("stack-spacing")
+            .click(FormaUi.label("Stack 1 copy"))
+            .awaitServer("leave the middle column alone", () -> {
+                for (int j = 0; j < 5; j++) {
+                    helper.assertBlockPresent(Blocks.stone, 3, 0, j);
+                    helper.assertBlockPresent(Blocks.brick_block, 4, 0, j);
+                }
+            })
+            .click(FormaUi.help("undo spaced copy", "Undo the last edit"))
+            .awaitServer("undo spaced copy", () -> helper.assertBlockPresent(Blocks.stone, 4, 0, 2))
             .succeed();
     }
 
@@ -5320,6 +5350,227 @@ public final class WorkspaceTests {
     }
 
     @GameTest(timeoutTicks = 1500)
+    public static void repeatedArchRevision(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos pin = platform.at(2, 2);
+        Shape arch = new Shape(Shape.Type.ARCH, Shape.Fill.HOLLOW, Shape.Anchor.BASE_CENTER, 7, 5, 1);
+        ShapeRepeat full = new ShapeRepeat(5, ShapeRepeat.Direction.WEST, 2, 3);
+        ShapeRepeat shortGroup = full.resized(4);
+        BlockPos doorway = pin.add(new BlockPos(-21, 0, 0));
+        Cuboid bounds = full.bounds(arch, pin, BlockTransform.NONE);
+        BlockPos terrain = bounds.min;
+        BlockPos offset = new BlockPos(0, 0, 4);
+        BlockPos conflict = pin.add(new BlockPos(-12, 0, 0));
+        List<BlockPos> preview = new ArrayList<>();
+        WorldServer world = helper.getWorld();
+        helper.afterTest(() -> {
+            for (BlockPos cell : bounds) world.setBlockToAir(cell.x, cell.y, cell.z);
+            for (BlockPos cell : bounds.translated(offset)) world.setBlockToAir(cell.x, cell.y, cell.z);
+        });
+        int[] history = { 0 };
+        lookingDownAtPlatform(helper)
+            .server(
+                "a buried block under the last pier",
+                () -> world.setBlock(terrain.x, terrain.y, terrain.z, Blocks.cobblestone))
+            .client("prepare five bays", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                Shape original = state.shape;
+                ShapeRepeat repeat = state.shapeRepeat;
+                Material material = state.material;
+                boolean path = state.pathMode;
+                boolean separate = state.separateShapeXZ;
+                c.afterTest(() -> {
+                    state.clearShape();
+                    state.shape = original;
+                    state.shapeRepeat = repeat;
+                    state.separateShapeXZ = separate;
+                    state.material = material;
+                    state.pathMode = path;
+                });
+                workspace(screen).selectTool(Tool.SHAPE);
+                state.clearShape();
+                state.pathMode = false;
+                state.shape = arch;
+                state.separateShapeXZ = true;
+                state.shapeRepeat = new ShapeRepeat(5, ShapeRepeat.Direction.EAST, 0);
+                state.target = new EditorState.Target(platform.center, "Stone Bricks", "minecraft:stonebrick", 0);
+                workspace(screen).pickMaterial();
+                history[0] = screen.builds()
+                    .timeline().position;
+            })
+            .rightClick(FormaUi.block("anchor", platform.center))
+            .click(FormaUi.label("East +X"))
+            .click(FormaUi.label("West −X"))
+            .click(FormaUi.widget("gap", w -> w instanceof Slider s && s.help.startsWith("Blocks to leave untouched")))
+            .key(Keyboard.KEY_2, '2')
+            .key(Keyboard.KEY_RETURN, '\r')
+            .click(FormaUi.label("Leave opening"))
+            .awaitClient("preview spans 43 blocks west with an open middle bay", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!pin.equals(state.shapePin) || !full.equals(state.shapeRepeat)
+                    || state.affected != arch.blockCount() * 4
+                    || !screen.builds()
+                        .canPlaceShape())
+                    throw new AssertionError(state.shapeRepeat + " at " + state.shapePin + " · " + state.affected);
+                preview.clear();
+                preview.addAll(state.shapeBlocks(pin, 256));
+                if (preview.contains(doorway) || !preview.contains(terrain) || !preview.contains(conflict))
+                    throw new AssertionError("Wrong span");
+                camera(screen).lookAlong(-18, 12);
+                camera(screen).frame(List.of(bounds), null);
+            })
+            .capture("repeated-arches")
+            .resizeWindow(960, 540)
+            .awaitClient("compact group inspector", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (workspace(screen).input.screen().width != 960)
+                    throw new AssertionError("Waiting for compact layout");
+                camera(screen).frame(List.of(bounds), null);
+            })
+            .capture("repeated-compact")
+            .click(FormaUi.label("Place group"))
+            .resizeWindow(1920, 1080)
+            .awaitClient("one edit for the whole group", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).shapePinned() || screen.builds()
+                    .timeline().position != history[0] + 1) throw new AssertionError(
+                        screen.builds()
+                            .status());
+                state(screen).shapeRepeat = ShapeRepeat.SINGLE;
+            })
+            .server("every block and gap matches", () -> {
+                for (BlockPos cell : bounds) {
+                    Block expected = preview.contains(cell) ? Blocks.stonebrick : Blocks.air;
+                    if (world.getBlock(cell.x, cell.y, cell.z) != expected)
+                        throw new AssertionError("Mismatch at " + cell);
+                }
+            })
+            .server("customize the open bay", () -> world.setBlock(doorway.x, doorway.y, doorway.z, Blocks.gold_block))
+            .capture("repeated-built")
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Use a copy"))
+            .awaitClient("a copy must clear the original", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!full.equals(state.shapeRepeat) || state.revisingShape
+                    || screen.builds()
+                        .canPlaceShape())
+                    throw new AssertionError("Overlapping copy");
+                state.shapePin = pin.add(offset);
+            })
+            .click(FormaUi.label("Place group"))
+            .awaitServer("copy includes every arch", () -> {
+                for (BlockPos cell : preview) {
+                    BlockPos copied = cell.add(offset);
+                    if (world.getBlock(copied.x, copied.y, copied.z) != Blocks.stonebrick)
+                        throw new AssertionError("Missing copy at " + copied);
+                }
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo only the copy", () -> {
+                for (BlockPos cell : preview) {
+                    BlockPos copied = cell.add(offset);
+                    if (!world.isAirBlock(copied.x, copied.y, copied.z)
+                        || world.getBlock(cell.x, cell.y, cell.z) != Blocks.stonebrick)
+                        throw new AssertionError("Linked copy at " + copied);
+                }
+            })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .awaitClient("saved group reopens as one draft", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.revisingShape || !full.equals(state.shapeRepeat)
+                    || !preview.equals(state.shapeBlocks(pin, 256))) throw new AssertionError("Wrong reopened group");
+            })
+            .click(FormaUi.label("Apply revision"))
+            .awaitClient("unchanged geometry adds no undo step", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (screen.builds()
+                    .outcome() != BuildResult.Outcome.UNCHANGED || !state(screen).revisingShape
+                    || screen.builds()
+                        .timeline().position != history[0] + 1)
+                    throw new AssertionError(
+                        screen.builds()
+                            .status());
+                state(screen).shapeRepeat = shortGroup;
+            })
+            .awaitClient("the last arch leaves the preview", c -> {
+                if (state(c.screen(EditorScreen.class)).affected != arch.blockCount() * 3)
+                    throw new AssertionError("Stale group preview");
+            })
+            .capture("repeated-shrink")
+            .click(FormaUi.label("Apply revision"))
+            .awaitServer(
+                "restore terrain under the last arch",
+                () -> {
+                    if (world.getBlock(terrain.x, terrain.y, terrain.z) != Blocks.cobblestone)
+                        throw new AssertionError("Lost terrain");
+                })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("all four arches return", () -> {
+                if (world.getBlock(doorway.x, doorway.y, doorway.z) != Blocks.gold_block)
+                    throw new AssertionError("Replaced custom doorway");
+                for (BlockPos cell : preview) if (world.getBlock(cell.x, cell.y, cell.z) != Blocks.stonebrick)
+                    throw new AssertionError("Missing block at " + cell);
+            })
+            .click(FormaUi.help("toolbar redo", "Redo the next edit"))
+            .awaitServer("redo restores the terrain", () -> {
+                if (world.getBlock(terrain.x, terrain.y, terrain.z) != Blocks.cobblestone)
+                    throw new AssertionError("Lost terrain on redo");
+            })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .awaitClient("remove the second arch", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.revisingShape || !shortGroup.equals(state.shapeRepeat))
+                    throw new AssertionError("Stale design");
+                state.shapeRepeat = ShapeRepeat.SINGLE;
+            })
+            .server("hand edit a linked pier", () -> world.setBlock(conflict.x, conflict.y, conflict.z, Blocks.dirt))
+            .click(FormaUi.label("Apply revision"))
+            .awaitClient("a conflicting revision stays open", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!conflict.equals(state(screen).shapeConflict) || screen.builds()
+                    .canPlaceShape()
+                    || screen.builds()
+                        .timeline().position != history[0] + 2)
+                    throw new AssertionError(
+                        screen.builds()
+                            .status());
+            })
+            .capture("repeated-conflict")
+            .click(FormaUi.label("Show block"))
+            .click(FormaUi.label("Cancel"))
+            .server("the hand edit and the rest of the group survive", () -> {
+                if (world.getBlock(conflict.x, conflict.y, conflict.z) != Blocks.dirt
+                    || world.getBlock(pin.x - 6, pin.y, pin.z) != Blocks.stonebrick)
+                    throw new AssertionError("Conflicting revision wrote blocks");
+                world.setBlock(conflict.x, conflict.y, conflict.z, Blocks.stonebrick);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo shrink", () -> {
+                if (world.getBlock(terrain.x, terrain.y, terrain.z) != Blocks.stonebrick)
+                    throw new AssertionError("Missing last pier");
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo the entire group", () -> {
+                if (world.getBlock(doorway.x, doorway.y, doorway.z) != Blocks.gold_block)
+                    throw new AssertionError("Undid custom doorway");
+                for (BlockPos cell : preview) {
+                    Block expected = cell.equals(terrain) ? Blocks.cobblestone : Blocks.air;
+                    if (world.getBlock(cell.x, cell.y, cell.z) != expected)
+                        throw new AssertionError("Leftover at " + cell);
+                }
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
     public static void arcadeRevision(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);
         int[] frames = { 0 };
@@ -5416,6 +5667,38 @@ public final class WorkspaceTests {
             })
             .capture("arcade-revision")
             .server("revision is still a preview", () -> helper.assertBlockPresent(Blocks.air, 2, 1, 2))
+            .server("someone changes a pier", () -> helper.setBlock(6, 1, 2, Blocks.gold_block))
+            .click(FormaUi.label("Apply revision"))
+            .awaitClient("locate the changed pier and retain the draft", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!platform.at(6, 2)
+                    .equals(
+                        screen.builds()
+                            .conflict())
+                    || !state(screen).revisingShape) throw new AssertionError("Missing conflict or revision draft");
+            })
+            .capture("arcade-conflict")
+            .click(FormaUi.label("Show block"))
+            .client("look beneath the draft", c -> LwjglInput.key(c.screen(), Keyboard.KEY_O, 'o', true))
+            .awaitClient("changed block visible", c -> {
+                BlockPos pos = platform.at(6, 2);
+                var world = Minecraft.getMinecraft().theWorld;
+                if (distance(c.screen(), pos) > 5 || world.getBlock(pos.x, pos.y, pos.z) != Blocks.gold_block
+                    || MoveHiding.hides(world, pos.x, pos.y, pos.z))
+                    throw new AssertionError("Waiting to see the changed pier");
+            })
+            .capture("arcade-inspect")
+            .client("return to the revision", c -> {
+                LwjglInput.key(c.screen(), Keyboard.KEY_O, 'o', false);
+                EditorScreen screen = c.screen(EditorScreen.class);
+                camera(screen).frame(List.of(state(screen).shape.bounds(state(screen).shapePin)), null);
+            })
+            .click(FormaUi.label("Resume preview"))
+            .server("restore the original pier and retry", () -> {
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+                helper.assertBlockPresent(Blocks.gold_block, 6, 1, 2);
+                helper.setBlock(6, 1, 2, Blocks.stonebrick);
+            })
             .click(FormaUi.label("Apply revision"))
             .awaitServer("new central pier", () -> helper.assertBlockPresent(Blocks.stonebrick, 2, 1, 2))
             .awaitClient(

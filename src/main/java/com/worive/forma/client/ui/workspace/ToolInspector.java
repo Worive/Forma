@@ -360,7 +360,10 @@ final class ToolInspector extends Widget {
             return placementStatus.get();
         };
         match = add(new BlockChips(state.replaceSources, palette, "Choose block to match", () -> {}));
-        Button placeShape = actions.add(new Button("Place shape", Icon.SHAPE, builds::placeShape));
+        Button placeShape = actions.add(new Button("Place shape", Icon.SHAPE, () -> {
+            if (state.shapeConflict != null) state.shapeConflict = null;
+            else builds.placeShape();
+        }));
         startGuide = add(new Button("Guide first edit", Icon.FILL, beginGuide));
         startGuide.help = "Select, fill and undo a region";
         back = add(new Button("Back", Icon.PREVIOUS, () -> selectTool.accept(Tool.BOX)));
@@ -390,10 +393,12 @@ final class ToolInspector extends Widget {
             next.enabled = copy.enabled;
             next.disabledHelp = copy.disabledHelp;
         }
-        placeShape.label = () -> state.revisingShape ? "Apply revision" : state.pathMode ? "Place path" : "Place shape";
+        placeShape.label = () -> state.shapeConflict != null ? "Resume preview"
+            : state.revisingShape ? "Apply revision"
+                : state.pathMode ? "Place path" : state.shapeRepeat.active() ? "Place group" : "Place shape";
         placeShape.primary = true;
         placeShape.centerLabel = true;
-        placeShape.enabled = () -> builds.canPlaceShape() && placementStatus.get()
+        placeShape.enabled = () -> state.shapeConflict != null || builds.canPlaceShape() && placementStatus.get()
             .isEmpty();
         shape = add(new ShapeInspector(state, input, clipboard, palette, placeShape));
         placeShape.disabledHelp = () -> {
