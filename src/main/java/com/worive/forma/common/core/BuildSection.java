@@ -16,6 +16,8 @@ public final class BuildSection {
     public static final int MAX_BLOCKS = 8192;
     private static final int EDGE = 30_000_000;
     private final BlockClipboard source;
+    private final Map<BlockVariant, Integer> counts;
+    private final Map<BlockVariant, BlockVariant> substitutions;
 
     public BuildSection(BlockClipboard source) {
         if (source == null || source.extent == null)
@@ -27,27 +29,76 @@ public final class BuildSection {
         BlockPos extent = source.extent;
         Set<BlockPos> seen = new HashSet<>();
         List<Cell> occupied = new ArrayList<>();
+        Map<BlockVariant, Integer> counts = new LinkedHashMap<>();
         for (Cell cell : source.cells) {
             BlockPos p = cell.offset;
             if (p == null || p.x < 0 || p.y < 0 || p.z < 0 || p.x > extent.x || p.y > extent.y || p.z > extent.z)
                 throw new IllegalArgumentException("Block outside section extent");
             if (!seen.add(p)) throw new IllegalArgumentException("Duplicate section offset " + p);
             BlockVariant block = cell.block;
-            if (block == null || block.registry()
-                .isBlank() || block.metadata() < 0 || block.metadata() > 15)
-                throw new IllegalArgumentException("Invalid section block " + block);
+            validate(block);
             if ("minecraft:air".equals(block.registry())) continue;
             if (occupied.size() == MAX_BLOCKS)
                 throw new IllegalArgumentException("Section exceeds " + MAX_BLOCKS + " blocks");
             occupied.add(cell);
+            counts.merge(block, 1, Integer::sum);
         }
         if (occupied.isEmpty()) throw new IllegalArgumentException("Section contains no blocks");
         this.source = occupied.size() == source.cells.size() ? source
             : new BlockClipboard(extent, occupied, source.region);
+        this.counts = Collections.unmodifiableMap(counts);
+        this.substitutions = Map.of();
+    }
+
+    private BuildSection(BuildSection template, Map<BlockVariant, BlockVariant> substitutions) {
+        source = template.source;
+        counts = template.counts;
+        this.substitutions = Collections.unmodifiableMap(substitutions);
+    }
+
+    private static void validate(BlockVariant block) {
+        if (block == null || block.registry()
+            .isBlank() || block.metadata() < 0 || block.metadata() > 15)
+            throw new IllegalArgumentException("Invalid section block " + block);
     }
 
     public BlockClipboard source() {
         return source;
+    }
+
+    /** Original variant counts in first-occurrence order for one bay. */
+    public Map<BlockVariant, Integer> counts() {
+        return counts;
+    }
+
+    public Map<BlockVariant, BlockVariant> substitutions() {
+        return substitutions;
+    }
+
+    public BlockVariant output(BlockVariant original) {
+        if (!counts.containsKey(original)) throw new IllegalArgumentException("Unknown section material " + original);
+        return substitutions.getOrDefault(original, original);
+    }
+
+    public BuildSection withMaterial(BlockVariant original, BlockVariant output) {
+        if (output(original).equals(output)) return this;
+        Map<BlockVariant, BlockVariant> next = new LinkedHashMap<>(substitutions);
+        next.put(original, output);
+        return withMaterials(next);
+    }
+
+    /** Replace all overrides. Each mapping applies directly to the original clipboard variant. */
+    public BuildSection withMaterials(Map<BlockVariant, BlockVariant> substitutions) {
+        if (substitutions == null) throw new IllegalArgumentException("Missing section substitutions");
+        Map<BlockVariant, BlockVariant> next = new LinkedHashMap<>();
+        substitutions.forEach((original, output) -> {
+            if (!counts.containsKey(original))
+                throw new IllegalArgumentException("Unknown section material " + original);
+            validate(output);
+            if ("minecraft:air".equals(output.registry())) throw new IllegalArgumentException("Cannot substitute air");
+            if (!original.equals(output)) next.put(original, output);
+        });
+        return this.substitutions.equals(next) ? this : new BuildSection(this, next);
     }
 
     private BlockPos origin(BlockPos pin, ShapeRepeat repeat, int index) {
@@ -100,7 +151,7 @@ public final class BuildSection {
         for (int i = 0; i < repeat.count(); i++) {
             if (i + 1 == repeat.opening()) continue;
             BlockPos base = origin(pin, repeat, i);
-            for (Cell cell : source.cells) result.put(base.add(cell.offset), cell.block);
+            for (Cell cell : source.cells) result.put(base.add(cell.offset), output(cell.block));
         }
         return Collections.unmodifiableMap(result);
     }

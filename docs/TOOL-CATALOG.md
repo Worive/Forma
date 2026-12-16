@@ -17,7 +17,7 @@ Right-click a result to pin or unpin it. In **All Tools**, **Ctrl+Enter** also t
 
 Hold right-click with **Magic Wand** to preview connected blocks. Drag to include more materials. Hold **Shift** to add, **Alt** to subtract or both to intersect. Release to select.
 
-Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) with its materials and reopen the group later.
+Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) and reopen the group later. Under **Materials**, point at a source block to highlight its copies and choose a replacement for the whole group. Detached bays keep their own blocks.
 
 Reopen a complete group and choose **Detach bay…** to [keep a bay in place for independent editing](PLAYER-GUIDE.md#detach-a-bay-for-custom-work).
 

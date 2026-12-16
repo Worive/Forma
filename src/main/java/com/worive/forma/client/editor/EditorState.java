@@ -1154,6 +1154,9 @@ public final class EditorState {
         detachBay = 0;
         if (section != null) {
             section = null;
+            sectionHighlight = null;
+            previousMaterials.clear();
+            nextMaterials.clear();
             shapeRepeat = previousRepeat;
             clipShapeToSelection = previousClip;
         }
@@ -1232,6 +1235,20 @@ public final class EditorState {
         return shapeRepeat.bayBounds(first, detachBay);
     }
 
+    public BlockVariant sectionHighlight;
+    private final ArrayDeque<BuildSection> previousMaterials = new ArrayDeque<>();
+    private final ArrayDeque<BuildSection> nextMaterials = new ArrayDeque<>();
+
+    public boolean canNavigateMaterials(boolean back) {
+        return editingSection() && !detaching() && !(back ? previousMaterials : nextMaterials).isEmpty();
+    }
+
+    public void navigateMaterials(boolean back) {
+        if (!canNavigateMaterials(back)) return;
+        (back ? nextMaterials : previousMaterials).addLast(section);
+        section = (back ? previousMaterials : nextMaterials).removeLast();
+    }
+
     private BuildSection section;
     private ShapeRepeat previousRepeat;
     private boolean previousClip;
@@ -1249,23 +1266,41 @@ public final class EditorState {
         return summary;
     }
 
+    public void changeSectionMaterial(BlockVariant source, BlockVariant replacement) {
+        if (section != null && !detaching()) updateSection(section.withMaterial(source, replacement));
+    }
+
+    public void resetSectionMaterials() {
+        if (section != null && !detaching()) updateSection(section.withMaterials(Map.of()));
+    }
+
+    private void updateSection(BuildSection changed) {
+        if (changed == section) return;
+        if (previousMaterials.size() == 64) previousMaterials.removeFirst();
+        previousMaterials.addLast(section);
+        nextMaterials.clear();
+        // Restoring the saved palette must make the group eligible for detachment again.
+        BuildSection saved = reopened == null ? null : reopened.section();
+        section = saved != null && saved.source() == changed.source()
+            && saved.substitutions()
+                .equals(changed.substitutions()) ? saved : changed;
+    }
+
     void setSection(BuildSection value) {
         section = value;
         if (value == null) return;
         previousRepeat = shapeRepeat;
         previousClip = clipShapeToSelection;
         BlockPos size = value.source().extent;
-        long count = value.source().cells.stream()
-            .map(c -> c.block)
-            .distinct()
-            .count();
+        int count = value.counts()
+            .size();
         summary = (size.x + 1) + " × "
             + (size.y + 1)
             + " × "
             + (size.z + 1)
             + " · "
             + count
-            + (count == 1 ? " material" : " materials");
+            + (count == 1 ? " source material" : " source materials");
     }
 
     void protectSectionSource(BlockPos origin) {

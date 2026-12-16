@@ -7,8 +7,8 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,9 +25,19 @@ import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.ShapeRepeat;
 
 /** A self-contained section template. Resolve the saved variants against the current world before use. */
-record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat) {
+record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
+    Map<BlockVariant, BlockVariant> substitutions) {
+
+    SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat) {
+        this(source, pin, repeat, Map.of());
+    }
+
+    SectionRecipe {
+        substitutions = Map.copyOf(substitutions);
+    }
 
     static final String PREFIX = "S1:";
+    private static final String SUBSTITUTED = "S2:";
     private static final int MAX_CELLS = BuildSection.MAX_BLOCKS;
     private static final int MAX_BYTES = 256 * 1024;
     private static final BlockPos ZERO = new BlockPos(0, 0, 0);
@@ -56,15 +66,23 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat) {
         }
         Set<BlockPos> offsets = new HashSet<>();
         for (BlockClipboard.Cell cell : source.cells) {
-            BlockVariant block = cell.block;
-            if (!inside(cell.offset, extent) || !offsets.add(cell.offset)
-                || block == null
-                || block.metadata() < 0
-                || block.metadata() > 15) return false;
-            String name = block.registry();
-            if (name.length() > 256 || name.isBlank() || name.equals("minecraft:air")) return false;
+            if (!inside(cell.offset, extent) || !offsets.add(cell.offset) || !valid(cell.block)) return false;
+        }
+        for (var entry : substitutions.entrySet()) {
+            if (!valid(entry.getValue()) || entry.getKey()
+                .equals(entry.getValue())) return false;
         }
         return true;
+    }
+
+    private static boolean valid(BlockVariant block) {
+        if (block == null || block.metadata() < 0 || block.metadata() > 15) return false;
+        String name = block.registry();
+        return name.length() <= 256 && !name.isBlank() && !name.equals("minecraft:air");
+    }
+
+    static boolean matches(String text) {
+        return text != null && (text.startsWith(PREFIX) || text.startsWith(SUBSTITUTED));
     }
 
     private static boolean inside(BlockPos pos, BlockPos extent) {
@@ -94,7 +112,7 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat) {
                 write(out, box.cornerB);
             }
             out.writeShort(source.cells.size());
-            Map<BlockVariant, Integer> palette = new HashMap<>();
+            Map<BlockVariant, Integer> palette = new LinkedHashMap<>();
             BlockPos previous = ZERO;
             for (BlockClipboard.Cell cell : source.cells) {
                 // Consecutive cells often share a stride. Define each palette entry on first use.
@@ -104,21 +122,33 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat) {
                 if (index == null) {
                     out.writeShort(palette.size());
                     palette.put(cell.block, palette.size());
-                    out.writeUTF(cell.block.registry());
-                    out.writeByte(cell.block.metadata());
+                    write(out, cell.block);
                 } else out.writeShort(index);
                 if (out.size() > MAX_BYTES || bytes.size() > BuildRequest.PlaceShape.MAX_RECIPE) return "";
+            }
+            if (!substitutions.isEmpty()) {
+                // S2 appends replacements in original palette order, keeping merges and swaps reversible.
+                if (!palette.keySet()
+                    .containsAll(substitutions.keySet())) return "";
+                out.writeShort(substitutions.size());
+                for (var entry : palette.entrySet()) {
+                    BlockVariant replacement = substitutions.get(entry.getKey());
+                    if (replacement == null) continue;
+                    out.writeShort(entry.getValue());
+                    write(out, replacement);
+                    if (out.size() > MAX_BYTES) return "";
+                }
             }
         } catch (IOException invalid) {
             return "";
         }
-        String text = PREFIX + Base64.getEncoder()
+        String text = (substitutions.isEmpty() ? PREFIX : SUBSTITUTED) + Base64.getEncoder()
             .encodeToString(bytes.toByteArray());
         return text.length() <= BuildRequest.PlaceShape.MAX_RECIPE ? text : "";
     }
 
     static SectionRecipe decode(String text) {
-        if (text == null || text.length() > BuildRequest.PlaceShape.MAX_RECIPE || !text.startsWith(PREFIX)) return null;
+        if (!matches(text) || text.length() > BuildRequest.PlaceShape.MAX_RECIPE) return null;
         Inflater inflater = new Inflater();
         try {
             String payload = text.substring(PREFIX.length());
@@ -151,16 +181,41 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat) {
                 offset = offset.add(read(in));
                 int index = in.readUnsignedShort();
                 if (index > palette.size()) return null;
-                if (index == palette.size()) palette.add(new BlockVariant(in.readUTF(), in.readUnsignedByte()));
+                if (index == palette.size()) palette.add(readVariant(in));
                 cells.add(new BlockClipboard.Cell(offset, palette.get(index)));
             }
-            SectionRecipe recipe = new SectionRecipe(new BlockClipboard(extent, cells, region), pin, repeat);
+            Map<BlockVariant, BlockVariant> substitutions = new LinkedHashMap<>();
+            if (text.startsWith(SUBSTITUTED)) {
+                int size = in.readUnsignedShort();
+                if (size == 0 || size > palette.size() || new HashSet<>(palette).size() != palette.size()) return null;
+                int previous = -1;
+                for (int i = 0; i < size; i++) {
+                    int index = in.readUnsignedShort();
+                    if (index <= previous || index >= palette.size()) return null;
+                    substitutions.put(palette.get(index), readVariant(in));
+                    previous = index;
+                }
+            }
+            SectionRecipe recipe = new SectionRecipe(
+                new BlockClipboard(extent, cells, region),
+                pin,
+                repeat,
+                substitutions);
             return in.available() == 0 && recipe.valid() ? recipe : null;
         } catch (IOException | IllegalArgumentException | DataFormatException invalid) {
             return null;
         } finally {
             inflater.end();
         }
+    }
+
+    private static void write(DataOutputStream out, BlockVariant block) throws IOException {
+        out.writeUTF(block.registry());
+        out.writeByte(block.metadata());
+    }
+
+    private static BlockVariant readVariant(DataInputStream in) throws IOException {
+        return new BlockVariant(in.readUTF(), in.readUnsignedByte());
     }
 
     private static void write(DataOutputStream out, BlockPos pos) throws IOException {

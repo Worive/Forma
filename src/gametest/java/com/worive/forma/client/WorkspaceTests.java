@@ -5349,6 +5349,217 @@ public final class WorkspaceTests {
             helper.assertBlockPresent(y == 3 - Math.abs(2 - x) ? expected : Blocks.air, x, y, z);
     }
 
+    @GameTest(timeoutTicks = 1500)
+    public static void sectionMaterials(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos pin = platform.at(0, 0);
+        Cuboid region = new Cuboid(pin, pin.add(new BlockPos(15, 5, 0)));
+        WorldServer world = helper.getWorld();
+        helper.afterTest(() -> { for (BlockPos p : region) world.setBlockToAir(p.x, p.y, p.z); });
+        for (int x = 0; x < 4; x++) for (int y = 1; y <= 6; y++) helper.setBlock(
+            x,
+            y,
+            0,
+            y == 1 || y == 6 ? Blocks.stonebrick : x == 0 || x == 3 ? Blocks.brick_block : Blocks.glass);
+        BlockVariant brick = new BlockVariant("minecraft:brick_block", 0);
+        BlockVariant stone = new BlockVariant("minecraft:stonebrick", 0);
+        BlockVariant birch = new BlockVariant("minecraft:planks", 2);
+        int[] frames = { 0 };
+        var piers = FormaUi
+            .button("pier material", b -> b.help.startsWith("Change ") && b.help.endsWith("minecraft:brick_block · 0"));
+        var beams = FormaUi
+            .button("beam material", b -> b.help.startsWith("Change ") && b.help.endsWith("minecraft:stonebrick · 0"));
+        var wood = FormaUi
+            .button("birch", b -> !b.help.startsWith("Change ") && b.help.endsWith("minecraft:planks · 2"));
+        ClientScenario scenario = lookingDownAtPlatform(helper).client("select a glazed wall bay", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            Material old = state.material;
+            c.afterTest(() -> {
+                state.clearShape();
+                state.selection.clear();
+                state.material = old;
+            });
+            workspace(screen).selectTool(Tool.BOX);
+            state.target = new EditorState.Target(platform.center, "Birch planks", "minecraft:planks", 2);
+            workspace(screen).pickMaterial();
+            state.selection.commit(new Cuboid(pin, pin.add(new BlockPos(3, 5, 0))), false);
+        })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Repeat selection…"))
+            .awaitClient("preview three new bays with glass", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!state.editingSection()) throw new AssertionError(
+                    screen.builds()
+                        .status());
+                state.shapeRepeat = state.shapeRepeat.resized(3);
+                camera(screen).lookAlong(-19, 12);
+                camera(screen).frame(List.of(region), null);
+                if (state.affected != 72) throw new AssertionError("Waiting for all copies");
+            })
+            .capture("section-source")
+            .click(piers);
+        type(scenario, "glowstone").key(Keyboard.KEY_DOWN, '\0')
+            .awaitClient("hover changes only the preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Workspace ui = workspace(screen);
+                if (!ui.sectionPreview()
+                    .output(brick)
+                    .registry()
+                    .equals("minecraft:glowstone")
+                    || !state(screen).section()
+                        .substitutions()
+                        .isEmpty()
+                    || ++frames[0] < 10) throw new AssertionError("Waiting for temporary output");
+            })
+            .capture("section-hover")
+            .escape()
+            .client("cancel leaves source untouched", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!state(screen).section()
+                    .substitutions()
+                    .isEmpty() || workspace(screen).input.popupOpen()) throw new AssertionError("Unexpected change");
+            })
+            .click(piers)
+            .click(wood)
+            .click(beams)
+            .click(wood)
+            .awaitClient("keep both rows when outputs match", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.section()
+                    .output(brick)
+                    .equals(birch)
+                    || !state.section()
+                        .output(stone)
+                        .equals(birch))
+                    throw new AssertionError("Missing assignment");
+            })
+            .click(FormaUi.help("undo material", "Undo material change"))
+            .client("undo only the beams", c -> {
+                var section = state(c.screen(EditorScreen.class)).section();
+                if (!section.output(stone)
+                    .equals(stone)
+                    || !section.output(brick)
+                        .equals(birch))
+                    throw new AssertionError("Wrong palette undo");
+            })
+            .click(FormaUi.help("redo material", "Redo material change"))
+            .click(FormaUi.label("Reset all"))
+            .client("restore the selection palette", c -> {
+                if (!state(c.screen(EditorScreen.class)).section()
+                    .substitutions()
+                    .isEmpty()) throw new AssertionError("Incomplete reset");
+            })
+            .click(FormaUi.help("undo reset", "Undo material change"))
+            .capture("section-merged")
+            .client("point at just the original stone courses", c -> {
+                Point point = FormaUi.centerOfHelp("Change Stone Bricks across the group")
+                    .apply(c.mainWindow());
+                LwjglInput.move(c.screen(), point.x, point.y);
+            })
+            .awaitClient("identify the courses after merging", c -> {
+                if (!stone.equals(state(c.screen(EditorScreen.class)).sectionHighlight))
+                    throw new AssertionError("Missing highlight");
+            })
+            .capture("section-highlight")
+            .click(FormaUi.label("Place group"))
+            .awaitClient("placement confirmed", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).editingSection()) throw new AssertionError(
+                    screen.builds()
+                        .status());
+                state(screen).selection.clear();
+            })
+            .server("verify every new block and original", () -> {
+                for (int x = 0; x < 16; x++) for (int y = 1; y <= 6; y++) {
+                    boolean beam = y == 1 || y == 6;
+                    boolean glass = !beam && (x % 4 == 1 || x % 4 == 2);
+                    helper.assertBlockPresent(
+                        glass ? Blocks.glass : x >= 4 ? Blocks.planks : beam ? Blocks.stonebrick : Blocks.brick_block,
+                        x,
+                        y,
+                        0);
+                    if (world.getBlockMetadata(pin.x + x, pin.y + y - 1, pin.z) != (glass || x < 4 ? 0 : 2))
+                        throw new AssertionError("Variant mismatch");
+                }
+            })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .awaitClient("reopen the merged palette", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!state(screen).revisingShape || state(screen).section()
+                    .substitutions()
+                    .size() != 2) throw new AssertionError("Missing saved palette");
+                camera(screen).frame(List.of(region), null);
+            })
+            .click(FormaUi.label("Detach bay…"))
+            .click(FormaUi.label("Detach bay"))
+            .awaitClient(
+                "release middle bay",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).shapePinned())
+                        throw new AssertionError("Waiting for detach");
+                })
+            .server("customize the released window", () -> helper.setBlock(8, 3, 0, Blocks.gold_block))
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .awaitClient("only two bays still linked", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).affected != 48 || state(screen).detachedBounds() == null)
+                    throw new AssertionError("Waiting for released bay");
+                camera(screen).lookAlong(-19, 12);
+                camera(screen).frame(List.of(region), null);
+            })
+            .click(FormaUi.help("restore lintels", "Restore Stone Bricks in this group"))
+            .resizeWindow(960, 540)
+            .awaitClient("only the lintels follow the original again", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!state.section()
+                    .output(brick)
+                    .equals(birch)
+                    || !state.section()
+                        .output(stone)
+                        .equals(stone))
+                    throw new AssertionError("Merged the rows");
+                camera(screen).frame(List.of(region), null);
+            })
+            .capture("section-split")
+            .client("compare the existing group", c -> holdOriginal(c, true))
+            .capture("section-before")
+            .client("resume the revised preview", c -> holdOriginal(c, false))
+            .click(FormaUi.label("Apply revision"))
+            .awaitClient("finish revision", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).shapePinned()) throw new AssertionError(
+                    screen.builds()
+                        .status());
+                workspace(screen).selectTool(Tool.BOX);
+                camera(screen).frame(List.of(region), null);
+                if (++frames[0] < 23) throw new AssertionError("Rendering");
+            })
+            .server("released bay and hand edit survive palette change", () -> {
+                helper.assertBlockPresent(Blocks.gold_block, 8, 3, 0);
+                helper.assertBlockPresent(Blocks.planks, 8, 6, 0);
+                for (int x : new int[] { 4, 12 }) {
+                    helper.assertBlockPresent(Blocks.stonebrick, x, 6, 0);
+                    helper.assertBlockPresent(Blocks.planks, x, 2, 0);
+                    helper.assertBlockPresent(Blocks.glass, x + 1, 2, 0);
+                }
+            })
+            .capture("section-result")
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.help("undo revision", "Undo the last edit"))
+            .awaitServer("recover the previous look", () -> {
+                for (int x : new int[] { 4, 12 }) helper.assertBlockPresent(Blocks.planks, x, 6, 0);
+                helper.assertBlockPresent(Blocks.gold_block, 8, 3, 0);
+            })
+            .succeed();
+    }
+
     @GameTest(timeoutTicks = 1200)
     public static void repeatSelection(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);

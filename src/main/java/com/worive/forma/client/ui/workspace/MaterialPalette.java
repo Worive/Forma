@@ -36,6 +36,7 @@ import com.worive.forma.common.api.BuildRequest.Fill;
 import com.worive.forma.common.api.BuildRequest.Formula;
 import com.worive.forma.common.api.OutputPattern;
 import com.worive.forma.common.core.BlockVariant;
+import com.worive.forma.common.core.BuildSection;
 import com.worive.forma.common.core.Expression;
 
 final class MaterialPalette extends Widget {
@@ -431,13 +432,33 @@ final class MaterialPalette extends Widget {
         return found == null ? block.registry() + ":" + block.metadata() : found.name;
     }
 
+    void openSectionMaterial(BlockVariant source) {
+        BuildSection section = state.section();
+        open(
+            blockName(source),
+            () -> resolve(section.output(source)),
+            value -> { if (state.section() == section) state.changeSectionMaterial(source, value.block()); },
+            this::validDesignMaterial);
+        if (canBrowse()) browse = new Browse(false, source);
+    }
+
+    BuildSection previewSection() {
+        Material candidate = browse == null ? null : browse.shown;
+        if (browse == null || browse.source == null || candidate == null || browse.section != state.section())
+            return state.section();
+        if (browse.preview == null || !browse.preview.output(browse.source)
+            .equals(candidate.block())) browse.preview = browse.section.withMaterial(browse.source, candidate.block());
+        return browse.preview;
+    }
+
     void openTrim(String title) {
-        open(title, () -> state.shapeTrim, value -> state.shapeTrim = value, this::validTrim);
+        open(title, () -> state.shapeTrim, value -> state.shapeTrim = value, this::validDesignMaterial);
         if (canBrowse()) browse = new Browse(true);
     }
 
-    boolean validTrim(Material material) {
-        return !material.blockEntity && material.metadata >= 0
+    boolean validDesignMaterial(Material material) {
+        return !material.blockEntity && !"minecraft:air".equals(material.registry)
+            && material.metadata >= 0
             && material.metadata <= 15
             && byVariant.containsKey(material.block());
     }
@@ -498,6 +519,7 @@ final class MaterialPalette extends Widget {
     Material preview(int x, int y, long now) {
         if (browse == null) return null;
         if (state.tool != browse.tool || !canBrowse()
+            || state.section() != browse.section
             || state.selection.revision() != browse.selection
             || state.material != browse.original
             || state.generating() && !state.expression()
@@ -527,9 +549,18 @@ final class MaterialPalette extends Widget {
         private final boolean trim;
         private final Material listed;
 
+        private final BlockVariant source;
+        private final BuildSection section = state.section();
+        private BuildSection preview;
+
         Browse(boolean trim) {
+            this(trim, null);
+        }
+
+        Browse(boolean trim, BlockVariant source) {
+            this.source = source;
             this.trim = trim;
-            Material selected = trim || tool == Tool.RECOLOR ? current.get() : original;
+            Material selected = trim || source != null || tool == Tool.RECOLOR ? current.get() : original;
             listed = selected == null ? null : byVariant.get(selected.block());
         }
 
@@ -561,7 +592,7 @@ final class MaterialPalette extends Widget {
             lastY = y;
             focused = key;
             Material next = pointer ? hover : key;
-            if (trim && next != null && !validTrim(next)) next = null;
+            if ((trim || source != null) && next != null && !validDesignMaterial(next)) next = null;
             if (next != pending) {
                 pending = next;
                 since = now;

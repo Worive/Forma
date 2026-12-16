@@ -28,6 +28,7 @@ import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.Brush.FaceBlock;
+import com.worive.forma.common.core.BuildSection;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Measure;
 
@@ -313,7 +314,7 @@ public final class ViewportTools {
     }
 
     public void drawFeedback(MovingObjectPosition hit, int x, int y, boolean over, boolean popupOpen,
-        Material candidate, boolean previewingTrim) {
+        Material candidate, boolean previewingTrim, BuildSection section) {
         if (state.wand != null) state.wand.refresh(state.selection);
         boolean guided = guided();
         state.guides.hover = over && guided ? aim(hit, x, y) : null;
@@ -330,7 +331,8 @@ public final class ViewportTools {
             scene.inspectShape(
                 shaping && !state.detaching() ? shapePoint : null,
                 candidate == null || previewingTrim ? state.material : candidate,
-                !state.supportsTrim() ? null : previewingTrim && candidate != null ? candidate : state.shapeTrim);
+                !state.supportsTrim() ? null : previewingTrim && candidate != null ? candidate : state.shapeTrim,
+                section);
         }
         boolean measuring = !placing && state.tool == Tool.INSPECT && state.measuring;
         scene.inspectMeasure(measuring ? shownPins(x, y, popupOpen) : List.of());

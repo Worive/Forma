@@ -41,6 +41,7 @@ final class ShapeInspector extends Widget {
     private static final int LABEL_WIDTH = 76;
 
     private final EditorState state;
+    private final SectionMaterials sectionMaterials;
     private final Input input;
     private final Button shapeMode;
     private final Button pathMode;
@@ -95,6 +96,7 @@ final class ShapeInspector extends Widget {
         Button placeButton) {
         this.state = state;
         this.input = input;
+        sectionMaterials = add(new SectionMaterials(state, palette));
         shapeMode = mode("Shape", false);
         pathMode = mode("Path", true);
         curve = new Choice<>(
@@ -147,7 +149,7 @@ final class ShapeInspector extends Widget {
                 () -> palette.openTrim(trimLabel()),
                 () -> state.shapeTrim,
                 "Choose a separate block for the arch curve or wall trim",
-                value -> palette.validTrim(value),
+                value -> palette.validDesignMaterial(value),
                 value -> state.shapeTrim = value));
         trim.face = Face.SMALL;
         trim.label = () -> state.shapeTrim == null ? "Inherit" : state.shapeTrim.name;
@@ -429,7 +431,9 @@ final class ShapeInspector extends Widget {
     }
 
     private int sectionHeight() {
-        return SECTION + STEP + ((state.shapeRepeat.active() ? 3 : 1) + (state.detachable() ? 1 : 0)) * STEP;
+        return sectionMaterials.height() + SECTION
+            + STEP
+            + ((state.shapeRepeat.active() ? 3 : 1) + (state.detachable() ? 1 : 0)) * STEP;
     }
 
     int contentHeight() {
@@ -456,6 +460,7 @@ final class ShapeInspector extends Widget {
             return;
         }
 
+        sectionMaterials.visible = false;
         trim.visible = resetTrim.visible = state.supportsTrim();
         detach.visible = detachNumber.visible = false;
         if (state.detaching()) {
@@ -615,7 +620,8 @@ final class ShapeInspector extends Widget {
         type.menu.visible = fill.menu.visible = anchor.menu.visible = curve.menu.visible = false;
         invalidSize = false;
         repeat.visible = true;
-        layoutRepeat(x, top + SECTION + STEP, width, STEP, viewport, true);
+        int bottom = layoutRepeat(x, top + SECTION + STEP, width, STEP, viewport, true);
+        sectionMaterials.layout(x, bottom, width);
         bounds = new Rect(x, top, width, sectionHeight());
     }
 

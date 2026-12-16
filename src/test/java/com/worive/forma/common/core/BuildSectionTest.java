@@ -2,9 +2,11 @@ package com.worive.forma.common.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +27,78 @@ public class BuildSectionTest {
     private static final Cell ACCENT = new Cell(new BlockPos(1, 2, 0), WOOL);
     private static final BuildSection SECTION = new BuildSection(
         new BlockClipboard(EXTENT, List.of(STONE, AIR, ACCENT)));
+
+    @Test
+    public void countsOriginalVariantsOncePerBayInClipboardOrder() {
+        BlockVariant white = new BlockVariant("minecraft:wool", 0);
+        BuildSection section = new BuildSection(
+            new BlockClipboard(
+                EXTENT,
+                List.of(ACCENT, STONE, new Cell(EXTENT, WOOL), new Cell(new BlockPos(1, 0, 0), white))));
+        assertEquals(
+            List.of(WOOL, STONE.block, white),
+            List.copyOf(
+                section.counts()
+                    .keySet()));
+        assertEquals(Map.of(WOOL, 2, STONE.block, 1, white, 1), section.counts());
+        assertThrows(UnsupportedOperationException.class, section.counts()::clear);
+    }
+
+    @Test
+    public void mergedMaterialsRemainIndependentlyEditableAndSwapAcrossBays() {
+        BuildSection merged = SECTION.withMaterial(STONE.block, WOOL);
+        BuildSection swapped = merged.withMaterial(WOOL, STONE.block);
+        assertSame(SECTION.source(), swapped.source());
+        assertEquals(SECTION.counts(), merged.counts());
+        assertEquals(STONE.block, SECTION.output(STONE.block));
+        assertEquals(
+            List.of(WOOL, WOOL),
+            List.copyOf(
+                merged.cells(PIN, ShapeRepeat.SINGLE, 256, 2)
+                    .values()));
+        ShapeRepeat repeat = new ShapeRepeat(2, Direction.EAST, 0);
+        assertEquals(
+            List.of(WOOL, STONE.block, WOOL, STONE.block),
+            List.copyOf(
+                swapped.cells(PIN, repeat, 256, 4)
+                    .values()));
+        assertEquals(
+            merged.substitutions(),
+            swapped.withMaterial(WOOL, WOOL)
+                .substitutions());
+        assertSame(merged, merged.withMaterial(STONE.block, WOOL));
+    }
+
+    @Test
+    public void replacesAllOverridesAndDropsIdentities() {
+        Map<BlockVariant, BlockVariant> changes = new HashMap<>(Map.of(WOOL, STONE.block, STONE.block, STONE.block));
+        BuildSection section = SECTION.withMaterial(STONE.block, WOOL)
+            .withMaterials(changes);
+        assertSame(section, section.withMaterials(changes));
+        changes.clear();
+        assertEquals(Map.of(WOOL, STONE.block), section.substitutions());
+        assertThrows(UnsupportedOperationException.class, section.substitutions()::clear);
+        assertEquals(
+            Map.of(),
+            section.withMaterials(changes)
+                .substitutions());
+    }
+
+    @Test
+    public void rejectsUnknownOriginalsAndInvalidOutputs() {
+        BlockVariant absent = new BlockVariant("minecraft:wool", 0);
+        assertThrows(IllegalArgumentException.class, () -> SECTION.output(absent));
+        assertThrows(IllegalArgumentException.class, () -> SECTION.withMaterial(absent, absent));
+        assertThrows(IllegalArgumentException.class, () -> SECTION.withMaterials(Map.of(absent, WOOL)));
+        assertThrows(IllegalArgumentException.class, () -> SECTION.withMaterial(WOOL, null));
+        for (BlockVariant invalid : List.of(
+            AIR.block,
+            new BlockVariant(" ", 0),
+            new BlockVariant("mod:block", -1),
+            new BlockVariant("mod:block", 16))) {
+            assertThrows(IllegalArgumentException.class, () -> SECTION.withMaterial(WOOL, invalid));
+        }
+    }
 
     @Test
     public void preservesMarginsMaterialsAndOrderAcrossOpening() {

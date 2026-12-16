@@ -63,7 +63,9 @@ final class BuildRecipe {
             state.section()
                 .source(),
             state.shapePin,
-            state.shapeRepeat).encode();
+            state.shapeRepeat,
+            state.section()
+                .substitutions()).encode();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeByte(VERSION);
@@ -112,9 +114,17 @@ final class BuildRecipe {
 
     static ShapeDraft sectionDraft(BlockClipboard source, BlockPos pin, ShapeRepeat repeat, List<Material> materials,
         int height, Set<BlockPos> air) {
-        BuildSection section = new BuildSection(source);
-        Set<BlockVariant> needed = new HashSet<>();
-        for (BlockClipboard.Cell cell : section.source().cells) needed.add(cell.block);
+        return sectionDraft(new BuildSection(source), pin, repeat, materials, height, air);
+    }
+
+    private static ShapeDraft sectionDraft(BuildSection section, BlockPos pin, ShapeRepeat repeat,
+        List<Material> materials, int height, Set<BlockPos> air) {
+        Set<BlockVariant> needed = new HashSet<>(
+            section.counts()
+                .keySet());
+        needed.addAll(
+            section.substitutions()
+                .values());
         for (Material material : materials) if (!material.blockEntity) needed.remove(material.block());
         if (!needed.isEmpty()) throw new IllegalArgumentException(
             "Unavailable section block · " + needed.iterator()
@@ -171,13 +181,12 @@ final class BuildRecipe {
     }
 
     private static ShapeDraft decodeBody(Design model, List<Material> materials, int worldHeight) {
-        if (model.recipe()
-            .startsWith(SectionRecipe.PREFIX)) {
+        if (SectionRecipe.matches(model.recipe())) {
             SectionRecipe recipe = SectionRecipe.decode(model.recipe());
             if (recipe == null) return null;
             try {
                 return sectionDraft(
-                    recipe.source(),
+                    new BuildSection(recipe.source()).withMaterials(recipe.substitutions()),
                     recipe.pin(),
                     recipe.repeat(),
                     materials,

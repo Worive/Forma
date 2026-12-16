@@ -12,6 +12,7 @@ import java.util.Set;
 import org.junit.Test;
 
 import com.worive.forma.common.api.BuildTimeline.Design;
+import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.Cuboid;
@@ -27,6 +28,62 @@ public class BuildRecipeTest {
     private static final Material EDGE = new Material("Brick", "minecraft:brick_block", 0, null);
     private static final BlockPos A = new BlockPos(-16, 77, 32);
     private static final BlockPos B = new BlockPos(18, 80, 40);
+
+    @Test
+    public void savedSectionRequiresExactOriginalAndOutputVariantsAndRestoresEachIndependently() {
+        BlockPos zero = new BlockPos(0, 0, 0), top = new BlockPos(0, 1, 0);
+        Material birch = new Material("Birch", "minecraft:planks", 2, null);
+        var source = new BlockClipboard(
+            top,
+            List.of(new BlockClipboard.Cell(zero, STONE.block()), new BlockClipboard.Cell(top, EDGE.block())));
+        var palette = List.of(STONE, EDGE, birch);
+        var state = new EditorState();
+        BuildRecipe.sectionDraft(source, A, new ShapeRepeat(3, Direction.EAST, 1), palette, 256, Set.of())
+            .restore(state);
+        String original = BuildRecipe.encode(state, 256);
+        assertTrue(original.startsWith("S1:"));
+        state.changeSectionMaterial(EDGE.block(), birch.block());
+        state.changeSectionMaterial(STONE.block(), birch.block());
+        var model = new Design(91, BuildRecipe.encode(state, 256), List.of());
+        assertTrue(
+            model.recipe()
+                .startsWith("S2:"));
+        assertNull(BuildRecipe.decode(model, List.of(STONE, birch), 256));
+        assertNull(
+            BuildRecipe.decode(model, List.of(STONE, EDGE, new Material("Oak", "minecraft:planks", 0, null)), 256));
+        birch.blockEntity = true;
+        assertNull(BuildRecipe.decode(model, palette, 256));
+        birch.blockEntity = false;
+        var reopened = new EditorState();
+        BuildRecipe.decode(model, palette, 256)
+            .restore(reopened);
+        assertEquals("", reopened.detachProblem());
+        assertTrue(
+            reopened.sectionCells(A, 256)
+                .values()
+                .stream()
+                .allMatch(birch.block()::equals));
+        reopened.changeSectionMaterial(STONE.block(), STONE.block());
+        assertFalse(
+            reopened.detachProblem()
+                .isEmpty());
+        assertEquals(
+            STONE.block(),
+            reopened.sectionCells(A, 256)
+                .get(A));
+        assertEquals(
+            birch.block(),
+            reopened.sectionCells(A, 256)
+                .get(A.add(top)));
+        reopened.changeSectionMaterial(STONE.block(), birch.block());
+        assertEquals("", reopened.detachProblem());
+        reopened.resetSectionMaterials();
+        assertEquals(original, BuildRecipe.encode(reopened, 256));
+        assertEquals(
+            EDGE.block(),
+            reopened.sectionCells(A, 256)
+                .get(A.add(top)));
+    }
 
     @Test
     public void versionOneAlwaysRestoresASingleShape() {

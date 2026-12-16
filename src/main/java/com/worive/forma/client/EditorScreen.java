@@ -590,14 +590,17 @@ final class EditorScreen extends GuiScreen {
         boolean over = hadFocus && !transform.dragging()
             && workspace.pointsAtWorld(metrics.logicalX(x), metrics.logicalY(y));
         MovingObjectPosition hit = camera.dragging() ? camera.dragHit() : over ? scene.traceBlock(x, y) : null;
+        var candidate = workspace
+            .materialPreview(metrics.logicalX(x), metrics.logicalY(y), System.nanoTime() / 1_000_000);
         tools.drawFeedback(
             hit,
             x,
             y,
             over,
             workspace.input.popupOpen(),
-            workspace.materialPreview(metrics.logicalX(x), metrics.logicalY(y), System.nanoTime() / 1_000_000),
-            workspace.previewingTrim());
+            candidate,
+            workspace.previewingTrim(),
+            workspace.sectionPreview());
     }
 
     void reloadAssets() {

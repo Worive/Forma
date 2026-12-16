@@ -79,6 +79,89 @@ public class WorkspaceTest {
         VERSION);
 
     @Test
+    public void sectionRowsPageByOriginalVariantAndRemainAccessibleWhenMerged() {
+        List<Material> wool = new ArrayList<>();
+        List<BlockClipboard.Cell> cells = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            Material m = new Material("Wool " + i, "minecraft:wool", i, null);
+            wool.add(m);
+            cells.add(new BlockClipboard.Cell(new BlockPos(0, i, 0), m.block()));
+        }
+        var ui = new Workspace(
+            new Host(),
+            state,
+            builds,
+            world,
+            wool,
+            preferences,
+            Collections.emptyList(),
+            null,
+            VERSION);
+        BlockPos top = new BlockPos(0, 6, 0);
+        state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), top), false);
+        backend.result = new BuildResult("Copied", BuildTimeline.EMPTY, new BlockClipboard(top, cells));
+        builds.repeatSelection(wool, () -> true, () -> ui.selectTool(Tool.SHAPE), bounds -> {});
+        ui.layout(1920, 1080);
+        assertEquals(1, controls(ui, label("Wool 0")).size());
+        assertTrue(controls(ui, label("Wool 5")).isEmpty());
+        clickControl(ui, help("Next section materials"), 0);
+        ui.layout(1920, 1080);
+        assertEquals(1, controls(ui, label("Wool 6")).size());
+        state.changeSectionMaterial(
+            wool.get(5)
+                .block(),
+            wool.get(6)
+                .block());
+        ui.layout(1920, 1080);
+        assertEquals(2, controls(ui, label("Wool 6")).size());
+        clickControl(ui, help("Restore Wool 5 in this group"), 0);
+        ui.layout(1920, 1080);
+        assertTrue(
+            state.section()
+                .substitutions()
+                .isEmpty());
+        clickControl(ui, help("Previous section materials"), 0);
+        ui.layout(1920, 1080);
+        assertTrue(controls(ui, label("Wool 5")).isEmpty());
+    }
+
+    @Test
+    public void paletteHistoryStopsAtTheDraftEvenWithWorldHistoryAndClearsOnCancel() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        state.selection.commit(new Cuboid(zero, zero), false);
+        var timeline = new BuildTimeline(List.of(new BuildTimeline.Entry("Fill", 2)), 1, -1);
+        var clip = new BlockClipboard(zero, List.of(new BlockClipboard.Cell(zero, material.block())));
+        backend.result = new BuildResult("Copied", timeline, clip);
+        builds.repeatSelection(List.of(material), () -> true, () -> workspace.selectTool(Tool.SHAPE), bounds -> {});
+        assertTrue(state.editingSection());
+        BuildRequest copy = backend.last;
+        state.changeSectionMaterial(material.block(), bricks.block());
+        state.changeSectionMaterial(material.block(), bricks.block());
+        workspace.undo();
+        assertTrue(
+            state.section()
+                .substitutions()
+                .isEmpty());
+        workspace.undo();
+        assertSame(copy, backend.last);
+        workspace.redo();
+        assertEquals(
+            bricks.block(),
+            state.section()
+                .output(material.block()));
+        workspace.undo();
+        state.changeSectionMaterial(material.block(), mossy.block());
+        assertFalse(state.canNavigateMaterials(false));
+        workspace.redo();
+        assertSame(copy, backend.last);
+        state.clearShape();
+        builds.repeatSelection(List.of(material), () -> true, () -> workspace.selectTool(Tool.SHAPE), bounds -> {});
+        assertTrue(state.editingSection());
+        assertFalse(state.canNavigateMaterials(true));
+        assertFalse(state.canNavigateMaterials(false));
+    }
+
+    @Test
     public void rapidEditsKeepOnlyCurrentActionAndLeaveUnrelatedNoticesAlone() {
         Toasts notices = new Toasts();
         notices.push(Toasts.Kind.SUCCESS, "Saved schematic", null, null);

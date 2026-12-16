@@ -85,7 +85,11 @@ For a reusable group, turn off clipping, masks, symmetry and settling. The group
 
 Select one finished section, such as a brick pier with a stone lintel. Choose **Edit → Repeat selection…**. Two copies appear beside the original. Drag the arrows to move them, adjust **Repeat**, direction and **Gap**, then choose **Place group**. The count excludes the original. Empty spaces in the section leave existing blocks untouched.
 
-Your clipboard stays intact. The group saves a snapshot, so later edits to the source won’t change the copies. Use **Edit → Saved builds… → Reopen** to change the number of copies or leave a bay open. Undo rolls back the whole revision.
+**Try another palette.** Under **Materials**, hover over a row or focus it with **Tab** to highlight that part of every linked copy. The count excludes the source, open bays and detached bays. Click the row and hover over blocks to preview a change. Choose a block to keep it in the draft or press **Esc** to leave that row alone. You can also drop a swatch onto a row.
+
+For example, try birch planks for both the brick piers and stone lintels. The original swatches stay separate. Use the curved arrow on the stone row to restore only the lintels, or **Reset all** to return to the captured palette. While editing the section, **Undo** and **Redo** step through draft material changes. Use **Edit → Undo world edit** for a placed build.
+
+Your clipboard stays intact. The group saves a snapshot, so later edits to the source won’t change the copies. Use **Edit → Saved builds… → Reopen** to change materials, adjust the number of copies or leave a bay open. Hold the comparison key to see the placed blocks before you apply the revision. Undo rolls back the whole revision.
 
 Choose up to 8,192 ordinary blocks available in the palette. Complex sections can exceed the save limit. Remove entities and blocks with stored data first. Turn off masks, symmetry and settling. Sections keep their orientation.
 
@@ -138,7 +142,7 @@ If a file contains an unsupported block variant, hover over its entry to see the
 
 ## Undo and backups
 
-- **Wrong selection?** Use **Select → Undo selection**. For path pins and Recolor drafts, **Ctrl+Z** can undo a draft change. Choose **Edit → Undo world edit** to target the world explicitly.
+- **Wrong selection?** Use **Select → Undo selection**. For section materials, path pins and Recolor drafts, **Ctrl+Z** can undo a draft change. Choose **Edit → Undo world edit** to target the world explicitly.
 - **Unsure which edit to undo?** In **History**, use the frame button to look at an edit. Clicking the row itself can undo or redo several steps. Read the count first.
 - **Revision blocked?** Choose **Show block** to inspect the first changed or unloaded position. **Resume preview** returns to your draft. Cancel the revision to leave the world as it is.
 - **Job still running?** Use **Stop Job** when available. Completed writes remain in the world. Check History before starting another edit.

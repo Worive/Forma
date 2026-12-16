@@ -268,6 +268,7 @@ public final class WorldViewport {
     private final FillDifference roleHighlight = new FillDifference();
     private Object highlighted;
     private int highlightedCount;
+    private BlockVariant highlightedSource;
     private final FillDifference difference = new FillDifference();
     private final RegionErasePreview regionErase = new RegionErasePreview();
     private boolean eraseWholeRegion;
@@ -670,11 +671,17 @@ public final class WorldViewport {
         paint.label(text, bounds, 0xff000000 | PENDING_EDGE, Face.SMALL, Align.CENTER);
     }
 
-    void inspectShape(BlockPos point, Material material, Material trim) {
+    void inspectShape(BlockPos point, Material material, Material trim, BuildSection section) {
         pathSettings = null;
         state.repeatPreviewProblem = point == null ? "" : state.repeatProblem(point, mc.theWorld.getHeight());
         if (point == null || !state.repeatPreviewProblem.isEmpty() || state.shapeConflict != null) {
             shapePreview = null;
+            if (highlightedSource != null) {
+                roleHighlight.invalidate();
+                highlighted = null;
+                highlightedSource = null;
+            }
+            previewSection = null;
             shapeGhost = null;
             closeShape();
             state.mirroredShapeTooLarge = false;
@@ -683,7 +690,9 @@ public final class WorldViewport {
         }
         long revision = state.clipsShape() ? state.selection.revision() : -1;
         if (state.editingSection()) material = null;
-        boolean changed = previewTrim != trim || previewSection != state.section()
+        boolean changed = previewTrim != trim
+            || previewSection != section
+                && (previewSection == null || section == null || section.source() != previewSection.source())
             || trim != null && shapeMaterial != material && !point.equals(surfacePin)
             || shapePreview == null
             || !state.shape.equals(shapeSettings)
@@ -692,7 +701,7 @@ public final class WorldViewport {
             || revision != shapeSelectionRevision
             || !state.symmetry.equals(shapeSymmetry);
         updateMaterial(material, false);
-        if (changed || !point.equals(shapePoint) || shapeMaterial != material) {
+        if (changed || previewSection != section || !point.equals(shapePoint) || shapeMaterial != material) {
             if (changed || !point.equals(shapePoint) && !canTranslateShape(point)) {
                 shapePreview = shapePreview(point);
                 surfacePin = point;
@@ -709,8 +718,11 @@ public final class WorldViewport {
                 }
             }
             shapeGhost = null;
-            if (state.editingSection()) shapeGhost = state.sectionCells(point, mc.theWorld.getHeight());
-            else if ((sprites == null || trim != null && trimSprites == null) && material != null
+            if (section != null) {
+                int height = mc.theWorld.getHeight();
+                shapeGhost = section == state.section() ? state.sectionCells(point, height)
+                    : section.cells(point, state.shapeRepeat, height, BuildRequest.PlaceShape.MAX_REVISION_CELLS);
+            } else if ((sprites == null || trim != null && trimSprites == null) && material != null
                 && shapePreview.count() > 0
                 && shapePreview.count() <= MAX_MODELED_CLIPBOARD_CELLS) {
                     Map<BlockPos, BlockVariant> modeled = new LinkedHashMap<>();
@@ -723,7 +735,7 @@ public final class WorldViewport {
             shapeMaterial = material;
             shapePoint = point;
             shapeSettings = state.shape;
-            previewSection = state.section();
+            previewSection = section;
             previewRepeat = state.shapeRepeat;
             previewShapeTurn = state.shapeTurn;
             shapeSelectionRevision = revision;
@@ -747,6 +759,7 @@ public final class WorldViewport {
 
     void inspectPath(Material candidate) {
         surfacePin = null;
+        previewSection = null;
         previewTrim = null;
         trimSprites = null;
         trimCells = Set.of();
@@ -1108,6 +1121,13 @@ public final class WorldViewport {
                 }
                 drawGhost(roleHighlight.origin(), 0.55f, false, roleHighlight::draw);
             }
+            if (state.tool == Tool.SHAPE && !state.original
+                && shapeGhost != null
+                && previewSection != null
+                && state.sectionHighlight != null
+                && previewSection.counts()
+                    .containsKey(state.sectionHighlight))
+                drawSectionHighlight();
             if (regionErase.ready() && showGhost()) {
                 beginRemovalShell();
                 regionErase.draw(frame.originX, frame.originY, frame.originZ);
@@ -2569,6 +2589,28 @@ public final class WorldViewport {
             GL11.glPopMatrix();
             GL11.glPopAttrib();
         }
+    }
+
+    private void drawSectionHighlight() {
+        if (highlighted != shapeGhost || !state.sectionHighlight.equals(highlightedSource)) {
+            // BuildSection.cells retains clipboard order in every occupied bay, including after a merge.
+            var template = previewSection.source().cells;
+            Map<BlockPos, BlockVariant> cells = new HashMap<>();
+            int index = 0;
+            for (var entry : shapeGhost.entrySet()) {
+                if (template.get(index++ % template.size()).block.equals(state.sectionHighlight))
+                    cells.put(entry.getKey(), entry.getValue());
+            }
+            roleHighlight.invalidate();
+            roleHighlight.prepare(new TargetPreview.Changes(cells, Set.of(), cells.keySet()), null, false);
+            highlighted = shapeGhost;
+            highlightedSource = state.sectionHighlight;
+        }
+        drawGhost(roleHighlight.origin(), 0.55f, false, () -> {
+            // The highlight sits on top of the already depth-written preview.
+            GL11.glPolygonOffset(-2f, -4f);
+            roleHighlight.draw();
+        });
     }
 
     private void drawShape() {
