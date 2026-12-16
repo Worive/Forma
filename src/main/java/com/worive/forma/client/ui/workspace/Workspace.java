@@ -139,6 +139,11 @@ public final class Workspace {
 
         void pasteClipboard();
 
+        /** Start aiming without confirming an existing pin. */
+        default boolean resumePaste() {
+            return false;
+        }
+
         default void editCompleted() {}
 
         boolean pastePinned();
@@ -715,29 +720,33 @@ public final class Workspace {
         recovery.enabled = builds::canRecoverResult;
         recovery.disabledHelp = builds::resultMessage;
         undo = command(Icon.UNDO, "Undo the last edit", () -> {
-            if (state.recolor.limiting()) state.selection.undo();
+            if (placingPaste()) state.pasteHistory.navigate(true);
+            else if (state.recolor.limiting()) state.selection.undo();
             else if (state.editingPins()) state.navigatePins(true);
             else if (editingColors()) colorBrowser.navigateHistory(true);
             else builds.undo();
         });
-        undo.enabled = () -> state.recolor.limiting() ? state.selection.canUndo() && builds.canNavigateSelection()
-            : editingColors() ? !builds.busy() && state.recolor.canUndoColor()
-                : state.editingPins() ? !builds.busy() && state.canUndoPin()
-                    : builds.canNavigate(
-                        builds.timeline()
-                            .undoTarget());
+        undo.enabled = () -> placingPaste() ? state.pasteHistory.canNavigate(true)
+            : state.recolor.limiting() ? state.selection.canUndo() && builds.canNavigateSelection()
+                : editingColors() ? !builds.busy() && state.recolor.canUndoColor()
+                    : state.editingPins() ? !builds.busy() && state.canUndoPin()
+                        : builds.canNavigate(
+                            builds.timeline()
+                                .undoTarget());
         redo = command(Icon.REDO, "Redo the next edit", () -> {
-            if (state.recolor.limiting()) state.selection.redo();
+            if (placingPaste()) state.pasteHistory.navigate(false);
+            else if (state.recolor.limiting()) state.selection.redo();
             else if (state.editingPins()) state.navigatePins(false);
             else if (editingColors()) colorBrowser.navigateHistory(false);
             else builds.redo();
         });
-        redo.enabled = () -> state.recolor.limiting() ? state.selection.canRedo() && builds.canNavigateSelection()
-            : editingColors() ? !builds.busy() && state.recolor.canRedoColor()
-                : state.editingPins() ? !builds.busy() && state.canRedoPin()
-                    : builds.canNavigate(
-                        builds.timeline()
-                            .redoTarget());
+        redo.enabled = () -> placingPaste() ? state.pasteHistory.canNavigate(false)
+            : state.recolor.limiting() ? state.selection.canRedo() && builds.canNavigateSelection()
+                : editingColors() ? !builds.busy() && state.recolor.canRedoColor()
+                    : state.editingPins() ? !builds.busy() && state.canRedoPin()
+                        : builds.canNavigate(
+                            builds.timeline()
+                                .redoTarget());
         command(Icon.CLOCK, "Recent edits and recovery", () -> input.openPopup(recentHistory));
         Button sample = command(Icon.SAMPLE, "Sample a block from the world", () -> {
             blockPick = sampling() ? BlockPick.NONE : BlockPick.SAMPLE;
@@ -895,23 +904,28 @@ public final class Workspace {
         file.separator();
         file.item("Close workspace", Icon.CLOSE, closeWorkspace).keycap = () -> keys("Cancel or close workspace");
         CommandMenu edit = new CommandMenu("Edit", 42);
-        edit.popupWidth = () -> editingColors() ? 260 : 228;
+        edit.popupWidth = () -> editingColors() || placingPaste() ? 260 : 228;
         Button recent = edit.item("Review recent edits", Icon.CLOCK, () -> input.openPopup(recentHistory));
-        recent.label = () -> editingColors() ? "World edit history" : "Review recent edits";
+        recent.label = () -> editingColors() || placingPaste() ? "World edit history" : "Review recent edits";
         Button undoItem = edit.item("Undo", Icon.UNDO, undo);
         undoItem.keycap = () -> keys("Undo");
-        undoItem.label = () -> editingColors() ? "Undo color change" : state.editingPins() ? "Undo pin edit" : "Undo";
+        undoItem.label = () -> placingPaste() ? "Undo paste adjustment"
+            : editingColors() ? "Undo color change" : state.editingPins() ? "Undo pin edit" : "Undo";
         Button redoItem = edit.item("Redo", Icon.REDO, redo);
         redoItem.keycap = () -> keys("Redo");
-        redoItem.label = () -> editingColors() ? "Redo color change" : state.editingPins() ? "Redo pin edit" : "Redo";
+        redoItem.label = () -> placingPaste() ? "Redo paste adjustment"
+            : editingColors() ? "Redo color change" : state.editingPins() ? "Redo pin edit" : "Redo";
         undoWorld = edit.item("Undo world edit", Icon.UNDO, builds::undo);
         undoWorld.enabled = () -> builds.canNavigate(
             builds.timeline()
                 .undoTarget());
-        undo.disabledHelp = () -> editingColors() && !state.recolor.limiting()
-            && state.recolor.task() == null
-            && undoWorld.enabled.getAsBoolean() ? "No color changes left. Use Edit → Undo world edit." : "";
+        undo.disabledHelp = () -> placingPaste() ? "No paste adjustments to undo. Use Edit → Undo world edit."
+            : editingColors() && !state.recolor.limiting()
+                && state.recolor.task() == null
+                && undoWorld.enabled.getAsBoolean() ? "No color changes left. Use Edit → Undo world edit." : "";
         undoItem.disabledHelp = undo.disabledHelp;
+        redo.disabledHelp = () -> placingPaste() ? "No paste adjustments to redo. Use Edit → Redo world edit." : "";
+        redoItem.disabledHelp = redo.disabledHelp;
         redoWorld = edit.item("Redo world edit", Icon.REDO, builds::redo);
         redoWorld.enabled = () -> builds.canNavigate(
             builds.timeline()
@@ -1460,24 +1474,35 @@ public final class Workspace {
         return state.tool == Tool.RECOLOR;
     }
 
+    private boolean placingPaste() {
+        return !host.placementStatus()
+            .isEmpty();
+    }
+
     private void updateHistoryHelp() {
-        undo.help = (state.recolor.limiting() ? "Undo area change"
-            : editingColors() ? "Undo color change" : state.editingPins() ? "Undo pin edit" : "Undo the last edit")
+        undo.help = (placingPaste() ? "Undo paste adjustment"
+            : state.recolor.limiting() ? "Undo area change"
+                : editingColors() ? "Undo color change" : state.editingPins() ? "Undo pin edit" : "Undo the last edit")
             + keyHint("Undo");
-        redo.help = (state.recolor.limiting() ? "Redo area change"
-            : editingColors() ? "Redo color change" : state.editingPins() ? "Redo pin edit" : "Redo the next edit")
+        redo.help = (placingPaste() ? "Redo paste adjustment"
+            : state.recolor.limiting() ? "Redo area change"
+                : editingColors() ? "Redo color change" : state.editingPins() ? "Redo pin edit" : "Redo the next edit")
             + keyHint("Redo");
     }
 
     public void undo() {
-        if (undo.press()) return;
-        String hint = undo.disabledHelp.get();
-        if (!hint.isEmpty() && !toasts.texts()
-            .contains(hint)) toasts.push(Toasts.Kind.INFO, hint, null, null);
+        navigateHistory(undo);
     }
 
     public void redo() {
-        redo.press();
+        navigateHistory(redo);
+    }
+
+    private void navigateHistory(Button command) {
+        if (command.press()) return;
+        String hint = command.disabledHelp.get();
+        if (!hint.isEmpty() && !toasts.texts()
+            .contains(hint)) toasts.push(Toasts.Kind.INFO, hint, null, null);
     }
 
     public boolean cancelRecolorArea() {
@@ -1495,12 +1520,19 @@ public final class Workspace {
         if (input.popupOpen(colorBrowser)) input.closePopup();
         if (tool != Tool.RECOLOR && !state.recolor.limiting()) state.recolor.appendMode(false);
         input.focus(null);
-        // A paste preview belongs to the Paste tool's inspector, so another tool discards it.
-        if (tool != Tool.CLIPBOARD) host.discardPaste();
+        if (tool != Tool.CLIPBOARD) {
+            if (placingPaste()) {
+                state.pausePaste(builds.clipboard());
+                toasts.push(Toasts.Kind.INFO, "Paste paused · Return to Paste to resume", null, null);
+            }
+            host.discardPaste();
+        }
         state.isolated = false;
         inspectorScroll = 0;
         int kept = state.editingPins() && tool != Tool.SHAPE ? state.pathPoints.size() : 0;
         state.tool(tool);
+        if (tool == Tool.CLIPBOARD && state.hasPasteDraft(builds.clipboard()) && host.resumePaste())
+            state.resumePaste(builds.clipboard());
         if (kept > 0) {
             String name = state.deck == null ? "Path" : "Road";
             toasts.path(name + " draft · " + kept + (kept == 1 ? " pin" : " pins"), () -> {
@@ -1763,7 +1795,7 @@ public final class Workspace {
     public void layout(int width, int height) {
         restoreCancelledFill();
         root.bounds = new Rect(0, 0, width, height);
-        undoWorld.visible = redoWorld.visible = editingColors() && state.recolor.task() == null;
+        undoWorld.visible = redoWorld.visible = placingPaste() || editingColors() && state.recolor.task() == null;
         updateHistoryHelp();
         if (guide == Guide.ROAD && (state.tool != Tool.SHAPE || !state.pathMode || state.deck == null))
             guide = Guide.NONE;
@@ -2865,8 +2897,12 @@ public final class Workspace {
         }
         boolean recover = builds.canRecoverResult() && !(guiding() && guideComplete);
         String label = recover ? builds.recoveryLabel() : null;
-        if (editingColors() && "Undo".equals(label)) label = "Undo world edit";
-        Runnable run = builds::recoverResult;
+        if ((editingColors() || placingPaste()) && "Undo".equals(label)) label = "Undo world edit";
+        // An older receipt can still be visible when the user starts adjusting a paste.
+        Runnable run = "Undo".equals(label) ? () -> {
+            if (placingPaste()) undo();
+            else builds.recoverResult();
+        } : builds::recoverResult;
         switch (builds.outcome()) {
             case COMPLETED -> {
                 if (builds.copied()) toasts.result(Toasts.Kind.INFO, text, "Paste", host::pasteClipboard);

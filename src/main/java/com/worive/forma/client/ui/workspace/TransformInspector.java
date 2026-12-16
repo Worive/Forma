@@ -63,6 +63,8 @@ final class TransformInspector extends Widget {
     private final TextField sweepField;
     private final Button[] directions = new Button[6];
     private final TextField[] offsets = new TextField[3];
+    private boolean typingPosition;
+    private boolean steppingPosition;
     private final Button[] turns = new Button[3];
     private final Button[] mirrors = new Button[3];
     private final Button bothSides;
@@ -150,16 +152,24 @@ final class TransformInspector extends Widget {
         // The fields edit the same pending offset or paste position the viewport gizmo drags, so both stay in step.
         for (int i = 0; i < offsets.length; i++) {
             int axis = i;
-            offsets[i] = add(
-                NumberText.showResult(
-                    new NumberField(
-                        NumberText.edit(0, clipboard),
-                        "0",
-                        value -> { if (validOffset(value)) setOffset(axis, NumberText.value(value)); },
-                        () -> offsets[axis].set(Integer.toString(offset(axis))),
-                        this::validOffset)));
+            offsets[i] = add(NumberText.showResult(new NumberField(NumberText.edit(0, clipboard), "0", value -> {
+                if (!validOffset(value)) return;
+                if (pasting()) {
+                    typingPosition = true;
+                    state.pasteHistory.begin();
+                }
+                setOffset(axis, NumberText.value(value));
+            }, () -> {
+                finishTypingPosition();
+                offsets[axis].set(Integer.toString(offset(axis)));
+            }, this::validOffset)));
             offsets[i].enter = () -> { if (validOffset(offsets[axis].value())) input.focus(null); };
             offsets[i].step = amount -> {
+                if (pasting()) {
+                    finishTypingPosition();
+                    steppingPosition = true;
+                    state.pasteHistory.begin();
+                }
                 setOffset(axis, Math.max(-30_000_000, Math.min(30_000_000, offset(axis) + amount)));
                 offsets[axis].set(Integer.toString(offset(axis)));
             };
@@ -186,8 +196,10 @@ final class TransformInspector extends Widget {
         }
         reset = add(new Button("Reset", null, () -> {
             if (pasting()) {
+                state.pasteHistory.begin();
                 setTurn(BlockTransform.NONE);
                 state.frame.center();
+                state.pasteHistory.finish(false);
             } else state.clearMove();
         }));
         reset.quiet = true;
@@ -434,12 +446,18 @@ final class TransformInspector extends Widget {
         return state.pasteTransform.apply(span, span).min;
     }
 
+    private void finishTypingPosition() {
+        if (!typingPosition) return;
+        typingPosition = false;
+        state.pasteHistory.finish(false);
+    }
+
     private void setOffset(int axis, int value) {
         if (pasting()) {
             if (pastePosition() == null) return;
             int shift = value - offset(axis);
-            state.pasteAnchor = state.pasteAnchor
-                .add(new BlockPos(axis == 0 ? shift : 0, axis == 1 ? shift : 0, axis == 2 ? shift : 0));
+            BlockPos delta = new BlockPos(axis == 0 ? shift : 0, axis == 1 ? shift : 0, axis == 2 ? shift : 0);
+            state.pasteHistory.move(state.pasteAnchor.add(delta));
             return;
         }
         int max = moving() ? Move.MAX_DISTANCE : Stack.MAX_STEP;
@@ -500,6 +518,11 @@ final class TransformInspector extends Widget {
     }
 
     void layout(int x, int y, int width, boolean shown, boolean active, Rect actions) {
+        // NumberField releases focus on the first step, but keeps capture throughout a horizontal scrub.
+        if (steppingPosition && !input.hasCapture()) {
+            steppingPosition = false;
+            state.pasteHistory.finish(false);
+        }
         visible = shown;
         bounds = new Rect(x, y, width, contentHeight());
         boolean empty = empty();

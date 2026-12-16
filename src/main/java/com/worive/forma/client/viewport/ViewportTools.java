@@ -16,6 +16,7 @@ import com.worive.forma.client.editor.ConstructionGuides.Face;
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.EditorState.Stroke;
 import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.PasteHistory;
 import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.editor.WandGesture;
 import com.worive.forma.common.api.BuildRequest;
@@ -143,7 +144,7 @@ public final class ViewportTools {
                 if (placing) {
                     boolean stamp = state.stamping();
                     if (stamp && !builds.canPaste()) return;
-                    state.pasteAnchor = anchorAt(point);
+                    state.pasteHistory.move(anchorAt(point));
                     if (stamp && scene.clearForStamp(builds.clipboard(), state.pasteAnchor)) paste(true);
                 } else if (state.pathMode) state.addPathPoint(point);
                 else state.shapePin = point;
@@ -472,6 +473,7 @@ public final class ViewportTools {
         if (!builds.canPaste()) return false;
         state.frame.center();
         state.cancelCorner();
+        state.pasteHistory.clear();
         state.pasteAnchor = null;
         state.stampMode(false);
         // The catalog can request a mirror before placement starts. Cancel resets the transform.
@@ -500,19 +502,26 @@ public final class ViewportTools {
         BlockTransform turn = state.pasteTransform;
         BlockClipboard source = builds.clipboard();
         long revision = ++placementRevision;
+        PasteHistory submitted = state.pasteHistory;
+        long adjustment = submitted.revision();
         builds.paste(pin, emptyOnly, () -> {
             // A new pin at even the same coordinates belongs to the user's next placement.
-            if (!placing || revision != placementRevision
-                || builds.clipboard() != source
-                || state.pasteAnchor != pin
+            if (revision != placementRevision || builds.clipboard() != source) return;
+            if (!placing) {
+                state.completePausedPaste(submitted, adjustment, pin, turn);
+                return;
+            }
+            if (adjustment != state.pasteHistory.revision() || state.pasteAnchor != pin
                 || !state.pasteTransform.equals(turn)
                 || transform.dragging()) return;
             if (state.stampGrid && state.stampOrigin == null) {
                 Cuboid span = source.span(pin);
                 state.startStampGrid(source, turn.apply(span, span).min);
             }
-            if (state.repeatPaste()) state.pasteAnchor = null;
-            else cancelPlacement();
+            if (state.repeatPaste()) {
+                state.pasteHistory.clear();
+                state.pasteAnchor = null;
+            } else cancelPlacement();
         });
     }
 
@@ -523,19 +532,21 @@ public final class ViewportTools {
 
     public void leaveWorkspace() {
         state.guides.clear();
+        state.discardPasteDraft();
         cancelPlacement();
     }
 
     /** Leaves placement and discards its pin, turn, and mirror. */
     public boolean cancelPlacement() {
         // A catalog action can set a mirror before the first preview exists.
+        if (placing) transform.clearDrag();
+        state.pasteHistory.clear();
         state.pasteTransform = BlockTransform.NONE;
         if (!placing) return false;
         state.frame.center();
         placing = false;
         state.stampMode(false);
         state.pasteAnchor = null;
-        transform.clearDrag();
         return true;
     }
 

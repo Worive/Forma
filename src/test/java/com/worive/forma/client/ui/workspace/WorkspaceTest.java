@@ -1578,6 +1578,74 @@ public class WorkspaceTest {
     }
 
     @Test
+    public void exhaustedPasteHistoryNeverNavigatesAnEarlierWorldEdit() {
+        BlockPos at = new BlockPos(0, 60, 0);
+        state.selection.commit(new Cuboid(at, new BlockPos(1, 60, 0)), false);
+        state.material = bricks;
+        backend.result = new BuildResult(
+            "Filled",
+            new BuildTimeline(List.of(new BuildTimeline.Entry("Fill", 2)), 1, -1),
+            null,
+            true);
+        builds.fill();
+        BlockPos origin = new BlockPos(0, 0, 0);
+        builds.loadClipboard(new BlockClipboard(origin, List.of(new BlockClipboard.Cell(origin, material.block()))));
+        workspace.selectTool(Tool.CLIPBOARD);
+        placement = "Aiming";
+        workspace.layout(1280, 900);
+        workspace.undo();
+        state.pasteHistory.move(at);
+        clickControl(workspace, label("Turn Y"), 0);
+        BlockTransform turn = state.pasteTransform;
+        assertFalse(turn.identity());
+        workspace.undo();
+        assertTrue(state.pasteTransform.identity());
+        assertEquals(at, state.pasteAnchor);
+        workspace.undo();
+        assertNull(state.pasteAnchor);
+        workspace.undo();
+        assertTrue(
+            workspace.toastTexts()
+                .contains("No paste adjustments to undo. Use Edit → Undo world edit."));
+        workspace.redo();
+        assertEquals(at, state.pasteAnchor);
+        workspace.redo();
+        assertEquals(turn, state.pasteTransform);
+        workspace.redo();
+        assertTrue(
+            workspace.toastTexts()
+                .contains("No paste adjustments to redo. Use Edit → Redo world edit."));
+        assertTrue(backend.last instanceof BuildRequest.Fill);
+        placement = "";
+        workspace.undo();
+        assertTrue(backend.last instanceof BuildRequest.Navigate);
+    }
+
+    @Test
+    public void switchingToolsPreservesPasteHistoryAndTheRedoBranch() {
+        BlockPos at = new BlockPos(0, 60, 0);
+        BlockPos origin = new BlockPos(0, 0, 0);
+        builds.loadClipboard(new BlockClipboard(origin, List.of(new BlockClipboard.Cell(origin, material.block()))));
+        workspace.selectTool(Tool.CLIPBOARD);
+        placement = "Aiming";
+        state.pasteHistory.move(at);
+        state.frame.turn(state, builds.clipboard(), BlockTransform.NONE.mirrored(0));
+        workspace.undo();
+        workspace.selectTool(Tool.BOX);
+        assertTrue(placement.isEmpty());
+        assertNull(state.pasteAnchor);
+        workspace.selectTool(Tool.CLIPBOARD);
+        assertEquals(at, state.pasteAnchor);
+        workspace.redo();
+        assertEquals(BlockTransform.NONE.mirrored(0), state.pasteTransform);
+        workspace.undo();
+        state.pasteHistory.move(new BlockPos(3, 60, 0));
+        workspace.redo();
+        assertTrue(state.pasteTransform.identity());
+        assertNull(backend.last);
+    }
+
+    @Test
     public void pastedCoordinatesEditTheTurnedCornerAndResetKeepsThePin() {
         workspace.selectTool(Tool.CLIPBOARD);
         BlockPos origin = new BlockPos(0, 0, 0);
@@ -1597,13 +1665,25 @@ public class WorkspaceTest {
         assertEquals(snap.y, controls(workspace, label("Snap to ground")).get(0).y);
         clickControl(workspace, widget -> widget instanceof NumberField field && field.help.startsWith("World X"), 0);
         workspace.input.key(UiKey.OTHER, '7', false, false);
+        workspace.input.key(UiKey.OTHER, '3', false, false);
         workspace.input.key(UiKey.ENTER, '\r', false, false);
         Cuboid span = row.span(state.pasteAnchor);
-        assertEquals(7, state.pasteTransform.apply(span, span).min.x);
+        assertEquals(73, state.pasteTransform.apply(span, span).min.x);
         assertFalse(state.pasteTransform.identity());
         BlockPos pin = state.pasteAnchor;
         clickControl(workspace, label("Reset"), 0);
         assertEquals(BlockTransform.NONE, state.pasteTransform);
+        assertEquals(pin, state.pasteAnchor);
+        workspace.undo();
+        assertFalse(state.pasteTransform.identity());
+        assertEquals(pin, state.pasteAnchor);
+        workspace.undo();
+        assertEquals(new BlockPos(20, 64, 10), state.pasteAnchor);
+        workspace.redo();
+        assertEquals(pin, state.pasteAnchor);
+        clickControl(workspace, label("Snap to ground"), 0);
+        assertEquals(60, state.pasteAnchor.y);
+        workspace.undo();
         assertEquals(pin, state.pasteAnchor);
         assertSame(row, builds.clipboard());
     }
@@ -2881,12 +2961,29 @@ public class WorkspaceTest {
         }
 
         @Override
+        public Navigation.Space ground() {
+            return (x, y, z) -> !placement.isEmpty() && y < 60;
+        }
+
+        @Override
         public boolean pastePinned() {
             return !placement.isEmpty() && state.pasteAnchor != null;
         }
 
         @Override
-        public void discardPaste() {}
+        public void discardPaste() {
+            if (placement.isEmpty()) return;
+            placement = "";
+            state.pasteHistory.clear();
+            state.pasteAnchor = null;
+            state.pasteTransform = BlockTransform.NONE;
+        }
+
+        @Override
+        public boolean resumePaste() {
+            placement = "Aiming";
+            return true;
+        }
 
         @Override
         public String placementStatus() {

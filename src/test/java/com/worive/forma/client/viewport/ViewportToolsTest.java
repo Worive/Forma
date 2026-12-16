@@ -205,6 +205,60 @@ public class ViewportToolsTest {
     }
 
     @Test
+    public void undoBackToTheSubmittedPoseStillProtectsTheNewerDraft() {
+        tools.confirm();
+        assertTrue(tools.transform.rotateMove());
+        state.pasteHistory.navigate(true);
+        assertSame(PIN, state.pasteAnchor);
+        assertSame(TURN, state.pasteTransform);
+        backend.finish(Outcome.COMPLETED);
+        assertTrue(tools.pastePinned());
+        assertTrue(state.pasteHistory.canNavigate(false));
+        tools.cancelPlacement();
+        assertFalse(state.pasteHistory.canNavigate(false));
+    }
+
+    @Test
+    public void successfulSubmissionRetiresOnlyItsOwnPausedDraft() {
+        tools.confirm();
+        state.pausePaste(builds.clipboard());
+        tools.cancelPlacement();
+        backend.finish(Outcome.COMPLETED);
+        assertFalse(state.hasPasteDraft(builds.clipboard()));
+
+        start();
+        tools.confirm();
+        tools.transform.rotateMove();
+        state.pausePaste(builds.clipboard());
+        tools.cancelPlacement();
+        backend.finish(Outcome.COMPLETED);
+        assertTrue(state.hasPasteDraft(builds.clipboard()));
+        assertTrue(tools.beginPlacement());
+        state.resumePaste(builds.clipboard());
+        assertTrue(state.pasteHistory.canNavigate(true));
+        state.pasteHistory.navigate(true);
+        assertSame(TURN, state.pasteTransform);
+    }
+
+    @Test
+    public void repeatStartsFreshOnlyOnSuccess() {
+        state.keepPlacing = true;
+        state.pasteHistory.move(new BlockPos(8, 9, 10));
+        tools.confirm();
+        backend.finish(Outcome.BLOCKED);
+        assertTrue(state.pasteHistory.canNavigate(true));
+        tools.confirm();
+        backend.finish(Outcome.COMPLETED);
+        assertTrue(tools.placing());
+        assertFalse(state.pasteHistory.canNavigate(true));
+        assertNull(state.pasteAnchor);
+        state.pasteHistory.move(PIN);
+        state.pasteHistory.navigate(true);
+        assertNull(state.pasteAnchor);
+        assertSame(TURN, state.pasteTransform);
+    }
+
+    @Test
     public void lateSuccessCannotDiscardANewerPinOrTurn() {
         tools.confirm();
         state.pasteAnchor = new BlockPos(4, 5, 6);

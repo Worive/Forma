@@ -19,6 +19,15 @@ public final class TransformFrame {
         pivot = null;
     }
 
+    BlockPos pivot() {
+        return pivot;
+    }
+
+    void restorePivot(BlockPos value) {
+        picking = false;
+        pivot = value;
+    }
+
     public boolean custom() {
         return pivot != null;
     }
@@ -53,11 +62,13 @@ public final class TransformFrame {
 
     public void turn(EditorState state, BlockClipboard paste, BlockTransform next) {
         if (paste != null) {
-            if (state.pasteAnchor != null && pivot != null) {
-                Cuboid span = paste.span(state.pasteAnchor);
-                state.pasteAnchor = state.pasteAnchor.add(compensation(span, state.pasteTransform, next));
-            }
-            state.pasteTransform = next;
+            state.pasteHistory.edit(() -> {
+                if (state.pasteAnchor != null && pivot != null) {
+                    Cuboid span = paste.span(state.pasteAnchor);
+                    state.pasteAnchor = state.pasteAnchor.add(compensation(span, state.pasteTransform, next));
+                }
+                state.pasteTransform = next;
+            });
         } else if (state.tool == Tool.SHAPE && state.shapePin != null && !state.pathMode) {
             if (pivot != null) {
                 Cuboid span = state.shape.bounds(state.shapePin);

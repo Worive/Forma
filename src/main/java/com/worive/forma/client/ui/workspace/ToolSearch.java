@@ -276,7 +276,7 @@ final class ToolSearch {
             });
         }
         add(Tool.MOVE, "Mirror X", "mirror flip", s -> s.moveTransform = s.moveTransform.mirrored(0));
-        add(Tool.CLIPBOARD, "Mirror paste X", "mirror flip", s -> s.pasteTransform = s.pasteTransform.mirrored(0));
+        add(Tool.CLIPBOARD, "Mirror paste X", "mirror flip", s -> s.pasteHistory.edit(() -> s.pasteTransform = s.pasteTransform.mirrored(0)));
         for (Tool tool : ToolPreferences.CATALOG) INDEX.put(tool, buildIndex(tool));
     }
 

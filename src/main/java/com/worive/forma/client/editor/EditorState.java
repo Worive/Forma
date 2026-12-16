@@ -536,6 +536,74 @@ public final class EditorState {
      * Where a pinned paste puts the clipboard's minimum corner before its turn, or null while it follows the cursor.
      */
     public BlockPos pasteAnchor;
+    public PasteHistory pasteHistory = new PasteHistory(this);
+
+    private PasteDraft pausedPaste;
+
+    private record PasteDraft(BlockClipboard source, PasteHistory history, PasteHistory.Pose pose, boolean local,
+        Handles handles, boolean grid, BlockPos origin) {}
+
+    /** Detach the history before the viewport clears the active placement. */
+    public void pausePaste(BlockClipboard source) {
+        pasteHistory.finish(false);
+        pausedPaste = new PasteDraft(
+            source,
+            pasteHistory,
+            pasteHistory.pose(),
+            frame.local,
+            handles,
+            stampGrid,
+            stampOrigin);
+        pasteHistory = new PasteHistory(this);
+    }
+
+    public boolean hasPasteDraft(BlockClipboard source) {
+        if (pausedPaste != null && pausedPaste.source != source) pausedPaste = null;
+        return pausedPaste != null;
+    }
+
+    /** A successful reply can arrive while a different tool owns the shared transform frame. */
+    public void completePausedPaste(PasteHistory submitted, long revision, BlockPos pin, BlockTransform turn) {
+        PasteDraft draft = pausedPaste;
+        if (draft == null || draft.history != submitted
+            || submitted.revision() != revision
+            || draft.pose.anchor() != pin
+            || !draft.pose.turn()
+                .equals(turn))
+            return;
+        pausedPaste = null;
+        if (!keepPlacing && !draft.grid) return;
+        BlockPos origin = draft.origin;
+        if (draft.grid && origin == null) {
+            Cuboid span = draft.source.span(pin);
+            origin = turn.apply(span, span).min;
+        }
+        submitted.clear();
+        pausedPaste = new PasteDraft(
+            draft.source,
+            submitted,
+            new PasteHistory.Pose(null, turn, draft.pose.pivot()),
+            draft.local,
+            draft.handles,
+            draft.grid,
+            origin);
+    }
+
+    public void discardPasteDraft() {
+        pausedPaste = null;
+    }
+
+    public void resumePaste(BlockClipboard source) {
+        if (!hasPasteDraft(source)) return;
+        PasteDraft draft = pausedPaste;
+        pausedPaste = null;
+        pasteHistory = draft.history;
+        pasteHistory.restore(draft.pose);
+        frame.local = draft.local;
+        handles = draft.handles;
+        stampMode(draft.grid);
+        if (draft.origin != null) startStampGrid(draft.source, draft.origin);
+    }
 
     /** Pin the minimum corner after rotating. */
     public BlockPos pasteAnchorAt(BlockClipboard source, BlockPos corner) {

@@ -112,6 +112,7 @@ public final class ViewportTransform {
         }
         // A ring drag already shows its turn in the state, so releasing keeps it.
         if (gizmo.rotatingAxis() >= 0) {
+            if (placing.getAsBoolean()) state.pasteHistory.finish(false);
             turnBeforeRing = null;
         } else if (movableBounds() != null) {
             place(dragOffset(x, y));
@@ -141,7 +142,10 @@ public final class ViewportTransform {
             resize = null;
         }
         curveDrag = null;
-        if (pathBeforeDrag == null && turnBeforeRing != null) setTurn(turnBeforeRing);
+        if (pathBeforeDrag == null && turnBeforeRing != null) {
+            if (placing.getAsBoolean()) state.pasteHistory.finish(true);
+            else setTurn(turnBeforeRing);
+        }
         state.finishPinDrag(true);
         turnBeforeRing = null;
         pathBeforeDrag = null;
@@ -486,7 +490,10 @@ public final class ViewportTransform {
         if (state.frame.picking && pieceSource() != null) {
             Cuboid source = pieceSource();
             BlockPos hit = pivotAt(source, x, y);
-            if (hit != null) state.frame.pick(source, turn(), hit);
+            if (hit != null) {
+                if (placing.getAsBoolean()) state.pasteHistory.edit(() -> state.frame.pick(source, turn(), hit));
+                else state.frame.pick(source, turn(), hit);
+            }
             return true;
         }
         BoundsHandles grips = resizeHandles(screen, x, y);
@@ -501,7 +508,10 @@ public final class ViewportTransform {
         Cuboid blocks = movableBounds();
         if (blocks != null) {
             boolean grabbed = gizmo.beginBlocks(scene, blocksPivot(blocks, pending()), screen, panel, x, y);
-            if (gizmo.rotatingAxis() >= 0) turnBeforeRing = turn();
+            if (gizmo.rotatingAxis() >= 0) {
+                turnBeforeRing = turn();
+                if (placing.getAsBoolean()) state.pasteHistory.begin();
+            }
             return grabbed;
         }
         Cuboid stack = stackSource();
@@ -739,7 +749,7 @@ public final class ViewportTransform {
 
     /** Keeps a dragged offset client-side: it moves the paste anchor, or sets the Move offset where zero is none. */
     private void place(BlockPos offset) {
-        if (placing.getAsBoolean()) state.pasteAnchor = state.pasteAnchor.add(offset);
+        if (placing.getAsBoolean()) state.pasteHistory.move(state.pasteAnchor.add(offset));
         else state.moveOffset = offset.x == 0 && offset.y == 0 && offset.z == 0 ? null : offset;
     }
 

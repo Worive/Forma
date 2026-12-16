@@ -161,6 +161,11 @@ final class EditorScreen extends GuiScreen {
         }
 
         @Override
+        public boolean resumePaste() {
+            return tools.beginPlacement();
+        }
+
+        @Override
         public boolean pastePinned() {
             return tools.pastePinned();
         }
@@ -699,6 +704,7 @@ final class EditorScreen extends GuiScreen {
                 held.clear();
                 pendingKeypadDigit = 0;
                 workspace.input.reset();
+                if (tools.placing()) state.pasteHistory.finish(true);
                 KeyBinding.unPressAllKeys();
             }
             hadFocus = false;
@@ -813,9 +819,9 @@ final class EditorScreen extends GuiScreen {
         if (action == null) return false;
         switch (action) {
             case LOOK, ORBIT, PAN -> {
+                workspace.input.focus(null);
                 boolean dragging = action == EditorShortcut.LOOK
                     && transform.beginDrag(metrics, workspace.activeViewport(), x, y);
-                workspace.input.focus(null);
                 if (dragging) return true;
                 Gesture gesture = action == EditorShortcut.LOOK ? Gesture.LOOK
                     : action == EditorShortcut.ORBIT ? Gesture.ORBIT : Gesture.PAN;
@@ -918,11 +924,7 @@ final class EditorScreen extends GuiScreen {
             workspace.toggleShortcuts();
             return;
         }
-        if (!repeat && !tools.placing()
-            && code == Keyboard.KEY_TAB
-            && control
-            && !shift
-            && workspace.openToolCatalog()) {
+        if (!repeat && code == Keyboard.KEY_TAB && control && !shift && workspace.openToolCatalog()) {
             layout();
             return;
         }
@@ -951,7 +953,6 @@ final class EditorScreen extends GuiScreen {
             return true;
         }
         if (action.tool() != null) {
-            if (tools.placing()) return false;
             if (!repeat) workspace.selectTool(action.tool());
             return true;
         }
@@ -1048,7 +1049,7 @@ final class EditorScreen extends GuiScreen {
     private void beginPlacement() {
         if (!builds.canPaste()) return;
         workspace.selectTool(Tool.CLIPBOARD);
-        tools.beginPlacement();
+        if (!tools.placing()) tools.beginPlacement();
     }
 
     private static char keypadDigit(int code) {
