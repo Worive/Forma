@@ -71,6 +71,7 @@ final class MaterialPalette extends Widget {
     final MaterialColors.Filters recolorFilters = new MaterialColors.Filters();
     final RecolorBrowser recolor;
     private int step = 8;
+    private final Button group;
     private final Button blocksTab;
     private final Button setsTab;
     private final Runnable openPicker;
@@ -113,10 +114,9 @@ final class MaterialPalette extends Widget {
                 () -> {},
                 value -> true));
         search.step = direction -> { if (grid.count() > 0) input.focus(grid); };
-        search.enter = () -> {
-            if (grid.candidate() != null && grid.available.test(grid.candidate())) chosen(grid.candidate());
-        };
+        search.enter = grid::activate;
         add(grid);
+        group = add(grid.groupButton());
         setList = add(new MaterialSetList(sets, this::resolve, clipboard, toasts, onPick));
         colorsTab = add(new Button("Color", null, () -> {
             colors = true;
@@ -213,6 +213,10 @@ final class MaterialPalette extends Widget {
         onPick.run();
     }
 
+    List<BlockVariant> recentBlocks() {
+        return sets.recent();
+    }
+
     void used(Material material) {
         sets.used(material.block());
     }
@@ -270,7 +274,9 @@ final class MaterialPalette extends Widget {
         sample.bounds = new Rect(area.right() - 90, area.y + 26, 90, 30);
         gradient.bounds = new Rect(area.x, area.y + 60, area.width, 25);
         setList.visible = showSets;
-        search.bounds = new Rect(area.x, area.y + 26, area.width, 30);
+        group.visible = search.visible;
+        group.bounds = new Rect(area.right() - 60, area.y + 26, 60, 30);
+        search.bounds = new Rect(area.x, area.y + 26, area.width - 64, 30);
         refreshRecent();
         int gridTop = !colors && browse != null && recent.isEmpty() ? 91 : 123;
         if (colors) {
@@ -321,7 +327,8 @@ final class MaterialPalette extends Widget {
             Face.SMALL,
             Align.LEFT);
         int top = grid.bounds.y - 29;
-        String count = grid.count() == 1 ? "1 block" : numbers.format(grid.count()) + " blocks";
+        String unit = group.visible && group.active.getAsBoolean() ? "tile" : "block";
+        String count = numbers.format(grid.count()) + " " + unit + (grid.count() == 1 ? "" : "s");
         int countX = bounds.right() - paint.monoWidth(count);
         paint.label(count, new Rect(countX, top, bounds.right() - countX, 22), Theme.MUTED, Face.MONO, Align.RIGHT);
         boolean suggesting = input.focused(grid) || input.focused(search);
@@ -427,7 +434,8 @@ final class MaterialPalette extends Widget {
     void openOutput() {
         boolean preview = canBrowse() && !state.targetPreviewIncomplete && (!state.generating() || usesOutputBlock());
         String title = state.tool == Tool.ERASE && state.eraseMode != Erase.Mode.REPLACE_NEAR ? "Choose block to match"
-            : preview ? "Output" : "Choose output block";
+            : state.tool == Tool.SHAPE && state.pathMode && state.deck != null ? "Deck"
+                : preview ? "Output" : "Choose output block";
         open(
             title,
             () -> state.material,
@@ -570,6 +578,11 @@ final class MaterialPalette extends Widget {
         }, true, selection, () -> Pattern.capture(state));
     }
 
+    void useOutput(Material material) {
+        chooseOutput(material);
+        used(material);
+    }
+
     private void chooseOutput(Material material) {
         state.material = material;
         if (state.tool == Tool.FILL) state.original = false;
@@ -581,7 +594,7 @@ final class MaterialPalette extends Widget {
             () -> state.material,
             "Choose a block from the palette",
             material -> true,
-            this::chooseOutput);
+            this::useOutput);
     }
 
     static Drag chip(Material material) {

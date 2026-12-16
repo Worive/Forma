@@ -37,6 +37,8 @@ final class OutputPatternInspector extends Widget {
     private static final int SHARE_WIDTH = 45;
     private static final int LABEL_WIDTH = 62;
     private static final int CONTROL_ROW = 29;
+    private static final int LEFT_PICKER = 34;
+    private static final int LEFT_RECENTS = 30;
     private static final int SWATCH_INSET = 74;
     private static final int SWATCH_HEIGHT = 52;
 
@@ -48,6 +50,7 @@ final class OutputPatternInspector extends Widget {
     private final Button mixMode;
     private final Button pairMode;
     private final Button single;
+    private final Recent[] recent = new Recent[6];
     private final Button addBlock;
     private final Button[] patternModes = new Button[PatternMode.values().length];
     private final Slider clusterScale;
@@ -95,11 +98,12 @@ final class OutputPatternInspector extends Widget {
         pairMode.centerLabel = true;
         pairMode.help = "Replace each exact source with its output row · Drag outputs to reorder";
         single = add(palette.button());
+        for (int i = 0; i < recent.length; i++) recent[i] = add(new Recent(i));
         for (MixEntry entry : state.fillMix) rows.add(add(new Row(entry)));
         addBlock = add(
             MaterialPalette.accepting(
                 new Button("Add block", null, this::browseBlocks),
-                material -> available(material, null),
+                material -> available(state, material, null),
                 this::addMaterial));
         addBlock.help = "Add another block variant to the mix";
         for (PatternMode mode : PatternMode.values()) {
@@ -243,7 +247,7 @@ final class OutputPatternInspector extends Widget {
                 "Add output block",
                 () -> null,
                 this::addMaterial,
-                material -> available(material, null),
+                material -> available(state, material, null),
                 palette.outputSets());
         } else {
             palette.openOutput();
@@ -251,13 +255,13 @@ final class OutputPatternInspector extends Widget {
     }
 
     void addMaterial(Material material) {
-        if (!available(material, null)) return;
+        if (!available(state, material, null)) return;
         MixEntry entry = new MixEntry(material);
         state.fillMix.add(entry);
         rows.add(add(new Row(entry)));
     }
 
-    private boolean available(Material material, MixEntry editing) {
+    static boolean available(EditorState state, Material material, MixEntry editing) {
         for (MixEntry entry : state.fillMix) {
             if (entry != editing && entry.material.metadata == material.metadata
                 && entry.material.registry.equals(material.registry)) return false;
@@ -272,7 +276,75 @@ final class OutputPatternInspector extends Widget {
         remove(row);
     }
 
+    private final class Recent extends Button {
+
+        private Material material;
+
+        Recent(int index) {
+            super("", null, () -> palette.useOutput(recent[index].material));
+            enabled = () -> visible && !state.usesFillMix();
+            image = () -> material == null ? null : material.icon;
+            label = () -> material != null && material.icon == null ? Integer.toString(material.metadata) : "";
+            dragSource = () -> material == null ? null : MaterialPalette.chip(material);
+            active = () -> material != null && state.material != null
+                && state.material.block()
+                    .equals(material.block());
+            face = Face.SMALL;
+            centerLabel = true;
+            visible = false;
+        }
+    }
+
+    private int leftRecentLimit(int width) {
+        return Math.min(recent.length, (width + 4) / 30);
+    }
+
+    int leftHeight(int width) {
+        if (state.usesFillMix() || state.tool == Tool.SHAPE && state.copyPath() || contentHeight() == 0) return 0;
+        int height = LEFT_PICKER + (supportsMix() ? CONTROL_ROW : 0);
+        if (leftRecentLimit(width) > 0) {
+            for (var block : palette.recentBlocks()) if (palette.resolve(block) != null) return height + LEFT_RECENTS;
+        }
+        return height;
+    }
+
+    private int layoutRecents(int width, int y, boolean left) {
+        int count = 0;
+        for (Recent tile : recent) tile.visible = false;
+        if (!single.visible) return 0;
+        int limit = left ? leftRecentLimit(width) : Math.min(recent.length, Math.max(0, (width - 100) / 27));
+        for (var block : palette.recentBlocks()) {
+            if (count == limit) break;
+            Material material = palette.resolve(block);
+            if (material == null) continue;
+            Recent tile = recent[count++];
+            tile.material = material;
+            tile.visible = true;
+            tile.help = "Recent · " + material.name + " · " + material.identity();
+        }
+        if (left) {
+            for (int i = 0; i < count; i++) {
+                int x = bounds.x + i * (width + 4) / limit;
+                int right = bounds.x + (i + 1) * (width + 4) / limit - 4;
+                recent[i].bounds = new Rect(x, y + LEFT_PICKER + 4, right - x, LEFT_RECENTS - 4);
+            }
+            return 0;
+        }
+        for (int i = 0; i < count; i++) {
+            recent[i].bounds = new Rect(bounds.right() - 27 * (count - i) + 2, y, 25, 25);
+        }
+        return count * 27;
+    }
+
+    void layoutLeft(Rect area) {
+        layout(area, true);
+    }
+
     void layout(Rect area) {
+        layout(area, false);
+    }
+
+    private void layout(Rect area, boolean leftColumn) {
         bounds = area;
         boolean stale = rows.size() != state.fillMix.size();
         for (int i = 0; !stale && i < rows.size(); i++) stale = rows.get(i).entry != state.fillMix.get(i);
@@ -285,6 +357,10 @@ final class OutputPatternInspector extends Widget {
         boolean weighted = patterned && state.weightedFill;
         singleMode.visible = mixMode.visible = patterned;
         pairMode.visible = patterned && state.tool == Tool.FILL && state.replacing;
+        for (Button mode : List.of(singleMode, mixMode, pairMode)) {
+            mode.face = leftColumn && pairMode.visible ? Face.SMALL : Face.BODY;
+            mode.padding = leftColumn && pairMode.visible ? 2 : 9;
+        }
         int modeWidth = pairMode.visible ? (area.width - 4) / 3 : (area.width - 2) / 2;
         singleMode.bounds = new Rect(area.x, area.y, modeWidth, 24);
         mixMode.bounds = new Rect(
@@ -294,7 +370,9 @@ final class OutputPatternInspector extends Widget {
             24);
         pairMode.bounds = new Rect(mixMode.bounds.right() + 2, area.y, area.right() - mixMode.bounds.right() - 2, 24);
         single.visible = !weighted;
-        single.bounds = new Rect(area.x, area.y + (patterned ? CONTROL_ROW : 0), area.width, 25);
+        int singleY = area.y + (patterned ? CONTROL_ROW : 0);
+        int inset = layoutRecents(area.width, singleY, leftColumn);
+        single.bounds = new Rect(area.x, singleY, area.width - inset, leftColumn ? LEFT_PICKER : 25);
         addBlock.visible = weighted;
         addBlock.bounds = new Rect(
             area.x,
@@ -476,10 +554,10 @@ final class OutputPatternInspector extends Widget {
                         "Change output block",
                         () -> entry.material,
                         material -> entry.material = material,
-                        material -> available(material, entry)),
+                        material -> available(state, material, entry)),
                     () -> entry.material,
                     "Change this block variant and keep its weight",
-                    material -> available(material, entry),
+                    material -> available(state, material, entry),
                     material -> entry.material = material));
             // Keep the material payload for drops outside the mix. Only a drag from this list moves a row.
             block.dragSource = () -> {

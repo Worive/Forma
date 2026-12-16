@@ -1732,19 +1732,22 @@ public class WorkspaceTest {
         assertSame(previous, builds.clipboard());
         assertEquals(0, pasteStarts);
 
-        click(480, 260);
+        clickControl(workspace, label("Choose replacement…"), 0);
         assertTrue(workspace.editingText());
         assertTrue(workspace.dismissInput());
         workspace.layout(1280, 720);
         assertTrue(workspace.input.popupOpen());
         assertSame(previous, builds.clipboard());
 
-        click(480, 260);
+        clickControl(workspace, label("Choose replacement…"), 0);
         for (char letter : "mossy".toCharArray()) workspace.input.key(UiKey.OTHER, letter, false, false);
         workspace.input.key(UiKey.TAB, '\0', false, false);
         workspace.input.key(UiKey.ENTER, '\0', false, false);
         workspace.layout(1280, 720);
-        click(650, 592);
+        assertEquals(1, controls(workspace, label(mossy.name)).size());
+        assertSame(previous, builds.clipboard());
+        assertEquals(0, pasteStarts);
+        clickControl(workspace, label("Place"), 0);
 
         assertFalse(workspace.input.popupOpen());
         assertEquals(1, pasteStarts);

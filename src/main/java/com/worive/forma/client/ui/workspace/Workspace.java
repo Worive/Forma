@@ -622,7 +622,11 @@ public final class Workspace {
         brushOutput = inspectorActions.add(new Button("", null, output::browseBlocks));
         brushOutput.label = () -> state.usesFillMix() ? "Add output block" : "Choose output block";
         brushOutput.centerLabel = true;
-        section(Panel.MATERIAL, () -> replacing() ? "To" : "Material", this::materialDetail);
+        section(
+            Panel.MATERIAL,
+            () -> state.tool == Tool.SHAPE && state.pathMode && state.deck != null ? "Deck"
+                : replacing() ? "To" : "Material",
+            this::materialDetail);
         sectionBodies.get(Panel.MATERIAL)
             .add(output);
         section(

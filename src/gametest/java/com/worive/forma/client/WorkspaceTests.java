@@ -5295,7 +5295,7 @@ public final class WorkspaceTests {
                 if (state.tool != Tool.SHAPE || !state.pathMode || state.deck == null)
                     throw new AssertionError("Search did not select a road");
             })
-            .click(FormaUi.label("Same as deck"))
+            .click(FormaUi.help("deck edge material", "Override the pin materials along both edges"))
             .click(FormaUi.button("birch edge", b -> b.help.endsWith("minecraft:planks · 2")))
             .click(FormaUi.label("Raised curbs"))
             .rightClick(FormaUi.block("entrance", platform.block(0, 0)))
@@ -5368,6 +5368,9 @@ public final class WorkspaceTests {
                         throw new AssertionError("Missing curbs");
                 })
             .capture("curved-deck")
+            .resizeWindow(1280, 720)
+            .capture("compact-road")
+            .resizeWindow(1920, 1080)
             .click(FormaUi.label("Place path"))
             .withinTicks(200)
             .awaitServer("deck and curbs match every previewed variant", () -> assertDeck(helper, platform, preview))

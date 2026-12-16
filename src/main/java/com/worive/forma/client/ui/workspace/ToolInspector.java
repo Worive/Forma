@@ -586,7 +586,9 @@ final class ToolInspector extends Widget {
 
     int bodyHeight(int width, int available) {
         recolor.availableHeight = available;
-        return toolHeight(width) + (mirrors() ? SymmetryInspector.HEIGHT : 0);
+        int symmetryHeight = mirrors() ? SymmetryInspector.HEIGHT : 0;
+        shape.availableHeight = available - symmetryHeight;
+        return toolHeight(width) + symmetryHeight;
     }
 
     int advancedHeight() {
