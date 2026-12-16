@@ -55,6 +55,27 @@ public final class ToolPreferences {
         }
     }
 
+    public static final int LAYOUT_SLOTS = 3;
+    // The first entry tracks the current workspace independently of the three explicit saves.
+    private final String[] layouts = { "-", "-", "-", "-" };
+    private Consumer<String[]> saveLayouts = values -> {};
+
+    public void layouts(String[] saved, Consumer<String[]> save) {
+        Arrays.fill(layouts, "-");
+        System.arraycopy(saved, 0, layouts, 0, Math.min(saved.length, layouts.length));
+        saveLayouts = save;
+    }
+
+    public String layout(int slot) {
+        return layouts[slot];
+    }
+
+    public void saveLayout(int slot, String encoded) {
+        if (encoded.equals(layout(slot))) return;
+        layouts[slot] = encoded;
+        saveLayouts.accept(layouts.clone());
+    }
+
     public Interface appearance = Interface.DEFAULT;
     public Consumer<Interface> saveInterface = value -> {};
 

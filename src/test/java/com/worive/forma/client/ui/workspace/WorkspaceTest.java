@@ -822,6 +822,104 @@ public class WorkspaceTest {
         assertFalse(state.extendSelection(new BlockPos(9, 9, 9)));
     }
 
+    private void gridSidebar() {
+        workspace.input.clickable()
+            .childrenView()
+            .stream()
+            .filter(ToolPalette.class::isInstance)
+            .map(ToolPalette.class::cast)
+            .findFirst()
+            .orElseThrow()
+            .layoutMode("GRID");
+    }
+
+    @Test
+    public void singleOutputAndSearchStayUnderTheToolsAtDesktopAndLaptopSizes() {
+        gridSidebar();
+        workspace.selectTool(Tool.FILL);
+        preferences.materialSets.used(bricks.block());
+        for (int width : List.of(960, 1280, 1920)) {
+            workspace.layout(width, width * 9 / 16);
+            Rect world = workspace.viewport();
+            assertEquals(Math.max(216, Math.min(264, width / 6 + 20)), world.x);
+            List<Rect> outputs = controls(workspace, OutputPatternInspector.class::isInstance);
+            List<Rect> shelves = controls(workspace, MaterialShelf.class::isInstance);
+            assertEquals(1, outputs.size());
+            assertEquals(1, shelves.size());
+            Rect output = outputs.get(0);
+            Rect shelf = shelves.get(0);
+            assertEquals(8, output.x);
+            assertEquals(world.x - 8, output.right());
+            assertEquals(output.x, shelf.x);
+            assertEquals(output.width, shelf.width);
+            assertTrue(output.bottom() < shelf.y);
+            assertTrue(shelf.height >= 104 && shelf.bottom() <= world.bottom());
+            assertFalse(workspace.pointsAtWorld(shelf.x + 5, shelf.y + 5));
+            assertTrue(controls(workspace, help("Collapse Material")).isEmpty());
+            assertEquals(
+                output.right(),
+                controls(workspace, label("Sets")).get(0)
+                    .right());
+            clickControl(workspace, help("Choose a block from the palette"), 0);
+            assertTrue(workspace.input.popupOpen());
+            workspace.input.closePopup();
+        }
+    }
+
+    @Test
+    public void collapsingTheRailReturnsOutputToInspectorAndReleasesHiddenSearch() {
+        gridSidebar();
+        workspace.selectTool(Tool.FILL);
+        workspace.layout(1280, 720);
+        Rect shelf = controls(workspace, MaterialShelf.class::isInstance).get(0);
+        click(shelf.x + 10, shelf.y + 10);
+        assertTrue(workspace.editingText());
+        for (char c : "mossy".toCharArray()) workspace.input.key(UiKey.OTHER, c, false, false);
+        workspace.layout(680, 410);
+        assertFalse(workspace.editingText());
+        assertTrue(controls(workspace, MaterialShelf.class::isInstance).isEmpty());
+        workspace.layout(1280, 720);
+        clickControl(workspace, help("Collapse tool sidebar"), 0);
+        workspace.layout(1280, 720);
+        assertTrue(controls(workspace, MaterialShelf.class::isInstance).isEmpty());
+        assertTrue(
+            controls(workspace, OutputPatternInspector.class::isInstance).get(0).x >= workspace.viewport()
+                .right());
+        clickControl(workspace, help("Expand tool sidebar"), 0);
+        workspace.layout(1280, 720);
+        Rect grid = controls(workspace, PaletteGrid.class::isInstance).get(0);
+        click(grid.x + 5, grid.y + 5);
+        assertSame(mossy, state.material);
+        assertFalse(workspace.input.popupOpen());
+    }
+
+    @Test
+    public void weightedAndPairedEditorsKeepTheLeftBrowserForAddingBlocks() {
+        gridSidebar();
+        workspace.selectTool(Tool.FILL);
+        state.replacing = true;
+        state.material = null;
+        workspace.layout(1280, 720);
+        for (String mode : List.of("Weighted", "Pairs")) {
+            clickControl(workspace, label(mode), 0);
+            workspace.layout(1280, 720);
+            assertTrue(state.usesFillMix());
+            assertEquals(mode.equals("Pairs"), state.pairOutputs());
+            assertTrue(
+                controls(workspace, OutputPatternInspector.class::isInstance).get(0).x >= workspace.viewport()
+                    .right());
+            Rect grid = controls(workspace, PaletteGrid.class::isInstance).get(0);
+            assertTrue(grid.right() < workspace.viewport().x);
+            click(grid.x + 5, grid.y + 5);
+            assertSame(material, state.fillMix.get(0).material);
+            state.fillMix.clear();
+            workspace.layout(1280, 720);
+            clickControl(workspace, label("Single"), 0);
+            workspace.layout(1280, 720);
+            assertEquals(8, controls(workspace, OutputPatternInspector.class::isInstance).get(0).x);
+        }
+    }
+
     @Test
     public void dockedPanelsKeepWorldInputInsideTheViewport() {
         workspace.layout(1280, 720);

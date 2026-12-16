@@ -38,6 +38,15 @@ final class EditorPreferences {
             favorites.set(pinned);
             config.save();
         });
+        Property layouts = config.get(
+            "interface",
+            "workspaceLayouts",
+            new String[0],
+            "Current workspace followed by three saved arrangements.");
+        preferences.layouts(layouts.getStringList(), values -> {
+            layouts.set(values);
+            config.save();
+        });
         Property scale = config.get("interface", "scaleIndex", 1);
         Property width = config.get("interface", "inspectorWidth", 356);
         Property panels = config.get("interface", "expandedPanels", 7);

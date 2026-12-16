@@ -35,6 +35,7 @@ import com.worive.forma.client.ui.widget.ScrollBar;
 import com.worive.forma.client.ui.widget.Slider;
 import com.worive.forma.client.ui.widget.TextField;
 import com.worive.forma.client.ui.widget.Theme;
+import com.worive.forma.client.ui.workspace.WorkspaceLayout.Resource;
 import com.worive.forma.common.api.BuildBackend.Progress;
 import com.worive.forma.common.api.BuildRequest;
 import com.worive.forma.common.api.WorldControls;
@@ -379,10 +380,12 @@ public final class Workspace {
     });
     private final Widget utilities = root.add(new Widget());
     private final ToolPalette rail;
+    private final MaterialColumn materialColumn;
+    private final MaterialShelf shelf;
     private final List<Material> materials;
     private final ToolPreferences toolPreferences;
     private final Widget sidebar = root.add(new Widget());
-    private final Widget inspectorContent = sidebar.add(new Widget());
+    private final PanelHost inspectorContent = sidebar.add(new PanelHost());
     private final ScrollBar inspectorBar;
     private final List<Button> commandButtons = new ArrayList<>();
     private final List<CommandMenu> menus = new ArrayList<>();
@@ -416,6 +419,9 @@ public final class Workspace {
     private final SelectionLibrary library;
     private final SavedBuilds savedBuilds;
     private final SlotMenu toolPresets;
+    private final SlotMenu layoutSlots;
+    private final WorkspaceDocks docks;
+    private final CommandMenu view;
     private final HistoryList history;
     private final WorldPropertiesPanel worldProperties;
     private final MaterialPalette palette;
@@ -619,6 +625,8 @@ public final class Workspace {
             return pending == null ? "" : "Preview · " + SelectionToolInspector.blocks(numbers, pending.volume());
         });
         output = new OutputPatternInspector(state, input, clipboard, palette);
+        materialColumn = root.add(new MaterialColumn());
+        shelf = materialColumn.add(new MaterialShelf(state, input, clipboard, palette, materials));
         brushOutput = inspectorActions.add(new Button("", null, output::browseBlocks));
         brushOutput.label = () -> state.usesFillMix() ? "Add output block" : "Choose output block";
         brushOutput.centerLabel = true;
@@ -1003,7 +1011,7 @@ public final class Workspace {
         Button saveSchematic = schematics.item("Save as schematic…", Icon.COPY, () -> schematicBrowser.open(true));
         saveSchematic.enabled = () -> builds.clipboard() != null;
         saveSchematic.disabledHelp = () -> ToolInspector.NEED_CLIPBOARD;
-        schematics.item("Browse schematics…", Icon.SEARCH, () -> schematicBrowser.open(false));
+        Button browse = schematics.item("Browse schematics…", Icon.SEARCH, () -> schematicBrowser.open(false));
         Button heightmap = schematics.item("Heightmap…", Icon.FRAME, heightmaps::open);
         heightmap.enabled = () -> guideProblem().isEmpty();
         heightmap.disabledHelp = this::guideProblem;
@@ -1027,7 +1035,7 @@ public final class Workspace {
                 : navigate.item(move.label, icon, () -> navigate(move));
             destination.keycap = () -> keys(move.label);
         }
-        CommandMenu view = new CommandMenu("View", 48);
+        view = new CommandMenu("View", 48);
         Button ortho = view.item("Orthographic", null, () -> state.guides.orthographic = !state.guides.orthographic);
         ortho.checkbox = true;
         ortho.active = () -> state.guides.orthographic;
@@ -1074,6 +1082,17 @@ public final class Workspace {
         Button railToggle = view.item("", Icon.PREVIOUS, rail.collapse::press);
         railToggle.label = () -> rail.collapse.help;
         railToggle.enabled = () -> rail.visible && rail.collapse.visible;
+        layoutSlots = new SlotMenu(
+            "Workspace layouts",
+            "Save this layout",
+            "Load",
+            ToolPreferences.LAYOUT_SLOTS,
+            input,
+            this::layoutLabel,
+            slot -> saveLayout(slot + 1),
+            slot -> loadLayout(slot + 1),
+            () -> true);
+        addLayoutChoices();
 
         CommandMenu guides = new CommandMenu("Guides", 60);
         Button align = guides.item("Snap to edges", null, () -> state.guides.snap = !state.guides.snap);
@@ -1110,7 +1129,6 @@ public final class Workspace {
         stopJob.danger = true;
         dimensions = root.add(new ViewportDimensions(state, input, builds::worldHeight));
         root.add(cube);
-        root.add(toasts);
 
         speed = root.add(flightSpeedSlider());
         maskButton = action(root, "", null, "Filter destination blocks", () -> reveal(Panel.MASK));
@@ -1159,7 +1177,17 @@ public final class Workspace {
             showHint(state.tool);
             input.closePopup();
         });
+        docks = new WorkspaceDocks(
+            root,
+            shelf,
+            maskPanel,
+            history,
+            new ClipboardPanel(host, state, builds::clipboard, paste, saveSchematic, browse),
+            new WorkspaceLayout(Panel.values().length));
+        root.add(toasts);
+        loadLayout(0);
         settingsReset = action(settings, "Reset to defaults", null, "", () -> {
+            resetLayout();
             restoreInterface(ToolPreferences.Interface.DEFAULT);
             state.cameraSpeedSteps = 4;
         });
@@ -1641,7 +1669,86 @@ public final class Workspace {
         viewportParts.addAll(prefs.viewport());
     }
 
+    private void addLayoutChoices() {
+        view.separator();
+        for (Resource key : Resource.values()) {
+            Button pin = view.setting("Pin " + key.title, null, () -> {
+                focusMode = false;
+                if (!docks.layout.visible.remove(key)) docks.layout.visible.add(key);
+            });
+            pin.label = () -> !focusMode && docks.waitingForSpace(key) ? key.title + " · needs space"
+                : "Pin " + key.title;
+            pin.checkbox = true;
+            pin.active = () -> docks.layout.visible.contains(key);
+            pin.help = "Drag the title to dock, split or float · Drag edges to resize";
+        }
+        view.separator();
+        for (String mode : WorkspaceLayout.MODES) {
+            String name = mode.charAt(0) + mode.substring(1)
+                .toLowerCase(Locale.ROOT);
+            Button choice = view.setting("Tool sidebar · " + name, null, () -> rail.layoutMode(mode));
+            choice.checkbox = true;
+            choice.active = () -> rail.layoutMode()
+                .equals(mode);
+        }
+        view.separator();
+        view.item("Workspace layouts…", null, () -> input.openPopup(layoutSlots));
+        view.item("Reset workspace layout", null, this::resetLayout).help = "Keep your saved layouts";
+    }
+
+    private String layoutLabel(int slot) {
+        WorkspaceLayout saved = WorkspaceLayout.decode(toolPreferences.layout(slot + 1), Panel.values().length);
+        if (saved == null) return "";
+        return saved.mode + " · " + saved.visible.size() + " pinned";
+    }
+
+    private void saveLayout(int slot) {
+        WorkspaceLayout current = docks.layout;
+        current.mode = rail.layoutMode();
+        current.collapsed = rail.collapsed();
+        current.inspector = preferredInspector;
+        current.recolorWidth = recolorWidth;
+        current.resized = resizedSection == null ? -1 : resizedSection.ordinal();
+        current.showInspector = showInspector;
+        current.sections = 0;
+        for (Panel panel : Panel.values()) {
+            if (expanded.contains(panel)) current.sections |= 1 << panel.ordinal();
+            current.heights[panel.ordinal()] = sectionBodies.get(panel).manualHeight;
+        }
+        toolPreferences.saveLayout(slot, current.encode());
+    }
+
+    private void loadLayout(int slot) {
+        WorkspaceLayout saved = WorkspaceLayout.decode(toolPreferences.layout(slot), Panel.values().length);
+        if (saved != null) applyLayout(saved);
+    }
+
+    private void resetLayout() {
+        applyLayout(new WorkspaceLayout(Panel.values().length));
+    }
+
+    private void applyLayout(WorkspaceLayout saved) {
+        docks.layout = saved;
+        rail.layoutMode(saved.mode);
+        rail.collapsed(saved.collapsed);
+        preferredInspector = saved.inspector;
+        showInspector = saved.showInspector;
+        focusMode = false;
+        recolorWidth = saved.recolorWidth;
+        inspectorScroll = 0;
+        resizedSection = saved.resized < 0 ? null : Panel.values()[saved.resized];
+        revealPanel = null;
+        expanded.clear();
+        for (Panel panel : Panel.values()) {
+            if ((saved.sections & (1 << panel.ordinal())) != 0) expanded.add(panel);
+            SectionBody body = sectionBodies.get(panel);
+            body.manualHeight = saved.heights[panel.ordinal()];
+            body.scroll = 0;
+        }
+    }
+
     public void saveInterface() {
+        saveLayout(0);
         int sections = 0;
         for (Panel panel : expanded) sections |= 1 << panel.ordinal();
         ToolPreferences.Interface value = new ToolPreferences.Interface(
@@ -1698,7 +1805,8 @@ public final class Workspace {
     }
 
     public boolean pointsAtWorld(int x, int y) {
-        return views.at(x, y) >= 0 && !notice.contains(x, y)
+        return views.at(x, y) >= 0 && !docks.contains(x, y)
+            && !notice.contains(x, y)
             && !toasts.bounds.contains(x, y)
             && !cube.bounds.contains(x, y)
             && !dimensions.bounds.contains(x, y)
@@ -1761,6 +1869,7 @@ public final class Workspace {
             || inspector.editingText()
             || output.editingText()
             || rail.editingText()
+            || docks.editingText()
             || schematicBrowser.editingText()
             || heightmaps.editingText()
             || maskPanel.editingText(input)
@@ -1817,6 +1926,7 @@ public final class Workspace {
             && bottom - top >= 454;
         if (rail.visible) rail.layout(width, 0, top, bottom, colors);
         else rail.bounds = Rect.EMPTY;
+        materialColumn.placeOutput(rail.visible ? rail.materialArea() : Rect.EMPTY);
         recolorArea.layout(Rect.EMPTY);
         layoutInspector(width, top, bottom, colors);
         int right = sidebar.visible ? sidebar.bounds.x : width;
@@ -1836,7 +1946,13 @@ public final class Workspace {
             int size = Math.min(368, width - 2 * GAP);
             colorBrowser.layout(new Rect(GAP, top, size, bottom - top));
         } else colorBrowser.layout(Rect.EMPTY);
-        viewport = new Rect(left, top, right - left, bottom - top);
+        Rect available = new Rect(left, top, right - left, bottom - top);
+        viewport = docks.arrange(available, focusMode ? width : dockWorldWidth(colors, available.width));
+        materialColumn.placeShelf();
+        sectionBodies.get(Panel.MASK)
+            .dock(Resource.MASK, maskPanel);
+        sectionBodies.get(Panel.HISTORY)
+            .dock(Resource.HISTORY, history);
         world.bounds = views.layout(viewport, !focusMode && viewportParts.contains(ViewportPart.TABS));
         layoutViewControls();
         if (state.selection.count() == 0 || state.tool != Tool.INSPECT && state.tool != Tool.RECOLOR)
@@ -1954,7 +2070,9 @@ public final class Workspace {
         int buttonsWidth = commandButtons.size() * COMMAND_SIZE;
         int toolbarWidth = buttonsWidth + 2 * COMMAND_GAP;
         boolean toolbar = available >= menuWidth + toolbarWidth;
-        int commandWidth = labeledCommands ? menuWidth + (toolbar ? toolbarWidth : 0) : buttonsWidth;
+        boolean compactView = !labeledCommands && available >= buttonsWidth + view.width;
+        int commandWidth = labeledCommands ? menuWidth + (toolbar ? toolbarWidth : 0)
+            : buttonsWidth + (compactView ? view.width : 0);
         if (badgeWidth > available - commandWidth) badgeWidth = 0;
         versionBadge.visible = badgeWidth > 2 * VERSION_INSET;
         versionBadge.bounds = new Rect(VERSION_X, 7, badgeWidth, 19);
@@ -1981,6 +2099,10 @@ public final class Workspace {
             button.bounds = new Rect(commandX, 4, COMMAND_SIZE, COMMAND_SIZE);
             commandX += COMMAND_SIZE;
         }
+        if (compactView) {
+            view.layout(commandX);
+            view.trigger.visible = true;
+        }
         commands.bounds = new Rect(0, 0, brandWidth + commandWidth, TOP_HEIGHT);
         int x = utilities.bounds.x;
         for (Widget button : utilities.childrenView()) {
@@ -1994,11 +2116,95 @@ public final class Workspace {
         return clamp(width / 5, MIN_COLOR_BROWSER, 368);
     }
 
+    private int dockWorldWidth(boolean colors, int available) {
+        if (colors) return MIN_COLOR_WORLD;
+        int full = Toasts.WIDTH + 2 * GAP;
+        return guiding() ? full : clamp(available - WorkspaceLayout.MIN_WIDTH, MIN_WORLD, full);
+    }
+
+    private static class PanelHost extends Widget {
+
+        void moveTo(Widget child, Widget destination) {
+            remove(child);
+            destination.add(child);
+        }
+    }
+
+    /** The same fields follow the available width. Keep mixed outputs in the wider inspector. */
+    private final class MaterialColumn extends Widget {
+
+        private static final int PAD = 8, HEADER = 29, GAP = 7, MIN_SHELF = 104;
+        final PanelHost controls = add(new PanelHost());
+
+        MaterialColumn() {
+            controls.visible = false;
+        }
+
+        void placeOutput(Rect area) {
+            bounds = area;
+            int width = area.width - 2 * PAD;
+            boolean fits = width >= 196 && area.height >= HEADER + MIN_SHELF + GAP;
+            int height = fits && !state.usesFillMix() ? output.leftHeight(width) : 0;
+            boolean left = height > 0 && HEADER + height + 4 + MIN_SHELF <= area.height;
+            if (left != controls.visible) {
+                SectionBody body = sectionBodies.get(Panel.MATERIAL);
+                if (left) {
+                    inspectorContent.moveTo(sets, controls);
+                    body.moveTo(output, controls);
+                } else {
+                    controls.moveTo(sets, inspectorContent);
+                    controls.moveTo(output, body);
+                }
+                controls.visible = left;
+            }
+            controls.bounds = new Rect(area.x, area.y, area.width, HEADER + height);
+            visible = fits;
+            if (!left) return;
+            sets.visible = state.tool != Tool.FLOOD;
+            sets.bounds = new Rect(area.right() - PAD - 48, area.y + 3, 48, 22);
+            output.layoutLeft(new Rect(area.x + PAD, area.y + HEADER, width, height));
+        }
+
+        void placeShelf() {
+            docks.attach(Resource.MATERIALS, shelf, this, () -> remove(shelf));
+            boolean pinned = docks.shown(Resource.MATERIALS);
+            shelf.visible = pinned || visible;
+            if (pinned || !visible) {
+                visible = controls.visible;
+                return;
+            }
+            int top = controls.visible ? output.bounds.bottom() : bounds.y + HEADER;
+            int gap = Math.min(GAP, (bounds.bottom() - top - MIN_SHELF) / 2);
+            if (controls.visible) top += gap;
+            shelf.layoutEmbedded(new Rect(bounds.x + PAD, top, bounds.width - 2 * PAD, bounds.bottom() - top - gap));
+        }
+
+        @Override
+        protected void draw(Paint paint, Input input) {
+            Theme.surface(paint, bounds, 0, Theme.PANEL, Theme.LINE);
+            String title = !controls.visible ? "Blocks"
+                : state.tool == Tool.SHAPE && state.pathMode && state.deck != null ? "Deck"
+                    : replacing() ? "Replace output" : "Material";
+            paint.label(
+                title,
+                new Rect(bounds.x + PAD, bounds.y, bounds.width - 2 * PAD, HEADER),
+                Theme.TEXT,
+                Face.BODY,
+                Align.LEFT);
+            if (controls.visible && !docks.shown(Resource.MATERIALS)) {
+                int divider = (output.bounds.bottom() + shelf.bounds.y) / 2;
+                paint.fill(new Rect(bounds.x + PAD, divider, bounds.width - 2 * PAD, 1), Theme.LINE);
+            }
+        }
+    }
+
     private void layoutInspector(int width, int top, int bottom, boolean colors) {
         // Keep the result and its Undo control inside the world even with a wide saved inspector.
         int minWorld = guiding() ? Toasts.WIDTH + 2 * GAP : MIN_WORLD;
         if (colors) minWorld = MIN_COLOR_BROWSER + MIN_COLOR_WORLD;
         maxInspector = width - rail.bounds.right() - minWorld;
+        int dockSpace = maxInspector - WorkspaceLayout.MIN_WIDTH;
+        if (!docks.layout.visible.isEmpty() && dockSpace >= MIN_INSPECTOR && !colors) maxInspector = dockSpace;
         int preferred = preferredInspector;
         if (state.previewingRecolor()) {
             preferred = Math.max(preferred, Math.min(484, width / 3));
@@ -2018,9 +2224,15 @@ public final class Workspace {
             top += RecolorArea.COMPACT_HEIGHT;
         }
         int height = bottom - top;
-        int outputHeight = output.contentHeight();
+        int outputHeight = materialColumn.controls.visible ? 0 : output.contentHeight();
         boolean showBlockRows = showsSelectionBlocks();
         EnumSet<Panel> shown = EnumSet.allOf(Panel.class);
+        int browser = colors ? Math.min(colorBrowserWidth(width), x - rail.bounds.right() - MIN_COLOR_WORLD) : 0;
+        int available = x - rail.bounds.right() - browser;
+        if (docks.layout.fits(available, height, dockWorldWidth(colors, available))) {
+            if (docks.layout.visible.contains(Resource.MASK)) shown.remove(Panel.MASK);
+            if (docks.layout.visible.contains(Resource.HISTORY)) shown.remove(Panel.HISTORY);
+        }
         if (state.selection.count() == 0) shown.remove(Panel.SELECTION);
         if (outputHeight == 0) shown.remove(Panel.MATERIAL);
         if (!showBlockRows) shown.remove(Panel.BLOCKS);
@@ -2104,8 +2316,8 @@ public final class Workspace {
         }
         frameRegion.visible = state.selection.count() > 0;
         presets.visible = ToolPreferences.canSavePreset(state.tool);
-        sets.visible = shown.contains(Panel.MATERIAL) && state.tool != Tool.FLOOD;
-        changeOutput.visible = sets.visible && replacing() && !state.usesFillMix() && !state.pairOutputs();
+        if (!materialColumn.controls.visible) sets.visible = shown.contains(Panel.MATERIAL) && state.tool != Tool.FLOOD;
+        changeOutput.visible = shown.contains(Panel.MATERIAL) && replacing() && !state.usesFillMix();
         int innerX = x + Theme.INSET;
         int y = top - inspectorScroll;
         blockRows = Rect.EMPTY;
@@ -2185,6 +2397,7 @@ public final class Workspace {
     }
 
     private boolean needsBrushOutput() {
+        if (materialColumn.controls.visible) return false;
         if (state.tool != Tool.PAINT && !state.generating()) return false;
         if (state.usesFillMix() ? !state.fillMix.isEmpty() : state.material != null) return false;
         if (state.symmetryPicking || !status().isEmpty() || inspector.placing()) return false;
@@ -2369,6 +2582,7 @@ public final class Workspace {
         library.layout(width, height);
         savedBuilds.layout(width, height);
         toolPresets.layout(width, height);
+        layoutSlots.layout(width, height);
 
         layoutSettings();
     }
@@ -2434,7 +2648,15 @@ public final class Workspace {
                 return;
             }
         }
+        if (!input.popupOpen() && !input.hasCapture() && docks.contains(x, y)) {
+            docks.scroll(input, x, y, steps);
+            return;
+        }
         if (input.wheel(x, y, steps)) return;
+        if (materialColumn.visible && materialColumn.bounds.contains(x, y) && !input.popupOpen()) {
+            shelf.scroll(x, y, steps);
+            return;
+        }
         if ((rail.visible || rail.catalogOpen()) && rail.scroll(x, y, steps)) return;
         if (!sidebar.visible || input.popupOpen() || input.hasCapture()) return;
         for (SectionBody body : sectionBodies.values()) {
@@ -2477,6 +2699,7 @@ public final class Workspace {
             && (builds.timeline().entries.size() > hintHistory || state.selection.revision() > hintSelection))
             dismissHint();
         input.draw(paint);
+        if (!input.popupOpen()) docks.drawTargets(paint);
         drawPopoverLabels(paint);
         drawDrag(paint, pointerX, pointerY);
         if (state.tool == Tool.PAINT && state.stroke == EditorState.Stroke.ACTIVE && !host.cameraCaptured()) {
@@ -2714,8 +2937,8 @@ public final class Workspace {
         String status = status();
         if (status.isEmpty() && !brushOutput.visible) {
             Rect mask = sections.get(Panel.MASK).bounds;
-            boolean maskOffscreen = mask.y < inspectorContent.bounds.y
-                || mask.bottom() > inspectorContent.bounds.bottom();
+            boolean maskOffscreen = sections.get(Panel.MASK).visible
+                && (mask.y < inspectorContent.bounds.y || mask.bottom() > inspectorContent.bounds.bottom());
             status = inspector.actionStatus(!footerHint(paint).isEmpty() || guiding(), maskOffscreen);
             if (guide == Guide.ROAD && (guideComplete || !state.shapeReady() || !builds.canPlaceShape())) status = "";
         }
@@ -3117,12 +3340,13 @@ public final class Workspace {
                 y += height;
                 bottom = Math.max(bottom, y);
             }
-            popup.bounds = labeledCommands ? new Rect(popupX, TOP_HEIGHT, panelWidth * columns, bottom + 4 - TOP_HEIGHT)
+            popup.bounds = labeledCommands || this == view
+                ? new Rect(popupX, TOP_HEIGHT, panelWidth * columns, bottom + 4 - TOP_HEIGHT)
                 : Rect.EMPTY;
         }
     }
 
-    private final class SectionBody extends Widget {
+    private final class SectionBody extends PanelHost {
 
         private final Panel panel;
         private final SectionGrip grip;
@@ -3135,6 +3359,10 @@ public final class Workspace {
         SectionBody(Panel panel, Supplier<String> title) {
             this.panel = panel;
             grip = new SectionGrip(this, title);
+        }
+
+        void dock(Resource resource, Widget child) {
+            docks.attach(resource, child, this, () -> remove(child));
         }
 
         int preferredHeight() {

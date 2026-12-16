@@ -1304,6 +1304,192 @@ public final class WorkspaceTests {
             .succeed();
     }
 
+    @GameTest(timeoutTicks = 900)
+    public static void leftToolAndMaterialPanel(GameTestHelper helper) {
+        ClientTarget search = FormaUi.widget(
+            "embedded block search",
+            w -> w instanceof TextField field && field.help.startsWith("Search name, mod or exact ID"));
+        int[] history = new int[1];
+        ClientScenario scenario = ClientTest.scenario(helper)
+            .client("open the workspace", c -> FormaUi.pressWorkspaceKey())
+            .awaitScreen(EditorScreen.class)
+            .resizeWindow(1920, 1080)
+            .client("start without a selection or mixed output", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                Tool previous = state.tool;
+                Material material = state.material;
+                boolean mixed = state.weightedFill;
+                c.afterTest(() -> {
+                    state.tool(previous);
+                    state.material = material;
+                    state.weightedFill = mixed;
+                });
+                workspace(screen).restoreInterface(ToolPreferences.Interface.DEFAULT);
+                state.clearSelection();
+                workspace(screen).selectTool(Tool.BOX);
+                state.weightedFill = false;
+                if (material != null && "minecraft:obsidian".equals(material.registry)) state.material = STONE;
+            })
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Reset workspace layout"))
+            .click(
+                FormaUi.button(
+                    "Paint name and icon",
+                    b -> b.tool && b.icon != null && Tool.PAINT.title.equals(b.label.get())))
+            .awaitClient("Paint selected from the labeled list", c -> assertTool(c.screen(), Tool.PAINT))
+            .client("move off the list", c -> LwjglInput.move(c.screen(), 1, 1))
+            .capture("default-tool-list")
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Tool sidebar · Grid"))
+            .escape();
+        for (int width : new int[] { 1920, 1280, 960 }) {
+            int height = width * 9 / 16;
+            if (width != 1920) scenario.resizeWindow(width, height);
+            scenario.click(search)
+                .client("the unfiltered search is embedded on the left", c -> {
+                    Workspace ui = workspace(c.screen(EditorScreen.class));
+                    if (ui.input.popupOpen() || !(ui.input.focusedWidget() instanceof TextField field)
+                        || field.bounds.right() > ui.viewport().x
+                        || !field.value()
+                            .isEmpty())
+                        throw new AssertionError("Expected an empty search in the left panel");
+                })
+                .click(FormaUi.catalogRow(Tool.PAINT))
+                .client("move off the tool tiles", c -> LwjglInput.move(c.screen(), 1, 1))
+                .awaitClient("Paint and materials share the left column", WorkspaceTests::assertLeftPanel)
+                .capture("left-panel-" + width + "x" + height);
+        }
+        scenario.client(
+            "remember edit history",
+            c -> {
+                history[0] = c.screen(EditorScreen.class)
+                    .builds()
+                    .timeline().position;
+            })
+            .click(search);
+        type(scenario, "obsidian").key(Keyboard.KEY_RETURN, '\r')
+            .client("choosing obsidian changes only Paint output", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                assertLeftPanel(c);
+                Material output = state(screen).material;
+                if (output == null || !"minecraft:obsidian".equals(output.registry) || output.metadata != 0)
+                    throw new AssertionError("Expected obsidian as Paint output");
+                var builds = screen.builds();
+                if (builds.busy() || builds.timeline().position != history[0])
+                    throw new AssertionError("Changing Paint output triggered an edit");
+            })
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Reset workspace layout"))
+            .key(Keyboard.KEY_RSHIFT, '\0')
+            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .succeed();
+    }
+
+    private static void assertLeftPanel(ClientTest c) {
+        EditorScreen screen = c.screen(EditorScreen.class);
+        Workspace ui = workspace(screen);
+        assertTool(screen, Tool.PAINT);
+        assertCount(screen, 0);
+        if (ui.input.popupOpen()) throw new AssertionError("Unexpected modal over the workspace");
+        Rectangle view = FormaUi.toScreen(screen, ui, ui.viewport());
+        Point output = FormaUi.centerOfHelp("Choose a block from the palette")
+            .apply(c.mainWindow());
+        if (view == null || output == null || output.x >= view.x)
+            throw new AssertionError("Expected the current block control left of the viewport");
+        int count = 0, firstX = -1;
+        boolean multipleColumns = false;
+        for (Tool tool : Tool.values()) {
+            if (tool == Tool.NONE) continue;
+            Point tile = FormaUi.centerOfHelp(tool.title + "\t")
+                .apply(c.mainWindow());
+            if (tile == null || tile.x >= view.x || tile.y >= output.y)
+                throw new AssertionError("Expected " + tool.title + " above materials on the left");
+            if (firstX < 0) firstX = tile.x;
+            multipleColumns |= tile.x != firstX;
+            count++;
+        }
+        if (!multipleColumns) throw new AssertionError("Expected a compact grid of tools");
+        if (count != 23) throw new AssertionError("Expected 23 tool tiles, found " + count);
+        for (String panel : List.of("Materials", "History", "Clipboard", "Mask")) {
+            if (FormaUi.centerOfHelp("Hide " + panel + " · Restore from View")
+                .apply(c.mainWindow()) != null) throw new AssertionError("Unexpected extra dock for " + panel);
+        }
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void pinnedWorkspacePanels(GameTestHelper helper) {
+        Rect[] original = new Rect[1];
+        ClientScenario scenario = FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Reset workspace layout"))
+            .click(FormaUi.catalogRow(Tool.FLOOD))
+            .client("remember the unobstructed viewport and previous output", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                assertTool(screen, Tool.FLOOD);
+                original[0] = workspace(screen).viewport();
+                EditorState state = state(screen);
+                Material previous = state.material;
+                c.afterTest(() -> state.material = previous);
+            })
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Pin Materials"))
+            .click(FormaUi.label("Pin History"))
+            .click(FormaUi.label("Pin Clipboard"))
+            .escape()
+            .awaitClient("both docks leave room for Flood Fill", c -> assertPinnedPanels(c, original[0]))
+            .click(
+                FormaUi.widget(
+                    "shelf search",
+                    w -> w instanceof TextField field && field.help.startsWith("Search name, mod or exact ID")));
+        type(scenario, "obsidian").key(Keyboard.KEY_RETURN, '\r')
+            .awaitClient("shelf changes Flood Fill output", WorkspaceTests::assertShelfOutput)
+            .escape()
+            .capture("panels-shelf")
+            .key(Keyboard.KEY_RSHIFT, '\0')
+            .awaitClient("close to save the current layout", c -> assertClosed(c.screen()))
+            .client("reopen the workspace", c -> FormaUi.pressWorkspaceKey())
+            .awaitScreen(EditorScreen.class)
+            .awaitClient("docks and output survive reopening", c -> {
+                assertPinnedPanels(c, original[0]);
+                assertShelfOutput(c);
+            })
+            .capture("panels-restored")
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Reset workspace layout"))
+            .awaitClient("reset returns both columns to the viewport", c -> {
+                assertShelfOutput(c);
+                Rect view = workspace(c.screen(EditorScreen.class)).viewport();
+                if (view.x != original[0].x || view.right() != original[0].right())
+                    throw new AssertionError("Viewport still narrowed after reset");
+            })
+            .click(FormaUi.catalogRow(Tool.BOX))
+            .key(Keyboard.KEY_RSHIFT, '\0')
+            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .succeed();
+    }
+
+    private static void assertPinnedPanels(ClientTest c, Rect original) {
+        EditorScreen screen = c.screen(EditorScreen.class);
+        assertTool(screen, Tool.FLOOD);
+        Rect view = workspace(screen).viewport();
+        if (view.x <= original.x || view.right() >= original.right() || view.width <= 0 || view.height <= 0)
+            throw new AssertionError("Expected a usable viewport between two docks");
+        for (String panel : List.of("Materials", "History", "Clipboard")) {
+            if (FormaUi.centerOfHelp("Hide " + panel)
+                .apply(c.mainWindow()) == null) throw new AssertionError("Missing dock for " + panel);
+        }
+    }
+
+    private static void assertShelfOutput(ClientTest c) {
+        EditorScreen screen = c.screen(EditorScreen.class);
+        assertTool(screen, Tool.FLOOD);
+        Material output = state(screen).material;
+        if (!"minecraft:obsidian".equals(output.registry) || output.metadata != 0)
+            throw new AssertionError("Expected obsidian, got " + output.identity());
+    }
+
     @GameTest(timeoutTicks = 600)
     public static void filterToolsByTyping(GameTestHelper helper) {
         ClientScenario scenario = FormaUi.openWithoutSelection(ClientTest.scenario(helper))
@@ -1840,9 +2026,9 @@ public final class WorkspaceTests {
             .capture("box-repeat-replace")
             .click(FormaUi.label("Replace…"))
             .capture("replace-output")
-            .click(FormaUi.label("Change output"))
+            .click(FILL_OUTPUT)
             .awaitClient(
-                "Change output opens the picker",
+                "the replacement block opens the output picker",
                 c -> {
                     if (!workspace(c.screen(EditorScreen.class)).input.popupOpen())
                         throw new AssertionError("Missing output picker");
@@ -5877,6 +6063,106 @@ public final class WorkspaceTests {
                 helper.assertBlockPresent(Blocks.air, 2, 1, 3);
                 helper.assertBlockPresent(Blocks.dirt, 3, 1, 1);
             })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
+    public static void pasteLocalUndo(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos first = new BlockPos(0, 0, 0);
+        BlockPos last = new BlockPos(2, 0, 0);
+        BlockVariant cobble = new BlockVariant("minecraft:cobblestone", 0);
+        BlockClipboard row = new BlockClipboard(
+            last,
+            List.of(
+                new BlockClipboard.Cell(first, cobble),
+                new BlockClipboard.Cell(new BlockPos(1, 0, 0), cobble),
+                new BlockClipboard.Cell(last, cobble)),
+            List.of(new Cuboid(first, last)));
+        var across = Map.of(platform.at(1, 2), cobble, platform.at(2, 2), cobble, platform.at(3, 2), cobble);
+        var turned = Map.of(platform.at(2, 1), cobble, platform.at(2, 2), cobble, platform.at(2, 3), cobble);
+        BlockTransform[] rotation = new BlockTransform[1];
+        ClientScenario scenario = lookingDownAtPlatform(helper).click(FormaUi.label("View"))
+            .click(FormaUi.label("Reset workspace layout"));
+        selectPlatform(scenario, platform).client("switch to stone-brick Fill", WorkspaceTests::selectStoneBrickFill)
+            .click(FormaUi.label("Fill 25"))
+            .awaitServer("fill the platform", () -> platform.assertAll(Blocks.stonebrick))
+            .awaitClient(
+                "the fill is undoable",
+                c -> {
+                    if (!c.screen(EditorScreen.class)
+                        .builds()
+                        .canRecoverResult()) throw new AssertionError("Waiting for Fill");
+                })
+            .client("load a row for placement", c -> {
+                c.afterTest(LwjglInput::release);
+                var builds = c.screen(EditorScreen.class)
+                    .builds();
+                BlockClipboard saved = builds.clipboard();
+                c.afterTest(() -> builds.loadClipboard(saved));
+                builds.loadClipboard(row);
+            })
+            .client("start Paste", c -> transformChord(c, Keyboard.KEY_V, 'v'))
+            .rightClick(FormaUi.block("pin the row", platform.block(1, 2)))
+            .awaitClient("row runs across X", c -> assertPastePreview(c.screen(EditorScreen.class), across))
+            .client("turn the pin clockwise", c -> transformChord(c, Keyboard.KEY_R, 'r'))
+            .awaitClient("row runs along Z", c -> assertPastePreview(c.screen(EditorScreen.class), turned))
+            .client("undo the turn", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("undo restores the X row", c -> assertPastePreview(c.screen(EditorScreen.class), across))
+            .client("undo the pin", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient(
+                "paste floats again",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).pasteAnchor != null)
+                        throw new AssertionError("Still pinned");
+                })
+            .client("undo at the floating baseline", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("explain how to reach world undo", c -> {
+                if (!workspace(c.screen(EditorScreen.class)).toastTexts()
+                    .contains("No paste adjustments to undo. Use Edit → Undo world edit."))
+                    throw new AssertionError("Missing world undo hint");
+            })
+            .server("baseline undo leaves the fill intact", () -> platform.assertAll(Blocks.stonebrick))
+            .client("redo the pin", c -> transformChord(c, Keyboard.KEY_Y, 'y'))
+            .awaitClient("redo restores the X row", c -> assertPastePreview(c.screen(EditorScreen.class), across))
+            .client("redo the turn", c -> transformChord(c, Keyboard.KEY_Y, 'y'))
+            .awaitClient("redo restores the Z row", c -> assertPastePreview(c.screen(EditorScreen.class), turned))
+            .capture("paste-redone-turn")
+            .client("remember the rotation", c -> rotation[0] = state(c.screen(EditorScreen.class)).pasteTransform)
+            .click(FormaUi.catalogRow(Tool.FILL))
+            .awaitClient("Fill pauses the pinned row", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                assertTool(screen, Tool.FILL);
+                if (!screen.viewport()
+                    .pastePreview()
+                    .isEmpty()) throw new AssertionError("Paused paste still visible");
+            })
+            .click(FormaUi.label("View"))
+            .click(FormaUi.label("Pin Clipboard"))
+            .escape()
+            .capture("paste-paused-clipboard")
+            .click(FormaUi.label("Resume"))
+            .awaitClient("Resume restores the rotated row", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                assertTool(screen, Tool.CLIPBOARD);
+                assertPastePreview(screen, turned);
+                if (!rotation[0].equals(state(screen).pasteTransform)) throw new AssertionError("Rotation changed");
+            })
+            .click(FormaUi.help("close Clipboard", "Hide Clipboard"))
+            .client("undo the resumed turn", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("undo restores X after Resume", c -> assertPastePreview(c.screen(EditorScreen.class), across))
+            .client("redo the resumed turn", c -> transformChord(c, Keyboard.KEY_Y, 'y'))
+            .awaitClient("redo restores Z after Resume", c -> assertPastePreview(c.screen(EditorScreen.class), turned))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .awaitClient("Escape removes the paste preview", c -> {
+                if (!c.screen(EditorScreen.class)
+                    .viewport()
+                    .pastePreview()
+                    .isEmpty()) throw new AssertionError("Paste still visible");
+            })
+            .server("cancel leaves the fill intact", () -> platform.assertAll(Blocks.stonebrick))
+            .client("undo the world edit", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitServer("one undo restores the stone platform", () -> platform.assertAll(Blocks.stone))
             .succeed();
     }
 
