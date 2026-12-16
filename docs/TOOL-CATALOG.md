@@ -17,6 +17,8 @@ Right-click a result to pin or unpin it. In **All Tools**, **Ctrl+Enter** also t
 
 Hold right-click with **Magic Wand** to preview connected blocks. Drag to include more materials. Hold **Shift** to add, **Alt** to subtract or both to intersect. Release to select.
 
+Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) with its materials and reopen the group later.
+
 Use **Stack → Line** to repeat a selection. Choose a direction and set **Air gap (blocks)** to leave space between copies.
 
 Use **Guides → Construction plane** to extend a face into empty space. **Snap to edges** aligns the preview with nearby blocks.

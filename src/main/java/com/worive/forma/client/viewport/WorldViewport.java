@@ -81,6 +81,7 @@ import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Brush.FaceBlock;
 import com.worive.forma.common.core.Brush.Footprint;
+import com.worive.forma.common.core.BuildSection;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.LiquidColumn;
 import com.worive.forma.common.core.Measure;
@@ -224,6 +225,7 @@ public final class WorldViewport {
     private IIcon[] compiledSprites;
     private int compiledOpacity;
     private Shape shapeSettings;
+    private BuildSection previewSection;
     private ShapeRepeat previewRepeat;
     private BlockTransform previewShapeTurn;
     private SelectionHull polygonHull;
@@ -677,7 +679,9 @@ public final class WorldViewport {
             return;
         }
         long revision = state.clipsShape() ? state.selection.revision() : -1;
-        boolean changed = shapePreview == null || !state.shape.equals(shapeSettings)
+        if (state.editingSection()) material = null;
+        boolean changed = previewSection != state.section() || shapePreview == null
+            || !state.shape.equals(shapeSettings)
             || !state.shapeRepeat.equals(previewRepeat)
             || !state.shapeTurn.equals(previewShapeTurn)
             || revision != shapeSelectionRevision
@@ -689,17 +693,19 @@ public final class WorldViewport {
                 surfacePin = point;
             }
             shapeGhost = null;
-            if (sprites == null && material != null
+            if (state.editingSection()) shapeGhost = state.sectionCells(point, mc.theWorld.getHeight());
+            else if (sprites == null && material != null
                 && shapePreview.count() > 0
                 && shapePreview.count() <= MAX_MODELED_CLIPBOARD_CELLS) {
-                Map<BlockPos, BlockVariant> modeled = new LinkedHashMap<>();
-                BlockVariant block = material.block();
-                for (BlockPos cell : state.shapeBlocks(point, mc.theWorld.getHeight())) modeled.put(cell, block);
-                shapeGhost = modeled;
-            }
+                    Map<BlockPos, BlockVariant> modeled = new LinkedHashMap<>();
+                    BlockVariant block = material.block();
+                    for (BlockPos cell : state.shapeBlocks(point, mc.theWorld.getHeight())) modeled.put(cell, block);
+                    shapeGhost = modeled;
+                }
             shapeMaterial = material;
             shapePoint = point;
             shapeSettings = state.shape;
+            previewSection = state.section();
             previewRepeat = state.shapeRepeat;
             previewShapeTurn = state.shapeTurn;
             shapeSelectionRevision = revision;
@@ -710,6 +716,7 @@ public final class WorldViewport {
 
     /** Reuse the surface while dragging only when the old and new pin give identical local cells. */
     private boolean canTranslateShape(BlockPos point) {
+        if (state.editingSection()) return false;
         if (state.shapeLimit()
             .count() != 0 || state.symmetry.active()
             || !state.shapeTurn.identity()) return false;

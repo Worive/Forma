@@ -152,7 +152,7 @@ public final class ToolPreferences {
     }
 
     public static boolean canSavePreset(EditorState state) {
-        if (!canSavePreset(state.tool)) return false;
+        if (state.editingSection() || !canSavePreset(state.tool)) return false;
         if (state.tool != Tool.PAINT) return true;
         if (!state.weightedFill) return state.material != null;
         for (EditorState.MixEntry entry : state.fillMix) {

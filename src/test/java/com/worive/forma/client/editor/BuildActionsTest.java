@@ -47,6 +47,67 @@ public class BuildActionsTest {
     private final BuildActions actions = new BuildActions(state, backend, () -> 4);
 
     @Test
+    public void sectionCaptureLeavesClipboardAloneAndProtectsOriginalCells() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        Material granite = new Material("Granite", "example:rock", 3, null);
+        BlockPos top = new BlockPos(0, 1, 0);
+        BlockClipboard prior = new BlockClipboard(zero, List.of(new BlockClipboard.Cell(zero, brick.block())));
+        BlockClipboard source = new BlockClipboard(
+            top,
+            List.of(new BlockClipboard.Cell(zero, brick.block()), new BlockClipboard.Cell(top, granite.block())));
+        actions.loadClipboard(prior);
+        state.selection.commit(new Cuboid(zero, top), false);
+        actions.repeatSelection(List.of(brick, granite), () -> true, () -> state.tool(Tool.SHAPE), bounds -> {});
+        backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+        assertSame(prior, actions.clipboard());
+        assertTrue(state.editingSection());
+        assertFalse(ToolPreferences.canSavePreset(state));
+        BlockPos pin = state.shapePin;
+        state.shapePin = zero;
+        assertFalse(actions.canPlaceShape());
+        state.shapePin = pin;
+        assertTrue(actions.canPlaceShape());
+        actions.placeShape();
+        BuildRequest.PlaceShape edit = (BuildRequest.PlaceShape) backend.request;
+        assertEquals(
+            4,
+            edit.blocks()
+                .size());
+        assertEquals(
+            granite.block(),
+            edit.variants()
+                .get(pin.add(top)));
+        assertTrue(
+            edit.recipe()
+                .startsWith(SectionRecipe.PREFIX));
+        assertNull(BuildRecipe.decode(new BuildTimeline.Design(1, edit.recipe(), List.of()), List.of(brick), 4));
+        state.discardShapePreview();
+        assertFalse(state.editingSection());
+        assertEquals(ShapeRepeat.SINGLE, state.shapeRepeat);
+    }
+
+    @Test
+    public void changedSelectionAndMissingMaterialsLeaveEditorUntouched() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        BlockClipboard source = new BlockClipboard(zero, List.of(new BlockClipboard.Cell(zero, brick.block())));
+        state.tool(Tool.BOX);
+        state.selection.commit(new Cuboid(zero, zero), false);
+        actions.repeatSelection(List.of(brick), () -> true, () -> state.tool(Tool.SHAPE), bounds -> {});
+        state.selection.clear();
+        backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+        assertEquals(Tool.BOX, state.tool);
+        assertNull(actions.clipboard());
+        state.selection.commit(new Cuboid(zero, zero), false);
+        actions.repeatSelection(List.of(), () -> true, () -> state.tool(Tool.SHAPE), bounds -> {});
+        backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+        assertEquals(BuildResult.Outcome.BLOCKED, actions.outcome());
+        assertEquals(Tool.BOX, state.tool);
+        assertNull(actions.clipboard());
+    }
+
+    @Test
     public void repeatRejectsPartialOrUneditablePlacementsBeforeSubmitting() {
         state.tool(Tool.SHAPE);
         state.material = new Material("Stone", "minecraft:stone", 0, null);

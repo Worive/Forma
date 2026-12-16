@@ -165,14 +165,14 @@ public final class ViewportTransform {
     }
 
     private void configureGizmo() {
-        gizmo.handles = state.handles;
+        gizmo.handles = state.editingSection() ? Handles.MOVE : state.handles;
         gizmo.localAxes = state.frame.local && !editingPath() ? turn() : null;
     }
 
     private Cuboid resizeBox() {
         if (placing.getAsBoolean() || state.handles != Handles.RESIZE) return null;
         if (state.tool == Tool.BOX) return editableBox();
-        if (state.tool != Tool.SHAPE || state.pathMode || state.shapePin == null) return null;
+        if (state.tool != Tool.SHAPE || state.editingSection() || state.pathMode || state.shapePin == null) return null;
         Cuboid box = state.shape.bounds(state.shapePin);
         return state.shapeTurn.apply(box, box);
     }
@@ -208,7 +208,7 @@ public final class ViewportTransform {
         }
         if (state.tool == Tool.MOVE && state.selection.count() > 0) return Cuboid.span(state.selection.outlines());
         if (state.tool == Tool.SHAPE && !state.pathMode && state.shapePin != null)
-            return state.shape.bounds(state.shapePin);
+            return state.editingSection() ? state.shapeBounds(state.shapePin) : state.shape.bounds(state.shapePin);
         return null;
     }
 
@@ -670,7 +670,7 @@ public final class ViewportTransform {
     }
 
     private boolean shapeTurnable() {
-        return editableShape() != null && (!state.pathMode || state.pathPoints.size() >= 2);
+        return !state.editingSection() && editableShape() != null && (!state.pathMode || state.pathPoints.size() >= 2);
     }
 
     /** Whether Ctrl+R, Ctrl+Shift+R, and Ctrl+F apply: to a paste, pinned or not, or to the Move tool's blocks. */
@@ -771,10 +771,11 @@ public final class ViewportTransform {
     }
 
     private boolean centeredShape() {
-        return state.pathMode || state.shape.anchor() != Anchor.MIN_CORNER;
+        return state.pathMode || !state.editingSection() && state.shape.anchor() != Anchor.MIN_CORNER;
     }
 
     private Vec3 shapePivot(BlockPos pin) {
+        if (state.editingSection()) return center(state.shapeBounds(pin), null);
         if (state.pathMode) return center(new Cuboid(pin, pin), null);
         Cuboid bounds = state.shape.bounds(pin);
         if (shapeTurnable()) {

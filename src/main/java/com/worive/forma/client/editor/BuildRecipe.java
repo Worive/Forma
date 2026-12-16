@@ -7,15 +7,19 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import com.worive.forma.client.editor.EditorState.PathPin;
 import com.worive.forma.common.api.BuildRequest;
 import com.worive.forma.common.api.BuildTimeline.Design;
+import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
+import com.worive.forma.common.core.BlockVariant;
+import com.worive.forma.common.core.BuildSection;
 import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Symmetry;
 
@@ -31,6 +35,11 @@ final class BuildRecipe {
         if (state.clipsShape() && state.selection.count() > 0) return "";
         if (!state.repeatProblem(state.shapePin, worldHeight)
             .isEmpty()) return "";
+        if (state.editingSection()) return new SectionRecipe(
+            state.section()
+                .source(),
+            state.shapePin,
+            state.shapeRepeat).encode();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeByte(VERSION);
@@ -77,9 +86,45 @@ final class BuildRecipe {
         return new BlockPos(x, y, z);
     }
 
+    static ShapeDraft sectionDraft(BlockClipboard source, BlockPos pin, ShapeRepeat repeat, List<Material> materials,
+        int height, Set<BlockPos> air) {
+        BuildSection section = new BuildSection(source);
+        Set<BlockVariant> needed = new HashSet<>();
+        for (BlockClipboard.Cell cell : section.source().cells) needed.add(cell.block);
+        for (Material material : materials) if (!material.blockEntity) needed.remove(material.block());
+        if (!needed.isEmpty()) throw new IllegalArgumentException(
+            "Unavailable section block · " + needed.iterator()
+                .next()
+                .registry());
+        EditorState state = new EditorState();
+        state.tool(Tool.SHAPE);
+        state.setSection(section);
+        state.shapePin = pin;
+        state.shapeRepeat = repeat;
+        String problem = state.repeatProblem(pin, height);
+        if (!problem.isEmpty()) throw new IllegalArgumentException(problem);
+        return new ShapeDraft(state, air);
+    }
+
     static ShapeDraft decode(Design model, List<Material> materials, int worldHeight) {
         if (model.recipe()
             .length() > BuildRequest.PlaceShape.MAX_RECIPE) return null;
+        if (model.recipe()
+            .startsWith(SectionRecipe.PREFIX)) {
+            SectionRecipe recipe = SectionRecipe.decode(model.recipe());
+            if (recipe == null) return null;
+            try {
+                return sectionDraft(
+                    recipe.source(),
+                    recipe.pin(),
+                    recipe.repeat(),
+                    materials,
+                    worldHeight,
+                    Set.copyOf(model.air()));
+            } catch (IllegalArgumentException invalid) {
+                return null;
+            }
+        }
         try (DataInputStream in = new DataInputStream(
             new ByteArrayInputStream(
                 Base64.getDecoder()

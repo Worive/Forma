@@ -80,7 +80,7 @@ public final class ViewportTools {
                 .span(zero);
             box = state.pasteTransform.apply(span, span);
         } else if (state.tool == Tool.SHAPE && !state.pathMode) {
-            return state.shapeRepeat.bounds(state.shape, zero, state.shapeTurn);
+            return state.shapeBounds(zero);
         } else if (state.tool == Tool.MOVE
             || state.tool == Tool.STACK && !state.stackAround() && state.selection.count() > 0) {
                 box = Cuboid.span(state.selection.outlines());
@@ -404,8 +404,7 @@ public final class ViewportTools {
             return Collections.singletonList(Measure.bounds(state.measurePins));
         BlockPos pin = popupOpen ? null : transform.editableShape();
         if (pin == null) return state.selection.outlines();
-        return Collections.singletonList(
-            state.pathMode ? new Cuboid(pin, pin) : state.shapeRepeat.bounds(state.shape, pin, state.shapeTurn));
+        return Collections.singletonList(state.pathMode ? new Cuboid(pin, pin) : state.shapeBounds(pin));
     }
 
     public boolean cancelPreview() {

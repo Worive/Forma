@@ -494,7 +494,7 @@ enum EditorShortcut {
         }
         List<Shortcut> hints = new ArrayList<>();
         boolean box = tool == Tool.BOX && state.selection.activeBox() != null && state.first == null;
-        boolean shape = tool == Tool.SHAPE && !state.pathMode && state.shapePin != null;
+        boolean shape = tool == Tool.SHAPE && !state.editingSection() && !state.pathMode && state.shapePin != null;
         boolean resizing = (box || shape) && state.handles == EditorState.Handles.RESIZE;
         if (resizing) {
             hints.add(LOOK.hint(toggleKey, "Drag face or edge"));
@@ -551,8 +551,11 @@ enum EditorShortcut {
                         toggleKey,
                         state.revisingShape ? "Apply revision" : state.pathMode ? "Place path" : "Place"));
                 if (state.shapePinned()) {
-                    if (!state.pathMode) hints.add(ROTATE.hint(toggleKey, "Rotate"));
-                    hints.add(CANCEL.hint(toggleKey, state.pathMode ? "Clear pins" : "Unpin"));
+                    if (!state.pathMode && !state.editingSection()) hints.add(ROTATE.hint(toggleKey, "Rotate"));
+                    hints.add(
+                        CANCEL.hint(
+                            toggleKey,
+                            state.editingSection() ? "Cancel" : state.pathMode ? "Clear pins" : "Unpin"));
                     if (state.pathMode) hints.add(DELETE_PIN.hint(toggleKey, "Remove pin"));
                     else hints.add(SCROLL_MOVE.hint(toggleKey, "Move"));
                 }

@@ -69,7 +69,7 @@ public final class TransformFrame {
                 }
                 state.pasteTransform = next;
             });
-        } else if (state.tool == Tool.SHAPE && state.shapePin != null && !state.pathMode) {
+        } else if (state.tool == Tool.SHAPE && !state.editingSection() && state.shapePin != null && !state.pathMode) {
             if (pivot != null) {
                 Cuboid span = state.shape.bounds(state.shapePin);
                 state.shapePin = state.shapePin.add(compensation(span, state.shapeTurn, next));

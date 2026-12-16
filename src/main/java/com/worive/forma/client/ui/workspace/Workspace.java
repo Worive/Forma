@@ -976,6 +976,20 @@ public final class Workspace {
         Button copySelection = edit.item("Copy selection", Icon.COPY, copy);
         copySelection.keycap = () -> keys("Copy selection");
         copySelection.disabledHelp = copy.disabledHelp;
+        Button repeat = edit.item("Repeat selection…", Icon.SHAPE, () -> {
+            Tool from = state.tool;
+            builds.repeatSelection(
+                materials,
+                () -> !closed && state.tool == from
+                    && previewProblem().isEmpty()
+                    && !state.symmetry.active()
+                    && !state.globalMask.active()
+                    && !state.settleEdits,
+                () -> selectTool(Tool.SHAPE),
+                host::frameBox);
+        });
+        repeat.enabled = () -> sectionProblem().isEmpty();
+        repeat.disabledHelp = this::sectionProblem;
         Button paste = edit.item("Paste clipboard", Icon.CLIPBOARD, host::pasteClipboard);
         paste.disabledHelp = inspector::pasteProblem;
         paste.enabled = () -> builds.canPaste() && host.placementStatus()
@@ -1384,6 +1398,20 @@ public final class Workspace {
 
     private String isolationProblem() {
         return state.selection.count() == 0 ? "Select a region first" : previewProblem();
+    }
+
+    private boolean closed;
+
+    public void close() {
+        closed = true;
+    }
+
+    private String sectionProblem() {
+        if (!builds.canCopy()) return "Select a region first";
+        if (!builds.canWrite()) return "Finish the current edit first";
+        if (state.globalMask.active() || state.settleEdits || state.symmetry.active())
+            return "Turn off masks, settling and symmetry first";
+        return shapeProblem();
     }
 
     private String shapeProblem() {
@@ -1991,7 +2019,8 @@ public final class Workspace {
             && viewportParts.contains(ViewportPart.ISOLATE)
             && viewport.width > 360);
         contextViews.visible = !focusMode && viewportParts.contains(ViewportPart.CAMERA_VIEWS) && viewport.width > 620;
-        handles.visible = !focusMode && viewportParts.contains(ViewportPart.HANDLES)
+        handles.visible = !state.editingSection() && !focusMode
+            && viewportParts.contains(ViewportPart.HANDLES)
             && viewport.width >= 880
             && (state.tool == Tool.BOX || state.tool == Tool.MOVE
                 || state.tool == Tool.SHAPE
@@ -2232,7 +2261,7 @@ public final class Workspace {
             top += RecolorArea.COMPACT_HEIGHT;
         }
         int height = bottom - top;
-        int outputHeight = materialColumn.controls.visible ? 0 : output.contentHeight();
+        int outputHeight = state.editingSection() || materialColumn.controls.visible ? 0 : output.contentHeight();
         boolean showBlockRows = showsSelectionBlocks();
         EnumSet<Panel> shown = EnumSet.allOf(Panel.class);
         int browser = colors ? Math.min(colorBrowserWidth(width), x - rail.bounds.right() - MIN_COLOR_WORLD) : 0;
@@ -2323,7 +2352,7 @@ public final class Workspace {
             revealPanel = null;
         }
         frameRegion.visible = state.selection.count() > 0;
-        presets.visible = ToolPreferences.canSavePreset(state.tool);
+        presets.visible = !state.editingSection() && ToolPreferences.canSavePreset(state.tool);
         if (!materialColumn.controls.visible) sets.visible = shown.contains(Panel.MATERIAL) && state.tool != Tool.FLOOD;
         changeOutput.visible = shown.contains(Panel.MATERIAL) && replacing() && !state.usesFillMix();
         int innerX = x + Theme.INSET;

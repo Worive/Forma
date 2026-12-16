@@ -33,6 +33,7 @@ import com.worive.forma.common.core.Expression;
 import com.worive.forma.common.core.Scatter;
 import com.worive.forma.common.core.SelectionBoundary;
 import com.worive.forma.common.core.SelectionShapes;
+import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Symmetry;
 import com.worive.forma.common.core.Terrain;
 
@@ -168,6 +169,48 @@ public final class BuildActions {
 
     private boolean replacing() {
         return state.tool == Tool.FILL && state.replacing;
+    }
+
+    public void repeatSelection(List<Material> materials, BooleanSupplier current, Runnable selectShape,
+        Consumer<Cuboid> frame) {
+        if (!canWriteSelection() || state.globalMask.active() || state.settleEdits || state.symmetry.active()) return;
+        long revision = state.selection.revision();
+        BlockPos origin = Cuboid.span(state.selection.outlines()).min;
+        submit(new BuildRequest.Copy(state.selection.disjointSnapshot()), null, result -> {
+            if (result.outcome() != Outcome.COMPLETED) return;
+            message = "Section capture cancelled";
+            if (!current.getAsBoolean() || revision != state.selection.revision()
+                || state.shapePinned()
+                || state.pausedPath()) return;
+            try {
+                BlockClipboard source = result.clipboard();
+                if (source == null) throw new IllegalArgumentException("Select blocks to repeat");
+                BlockPos pin = origin.add(new BlockPos(source.extent.x + 1, 0, 0));
+                ShapeRepeat repeat = new ShapeRepeat(2, ShapeRepeat.Direction.EAST, 0);
+                if ((long) origin.x + 3L * (source.extent.x + 1) > 30000000) {
+                    pin = origin.add(new BlockPos(-source.extent.x - 1, 0, 0));
+                    repeat = new ShapeRepeat(2, ShapeRepeat.Direction.WEST, 0);
+                }
+                ShapeDraft draft = BuildRecipe.sectionDraft(source, pin, repeat, materials, worldHeight(), Set.of());
+                if (new SectionRecipe(
+                    draft.section()
+                        .source(),
+                    pin,
+                    repeat).encode()
+                        .isEmpty())
+                    throw new IllegalArgumentException("Section too complex to save · Select fewer blocks");
+                selectShape.run();
+                draft.restore(state);
+                state.revisingShape = false;
+                state.protectSectionSource(origin);
+                frame.accept(
+                    Cuboid.span(List.of(state.shapeBounds(pin), new Cuboid(origin, origin.add(source.extent)))));
+                message = "Drag to move the group · Original stays in place";
+            } catch (IllegalArgumentException invalid) {
+                outcome = Outcome.BLOCKED;
+                message = invalid.getMessage();
+            }
+        }, true);
     }
 
     public boolean canCopy() {
@@ -809,6 +852,15 @@ public final class BuildActions {
                     rows.add(new SavedBuild(model.id(), "Unavailable material or build version", null));
                     continue;
                 }
+                if (draft.section() != null) {
+                    rows.add(
+                        new SavedBuild(
+                            model.id(),
+                            draft.repeat()
+                                .occupied() + " × Custom section",
+                            draft.pin()));
+                    continue;
+                }
                 String kind = draft.pathMode() ? draft.deck() != null ? "Road"
                     : draft.path()
                         .stepped() ? "Stairs" : "Path"
@@ -854,9 +906,7 @@ public final class BuildActions {
                     lastShapeId = id;
                 }
                 if (!draft.pathMode()) {
-                    frame.accept(
-                        draft.repeat()
-                            .bounds(draft.shape(), draft.pin(), draft.turn()));
+                    frame.accept(state.shapeBounds(draft.pin()));
                 } else {
                     List<Cuboid> pins = new ArrayList<>();
                     for (EditorState.PathPin point : draft.points()) pins.add(new Cuboid(point.pos(), point.pos()));
@@ -886,7 +936,7 @@ public final class BuildActions {
             && (!state.pathMode || state.pathStyle() != EditorState.PathStyle.STAIRS || state.stepping())
             && state.pathProblem()
                 .isEmpty()
-            && (state.copyPath() || state.material != null)
+            && (state.editingSection() || state.copyPath() || state.material != null)
             && canWrite()
             && !state.symmetryPicking
             && state.shapeConflict == null
@@ -922,15 +972,17 @@ public final class BuildActions {
         if (!canPlaceShape()) return;
         BlockPos pin = state.shapePin;
         List<EditorState.PathPin> points = state.pathPoints;
-        Map<BlockPos, BlockVariant> cells = state.needsPathPreview() ? state.maskedDeckCells()
-            : state.pathMode ? state.pathCells(worldHeight.getAsInt()) : null;
+        Map<BlockPos, BlockVariant> cells = state.editingSection() ? state.sectionCells(pin, worldHeight())
+            : state.needsPathPreview() ? state.maskedDeckCells()
+                : state.pathMode ? state.pathCells(worldHeight.getAsInt()) : null;
         List<BlockPos> blocks = !state.pathMode ? state.shapeBlocks(pin, worldHeight.getAsInt())
             : cells == null ? null : new ArrayList<>(cells.keySet());
         if (blocks == null) {
             state.mirroredShapeTooLarge = true;
             return;
         }
-        BlockVariant base = state.copyPath() ? cells.get(blocks.get(0)) : state.material.block();
+        BlockVariant base = state.editingSection() || state.copyPath() ? cells.get(blocks.get(0))
+            : state.material.block();
         Map<BlockPos, BlockVariant> variants = new HashMap<>();
         if (cells != null) cells.forEach((cell, block) -> { if (!base.equals(block)) variants.put(cell, block); });
         boolean road = state.pathMode && state.deck != null;
@@ -952,9 +1004,12 @@ public final class BuildActions {
             .nextLong(1, Long.MAX_VALUE) : 0;
         var shape = new BuildRequest.PlaceShape(
             blocks,
-            state.copyPath()
-                ? new BuildRequest.Material(base, state.copyStyle == EditorState.PathStyle.ARRAY ? "Array" : "Profile")
-                : material(),
+            state.editingSection() ? new BuildRequest.Material(base, "Custom section")
+                : state.copyPath()
+                    ? new BuildRequest.Material(
+                        base,
+                        state.copyStyle == EditorState.PathStyle.ARRAY ? "Array" : "Profile")
+                    : material(),
             variants,
             state.revisingShape ? lastShapeId : 0,
             id,
@@ -1288,6 +1343,11 @@ public final class BuildActions {
     }
 
     private boolean submit(BuildRequest edit, BlockMask mask, Consumer<BuildResult> onComplete) {
+        return submit(edit, mask, onComplete, false);
+    }
+
+    private boolean submit(BuildRequest edit, BlockMask mask, Consumer<BuildResult> onComplete,
+        boolean sectionCapture) {
         BuildRequest request = mask == null || edit instanceof BuildRequest.Copy
             || edit instanceof BuildRequest.SavedBuilds
             || edit instanceof BuildRequest.Navigate
@@ -1306,7 +1366,7 @@ public final class BuildActions {
             if (terrainChanged && state.recolor.task() == null
                 && (state.recolor.active() != null || state.tool == Tool.RECOLOR)
                 && !(edit instanceof BuildRequest.Recolor)) state.recolor.refreshAfterWorldChange();
-            copied = request instanceof BuildRequest.Copy && outcome == Outcome.COMPLETED;
+            copied = !sectionCapture && request instanceof BuildRequest.Copy && outcome == Outcome.COMPLETED;
             resultSerial++;
             recentEdit = !(request instanceof BuildRequest.Navigate) && result.placementChanged()
                 && result.timeline().position > 0;
@@ -1317,7 +1377,7 @@ public final class BuildActions {
                     state.cancelRevision();
             }
             timeline = result.timeline();
-            if (result.clipboard() != null) loadClipboard(result.clipboard());
+            if (!sectionCapture && result.clipboard() != null) loadClipboard(result.clipboard());
             onComplete.accept(result);
         }, () -> {
             stopping = false;

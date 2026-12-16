@@ -107,7 +107,7 @@ final class ViewportDimensions extends Widget {
     }
 
     void layout(int x, int y, int width, boolean show) {
-        shape = state.tool == Tool.SHAPE && !state.pathMode && state.shapePin != null;
+        shape = state.tool == Tool.SHAPE && !state.editingSection() && !state.pathMode && state.shapePin != null;
         box = state.tool == Tool.BOX && state.first == null ? state.selection.activeBox() : null;
         int left = x + 30;
         for (int i = 0; i < fields.length; i++) {

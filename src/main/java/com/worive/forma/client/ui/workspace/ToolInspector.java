@@ -227,7 +227,8 @@ final class ToolInspector extends Widget {
             if (state.tool == Tool.SHAPE) {
                 int count = state.restorablePinCount();
                 if (count > 0) return "Restore " + count + (count == 1 ? " pin" : " pins");
-                return state.revisingShape ? "Cancel" : state.pathMode ? "Clear pins" : "Unpin";
+                return state.editingSection() || state.revisingShape ? "Cancel"
+                    : state.pathMode ? "Clear pins" : "Unpin";
             }
             if (state.tool == Tool.INSPECT) return state.measuring ? "Clear pins" : "Unpin";
             return "Discard preview";
@@ -395,7 +396,7 @@ final class ToolInspector extends Widget {
         }
         placeShape.label = () -> state.shapeConflict != null ? "Resume preview"
             : state.revisingShape ? "Apply revision"
-                : state.pathMode ? "Place path" : state.shapeRepeat.active() ? "Place group" : "Place shape";
+                : state.pathMode ? "Place path" : state.groupingShape() ? "Place group" : "Place shape";
         placeShape.primary = true;
         placeShape.centerLabel = true;
         placeShape.enabled = () -> state.shapeConflict != null || builds.canPlaceShape() && placementStatus.get()
@@ -618,7 +619,7 @@ final class ToolInspector extends Widget {
     }
 
     private boolean mirrors() {
-        return state.tool.supportsSymmetry();
+        return !state.editingSection() && state.tool.supportsSymmetry();
     }
 
     private static final int FILL_COLUMNS = 4;

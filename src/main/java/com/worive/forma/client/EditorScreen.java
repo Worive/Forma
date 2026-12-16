@@ -1108,6 +1108,7 @@ final class EditorScreen extends GuiScreen {
 
     @Override
     public void onGuiClosed() {
+        workspace.close();
         state.wand = null;
         endPreviewHolds();
         workspace.cancelRecolorArea();

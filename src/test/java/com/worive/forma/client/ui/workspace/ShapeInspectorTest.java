@@ -30,6 +30,47 @@ import com.worive.forma.common.core.ShapeRepeat;
 public class ShapeInspectorTest {
 
     @Test
+    public void customSectionOnlyShowsRepeatControlsAndRestoresShapeSettingsOnExit() {
+        EditorState state = new EditorState();
+        state.shapeRepeat = new ShapeRepeat(5, ShapeRepeat.Direction.EAST, 1);
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 226, 180);
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("", null, () -> {})));
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        Button path = button(inspector, "Path");
+        Button clip = button(inspector, "Clip to selection");
+        inspector.layoutSection(0, 0, 226, root.bounds);
+        assertFalse(path.visible || clip.visible);
+        assertTrue(button(inspector, "East +X").visible);
+        assertTrue(button(inspector, "Leave opening").press());
+        assertEquals(3, state.shapeRepeat.opening());
+        inspector.layoutSection(0, 0, 226, root.bounds);
+        var controls = inspector.childrenView()
+            .stream()
+            .filter(w -> w.visible)
+            .toList();
+        assertEquals(5, controls.size());
+        assertTrue(inspector.bounds.bottom() <= root.bounds.bottom());
+        for (Widget control : controls) assertTrue(control.bounds.bottom() <= inspector.bounds.bottom());
+        Widget bay = controls.stream()
+            .filter(w -> w instanceof NumberSlider slider && slider.help.startsWith("Bay to leave"))
+            .findFirst()
+            .orElseThrow();
+        input.focus(bay);
+        input.key(UiKey.RIGHT, '\0', false, false);
+        assertEquals(4, state.shapeRepeat.opening());
+        state.affected = 80;
+        NumberFormat numbers = NumberFormat.getIntegerInstance(java.util.Locale.US);
+        assertEquals("4 sections · 80 blocks", inspector.sectionStatus(numbers));
+        state.repeatPreviewProblem = "Move the pin";
+        assertEquals("Move the pin", inspector.sectionStatus(numbers));
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertTrue(path.visible && clip.visible);
+    }
+
+    @Test
     public void compactRepeatKeepsCountDirectionAndGapTogetherAndOutOfPaths() {
         EditorState state = new EditorState();
         state.setShapeType(Type.ARCADE);

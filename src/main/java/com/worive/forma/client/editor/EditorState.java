@@ -32,6 +32,7 @@ import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.Brush;
+import com.worive.forma.common.core.BuildSection;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Distort;
 import com.worive.forma.common.core.Expression;
@@ -512,6 +513,7 @@ public final class EditorState {
     public Handles handles = Handles.ALL;
 
     public void cycleHandles() {
+        if (editingSection()) return;
         frame.picking = false;
         handles = switch (handles) {
             case ALL -> tool == Tool.BOX || tool == Tool.SHAPE && !pathMode ? Handles.RESIZE : Handles.MOVE;
@@ -1118,6 +1120,11 @@ public final class EditorState {
         roadGeometry = null;
         revisingShape = false;
         openedGroup = false;
+        if (section != null) {
+            section = null;
+            shapeRepeat = previousRepeat;
+            clipShapeToSelection = previousClip;
+        }
         copiedGroup = null;
         groupGeometry = null;
         shapeConflict = null;
@@ -1136,8 +1143,61 @@ public final class EditorState {
         mirroredShapeTooLarge = false;
     }
 
+    private BuildSection section;
+    private ShapeRepeat previousRepeat;
+    private boolean previousClip;
+    private String summary;
+
+    public BuildSection section() {
+        return section;
+    }
+
+    public boolean editingSection() {
+        return section != null;
+    }
+
+    public String sectionSummary() {
+        return summary;
+    }
+
+    void setSection(BuildSection value) {
+        section = value;
+        if (value == null) return;
+        previousRepeat = shapeRepeat;
+        previousClip = clipShapeToSelection;
+        BlockPos size = value.source().extent;
+        long count = value.source().cells.stream()
+            .map(c -> c.block)
+            .distinct()
+            .count();
+        summary = (size.x + 1) + " × "
+            + (size.y + 1)
+            + " × "
+            + (size.z + 1)
+            + " · "
+            + count
+            + (count == 1 ? " material" : " materials");
+    }
+
+    void protectSectionSource(BlockPos origin) {
+        copiedGroup = new HashSet<>();
+        for (BlockClipboard.Cell cell : section.source().cells) copiedGroup.add(origin.add(cell.offset));
+        groupGeometry = null;
+    }
+
+    public Cuboid shapeBounds(BlockPos pin) {
+        if (!editingSection()) return shapeRepeat.bounds(shape, pin, shapeTurn);
+        Cuboid bounds = section.bounds(pin, shapeRepeat);
+        // Keep the move handle accessible even when a proposed span overflows.
+        return bounds == null ? new Cuboid(pin, pin) : bounds;
+    }
+
+    public Map<BlockPos, BlockVariant> sectionCells(BlockPos pin, int height) {
+        return groupCells(pin, height) == null ? null : groupGeometry.variants;
+    }
+
     public boolean groupingShape() {
-        return !pathMode && (shapeRepeat.active() || openedGroup);
+        return !pathMode && (editingSection() || shapeRepeat.active() || openedGroup);
     }
 
     /** A copy gets a new identity and may use gaps or openings, but never the original's occupied cells. */
@@ -1151,18 +1211,21 @@ public final class EditorState {
     }
 
     private record GroupGeometry(Shape shape, ShapeRepeat repeat, BlockTransform turn, BlockPos pin, int height,
-        List<BlockPos> cells) {}
+        BuildSection source, Map<BlockPos, BlockVariant> variants, List<BlockPos> cells) {}
 
     /** Share one expansion between the surface, textured models, overlap check and final request. */
     private List<BlockPos> groupCells(BlockPos pin, int height) {
         GroupGeometry cached = groupGeometry;
         if (cached != null && cached.height == height
+            && cached.source == section
             && cached.pin.equals(pin)
             && cached.shape.equals(shape)
             && cached.repeat.equals(shapeRepeat)
             && cached.turn.equals(shapeTurn)) return cached.cells;
-        List<BlockPos> cells = shapeRepeat
-            .blocks(shape, pin, shapeTurn, height, BuildRequest.PlaceShape.MAX_REVISION_CELLS);
+        int limit = BuildRequest.PlaceShape.MAX_REVISION_CELLS;
+        Map<BlockPos, BlockVariant> variants = editingSection() ? section.cells(pin, shapeRepeat, height, limit) : null;
+        List<BlockPos> cells = editingSection() ? variants == null ? null : new ArrayList<>(variants.keySet())
+            : shapeRepeat.blocks(shape, pin, shapeTurn, height, BuildRequest.PlaceShape.MAX_REVISION_CELLS);
         if (copiedGroup != null && cells != null && !Collections.disjoint(copiedGroup, cells)) cells = null;
         groupGeometry = new GroupGeometry(
             shape,
@@ -1170,6 +1233,8 @@ public final class EditorState {
             shapeTurn,
             pin,
             height,
+            section,
+            variants,
             cells == null ? null : Collections.unmodifiableList(cells));
         return groupGeometry.cells;
     }
@@ -1181,6 +1246,15 @@ public final class EditorState {
         if (clipsShape() && selection.count() > 0) return "Turn off Clip to selection to repeat";
         if (globalMask.active()) return "Turn off the mask to repeat";
         if (settleEdits) return "Turn off settling to repeat";
+        if (editingSection()) {
+            if (!shapeTurn.identity()) return "Custom sections cannot rotate";
+            if (section.source().cells.size() > BuildRequest.PlaceShape.MAX_REVISION_CELLS / shapeRepeat.occupied())
+                return "Reduce group to 131,072 blocks";
+            if (pin != null && groupCells(pin, height) == null)
+                return groupGeometry.variants == null ? "Group outside world · Move or shorten"
+                    : "Move the copy clear of the original";
+            return "";
+        }
         if (pin != null && !shapeRepeat.fits(shape, pin, shapeTurn, height))
             return "Group outside world · Move or shorten";
         if (!shape.equals(countedShape)) {

@@ -79,6 +79,14 @@ To reserve a doorway, enable **Leave opening** and choose the bay to skip. Count
 
 Use one material and turn off clipping, masks, symmetry and settling. The group can contain up to 131,072 blocks. In **Edit → Saved builds…**, choose **Reopen** to adjust the whole group or **Use a copy** to start an independent one. Shrinking a group restores the terrain under removed copies.
 
+### Repeat a hand-built section
+
+Select one finished section, such as a brick pier with a stone lintel. Choose **Edit → Repeat selection…**. Two copies appear beside the original. Drag the arrows to move them, adjust **Repeat**, direction and **Gap**, then choose **Place group**. The count excludes the original. Empty spaces in the section leave existing blocks untouched.
+
+Your clipboard stays intact. The group saves a snapshot, so later edits to the source won’t change the copies. Use **Edit → Saved builds… → Reopen** to change the number of copies or leave a bay open. Undo rolls back the whole revision.
+
+Choose up to 8,192 ordinary blocks available in the palette. Complex sections can exceed the save limit. Remove entities and blocks with stored data first. Turn off masks, symmetry and settling. Sections keep their orientation.
+
 ### Adjust a paste
 
 Before pressing **Enter**, use **Ctrl+Z** and **Ctrl+Y** to undo and redo pins, moves, turns, mirrors and pivot changes. For example, pin a copy and rotate it. Undo once to reverse the rotation and again to let the copy follow the cursor. When you reach either end, the shortcut stops. To change placed blocks, choose **Edit → Undo world edit** or **Redo world edit**, or open **World edit history** under **Edit**.

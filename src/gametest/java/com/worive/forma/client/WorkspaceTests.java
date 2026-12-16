@@ -5349,6 +5349,109 @@ public final class WorkspaceTests {
             helper.assertBlockPresent(y == 3 - Math.abs(2 - x) ? expected : Blocks.air, x, y, z);
     }
 
+    @GameTest(timeoutTicks = 1200)
+    public static void repeatSelection(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos start = platform.at(0, 2);
+        WorldServer world = helper.getWorld();
+        Cuboid region = new Cuboid(start, start.add(new BlockPos(7, 2, 0)));
+        helper.afterTest(() -> { for (BlockPos pos : region) world.setBlockToAir(pos.x, pos.y, pos.z); });
+        for (int y = 1; y <= 3; y++) helper.setBlock(0, y, 2, Blocks.brick_block);
+        helper.setBlock(1, 3, 2, Blocks.stonebrick);
+        helper.setBlock(3, 1, 2, Blocks.gold_block);
+        BlockClipboard[] clipboard = new BlockClipboard[1];
+        lookingDownAtPlatform(helper).client("select a brick pier with a stone lintel", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.BOX);
+            EditorState state = state(screen);
+            state.selection.commit(new Cuboid(start, start.add(new BlockPos(1, 2, 0))), false);
+            clipboard[0] = screen.builds()
+                .clipboard();
+            c.afterTest(() -> {
+                state.clearShape();
+                state.selection.clear();
+            });
+        })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Repeat selection…"))
+            .awaitClient("two matching copies without replacing the clipboard", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!state.editingSection() || !screen.builds()
+                    .canPlaceShape()
+                    || state.affected != 8
+                    || clipboard[0] != screen.builds()
+                        .clipboard())
+                    throw new AssertionError(
+                        screen.builds()
+                            .status() + " "
+                            + state.affected
+                            + " "
+                            + state.repeatPreviewProblem);
+                camera(screen).lookAlong(-18, 12);
+                camera(screen).frame(List.of(region), null);
+            })
+            .capture("section-preview")
+            .resizeWindow(960, 540)
+            .awaitClient("compact inspector", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (workspace(screen).input.screen().width != 960)
+                    throw new AssertionError("Waiting for compact layout");
+                camera(screen).frame(List.of(region), null);
+            })
+            .capture("section-compact")
+            .click(FormaUi.label("Place group"))
+            .awaitServer("two copies preserve the opening", () -> {
+                for (int x = 0; x <= 4; x += 2) {
+                    helper.assertBlockPresent(Blocks.brick_block, x, 1, 2);
+                    helper.assertBlockPresent(Blocks.stonebrick, x + 1, 3, 2);
+                }
+                helper.assertBlockPresent(Blocks.gold_block, 3, 1, 2);
+            })
+            .awaitClient("placement confirmed and preview closed", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).editingSection() || screen.builds()
+                    .busy()) throw new AssertionError("Waiting for placement confirmation");
+                workspace(screen).selectTool(Tool.BOX);
+                state(screen).selection.clear();
+                camera(screen).frame(List.of(region), null);
+            })
+            .capture("section-built")
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .awaitClient("extend the saved group", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.revisingShape || !state.editingSection()) throw new AssertionError("Missing section");
+                state.shapeRepeat = state.shapeRepeat.resized(3);
+            })
+            .awaitClient("three sections in the reopened preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).affected != 12) throw new AssertionError("Waiting for third section");
+                camera(screen).frame(List.of(region), null);
+            })
+            .capture("section-revision")
+            .click(FormaUi.label("Apply revision"))
+            .awaitServer("third copy", () -> {
+                helper.assertBlockPresent(Blocks.brick_block, 6, 1, 2);
+                helper.assertBlockPresent(Blocks.stonebrick, 7, 3, 2);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo extension", () -> {
+                helper.assertBlockPresent(Blocks.air, 6, 1, 2);
+                helper.assertBlockPresent(Blocks.stonebrick, 5, 3, 2);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo copies only", () -> {
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+                helper.assertBlockPresent(Blocks.air, 5, 3, 2);
+                helper.assertBlockPresent(Blocks.brick_block, 0, 1, 2);
+                helper.assertBlockPresent(Blocks.gold_block, 3, 1, 2);
+            })
+            .succeed();
+    }
+
     @GameTest(timeoutTicks = 1500)
     public static void repeatedArchRevision(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);
