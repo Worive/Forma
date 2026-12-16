@@ -2335,25 +2335,61 @@ public final class WorkspaceTests {
             })
             .click(FormaUi.label("View"))
             .click(FormaUi.label("Multiple viewports"))
-            .client("generate over local and unloaded cells", c -> {
+            .client("generate over the loaded platform", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
                 EditorState state = state(screen);
                 workspace(screen).selectTool(Tool.DEFORM);
                 String previous = state.generateExpression;
-                c.afterTest(() -> state.generateExpression = previous);
+                var mode = state.formulaMode;
+                boolean brush = state.formulaBrush;
+                boolean hollow = state.generateHollow;
+                c.afterTest(() -> {
+                    state.generateExpression = previous;
+                    state.formulaMode = mode;
+                    state.formulaBrush = brush;
+                    state.generateHollow = hollow;
+                });
+                state.formulaMode = Formula.Mode.GENERATE;
+                state.formulaBrush = false;
+                state.generateHollow = false;
                 state.generateExpression = "1";
+                state.fillDifferences = false;
                 state.selection.commit(new Cuboid(platform.first, platform.last), false);
+            })
+            .awaitClient("textured replacements cover the entire platform", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.fillDifferences || state.targetPreviewIncomplete
+                    || state.previewMaterials == null
+                    || state.previewMaterials.counts()
+                        .total() != PLATFORM_SIZE * PLATFORM_SIZE
+                    || !screen.viewport()
+                        .canCompare())
+                    throw new AssertionError(state.targetPreviewStatus);
+                assertHidden(pin, true);
+            })
+            .client("compare the generated platform", c -> holdOriginal(c, true))
+            .awaitClient("comparison reveals the original stone", c -> assertHidden(pin, false))
+            .client("release comparison", c -> holdOriginal(c, false))
+            .awaitClient("generated textures return", c -> assertHidden(pin, true))
+            .client("include an unloaded cell with differences enabled", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.fillDifferences = true;
                 BlockPos far = pin.add(new BlockPos(10000, 0, 0));
                 state.selection.commit(new Cuboid(far, far), true);
             })
-            .awaitClient("partial preview falls back to textures even with differences on", c -> {
+            .awaitClient("unloaded selection clears the model, counts and comparison", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
                 EditorState state = state(screen);
-                if (!state.fillDifferences || !state.targetPreviewStatus.contains("unloaded")
+                if (!state.fillDifferences || !state.targetPreviewStatus.equals("Preview incomplete · unloaded chunks")
+                    || !state.targetPreviewIncomplete
+                    || state.previewMaterials != null
+                    || screen.viewport()
+                        .canCompare()
                     || screen.viewport()
                         .canShowDifferences())
                     throw new AssertionError(state.targetPreviewStatus);
-                assertHidden(pin, true);
+                assertHidden(pin, false);
             })
             .awaitServer("no preview changed the platform", () -> platform.assertAll(Blocks.stone))
             .succeed();
