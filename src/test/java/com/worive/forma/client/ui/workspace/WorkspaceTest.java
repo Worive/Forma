@@ -285,6 +285,86 @@ public class WorkspaceTest {
     }
 
     @Test
+    public void tabRevealsClippedShapeModeInTheSectionAndWheelCanScrollItAwayAgain() {
+        WorkspaceLayout saved = new WorkspaceLayout(7);
+        saved.heights[1] = 100;
+        Workspace editor = withLayout(saved);
+        editor.selectTool(Tool.SHAPE);
+        editor.layout(1280, 720);
+        Predicate<Widget> mode = help("Pin a flat or 3D shape");
+        Rect button = controls(editor, mode).get(0);
+        editor.scroll(button.x, button.y, -1);
+        editor.layout(1280, 720);
+        int clipped = controls(editor, mode).get(0).height;
+        assertTrue(clipped < button.height);
+
+        tabTo(editor, mode, false);
+        editor.layout(1280, 720);
+        assertEquals(button.height, controls(editor, mode).get(0).height);
+        editor.scroll(button.x, button.y, -1);
+        editor.layout(1280, 720);
+        editor.layout(1280, 720);
+        assertTrue(controls(editor, mode).isEmpty());
+    }
+
+    @Test
+    public void tabRevealsTheFirstClippedRowInTheScrolledInspector() {
+        BlockPos origin = new BlockPos(0, 64, 0);
+        state.selection.commit(new Cuboid(origin, origin), false);
+        workspace.selectTool(Tool.SHAPE);
+        workspace.layout(680, 410);
+        Predicate<Widget> mode = help("Pin a flat or 3D shape");
+        Rect button = controls(workspace, mode).get(0);
+        workspace.scroll(button.x, button.y, -4);
+        workspace.layout(680, 410);
+        assertTrue(controls(workspace, mode).get(0).height < button.height);
+        tabTo(workspace, mode, false);
+        workspace.layout(680, 410);
+        assertEquals(button.height, controls(workspace, mode).get(0).height);
+    }
+
+    @Test
+    public void shiftTabRevealsTheBottomOfAClippedClipboardButton() {
+        WorkspaceLayout saved = new WorkspaceLayout(7);
+        saved.visible.add(WorkspaceLayout.Resource.CLIPBOARD);
+        saved.move(WorkspaceLayout.Resource.CLIPBOARD, WorkspaceLayout.Side.FLOAT, null);
+        saved.floating = new Rect(0, 0, 300, 150);
+        Workspace editor = withLayout(saved);
+        editor.layout(1280, 720);
+        Predicate<Widget> browse = label("Browse schematics…");
+        assertEquals(16, controls(editor, browse).get(0).height);
+        tabTo(editor, browse, true);
+        editor.layout(1280, 720);
+        assertEquals(26, controls(editor, browse).get(0).height);
+    }
+
+    private Workspace withLayout(WorkspaceLayout saved) {
+        preferences.saveLayout(0, saved.encode());
+        return new Workspace(
+            new Host(),
+            state,
+            builds,
+            world,
+            Arrays.asList(material, bricks, mossy),
+            preferences,
+            Collections.emptyList(),
+            null,
+            VERSION);
+    }
+
+    private static void tabTo(Workspace editor, Predicate<Widget> target, boolean reverse) {
+        editor.input.focus(null);
+        int limit = controls(editor, widget -> true).size();
+        for (int i = 0; i < limit; i++) {
+            editor.input.key(UiKey.TAB, '\0', reverse, false);
+            if (target.test(editor.input.focusedWidget())) return;
+            Rect screen = editor.input.screen();
+            editor.layout(screen.width, screen.height);
+        }
+        throw new AssertionError("Control missing from Tab order");
+    }
+
+    @Test
     public void shortInspectorScrollsThroughMaterialAndHistoryAboveThePinnedAction() {
         workspace.selectTool(Tool.SHAPE);
         workspace.layout(680, 410);

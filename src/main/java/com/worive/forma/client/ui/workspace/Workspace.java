@@ -385,7 +385,15 @@ public final class Workspace {
     private final List<Material> materials;
     private final ToolPreferences toolPreferences;
     private final Widget sidebar = root.add(new Widget());
-    private final PanelHost inspectorContent = sidebar.add(new PanelHost());
+    private final PanelHost inspectorContent = sidebar.add(new PanelHost() {
+
+        @Override
+        protected int scrollForFocus(int delta) {
+            int before = inspectorScroll;
+            inspectorScroll = clamp(before + delta, 0, inspectorOverflow);
+            return inspectorScroll - before;
+        }
+    });
     private final ScrollBar inspectorBar;
     private final List<Button> commandButtons = new ArrayList<>();
     private final List<CommandMenu> menus = new ArrayList<>();
@@ -3375,6 +3383,13 @@ public final class Workspace {
             if (!open) return;
             overflow = Math.max(0, contentHeight - area.height);
             scrollBy(0);
+        }
+
+        @Override
+        protected int scrollForFocus(int delta) {
+            int before = scroll;
+            scrollBy(delta);
+            return scroll - before;
         }
 
         void scrollBy(int delta) {

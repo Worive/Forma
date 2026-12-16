@@ -118,6 +118,28 @@ public class Widget {
         return false;
     }
 
+    /** Returns the actual vertical scroll applied to bring a tabbed descendant into view. */
+    protected int scrollForFocus(int delta) {
+        return 0;
+    }
+
+    /** Adjust inner viewports first so outer ones see the target's position after the next layout. */
+    final Rect revealTabFocus(Widget target, Rect clip) {
+        if (!visible) return null;
+        Rect area = clip.intersect(bounds);
+        if (area.width == 0 || area.height == 0) return null;
+        if (this == target) return bounds;
+        for (Widget child : children) {
+            Rect field = child.revealTabFocus(target, area);
+            if (field == null) continue;
+            if (field.height > bounds.height) return field;
+            int delta = field.y < bounds.y ? field.y - bounds.y : Math.max(0, field.bottom() - bounds.bottom());
+            int moved = delta == 0 ? 0 : scrollForFocus(delta);
+            return moved == 0 ? field : new Rect(field.x, field.y - moved, field.width, field.height);
+        }
+        return null;
+    }
+
     final void focusOrder(List<Widget> order, Rect clip) {
         if (!visible) return;
         Rect area = clip.intersect(bounds);

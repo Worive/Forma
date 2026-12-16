@@ -228,7 +228,8 @@ public final class Input {
 
     private void tab(boolean previous) {
         List<Widget> order = new ArrayList<>();
-        (popup != null ? popup : root).focusOrder(order, root.bounds);
+        Widget layer = clickable();
+        layer.focusOrder(order, root.bounds);
         if (order.isEmpty()) {
             focus(null);
             return;
@@ -236,7 +237,9 @@ public final class Input {
         int position = order.indexOf(focus);
         int next = position < 0 ? (previous ? order.size() - 1 : 0)
             : Math.floorMod(position + (previous ? -1 : 1), order.size());
-        focus(order.get(next));
+        Widget target = order.get(next);
+        focus(target);
+        layer.revealTabFocus(target, root.bounds);
     }
 
     public void reconcileLayout() {

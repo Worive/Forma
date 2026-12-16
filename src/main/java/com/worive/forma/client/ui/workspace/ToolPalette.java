@@ -299,6 +299,13 @@ final class ToolPalette extends Widget {
         private List<String> pins;
         private boolean tiled;
 
+        @Override
+        protected int scrollForFocus(int delta) {
+            int before = scroll;
+            scrollTo(scroll + delta);
+            return scroll - before;
+        }
+
         private ToolRow row(ToolSearch.Result result) {
             ToolRow row = rows.computeIfAbsent(result.id(), id -> new ToolRow());
             row.result = result;

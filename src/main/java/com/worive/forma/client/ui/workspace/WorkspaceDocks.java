@@ -113,6 +113,13 @@ final class WorkspaceDocks {
             this.frame = frame;
         }
 
+        @Override
+        protected int scrollForFocus(int delta) {
+            int before = frame.scroll;
+            frame.scroll = clamp(before + delta, 0, frame.overflow);
+            return frame.scroll - before;
+        }
+
         void release(Widget child) {
             remove(child);
         }
