@@ -9,7 +9,9 @@ Use the tool families below to find a starting point.
 | Brush & Terrain | Paint, Smooth Brush, Sculpt & Raise, Generate / Deform |
 | Utilities & World | Erase, Flood Fill, Surface / Liquids, Vegetation, Lighting, Biome & Regen, Inspect, Entity Cleanup |
 
-Press **Ctrl+Tab** to search. Right-click a tool to pin it to Favorites.
+The sidebar shows each tool’s name and icon under its family heading. The active row is highlighted. Use **Find** or press **Ctrl+Tab** to search by task. For a compact grid, choose **View → Tool sidebar · Grid**.
+
+Right-click a result to pin or unpin it. In **All Tools**, **Ctrl+Enter** also toggles the highlighted favorite. For example, search for `erode` to pin **Erode**. That favorite selects the erosion mode every time. **Smooth Brush** opens the tool without forcing a mode. Forma saves both favorites independently.
 
 ## Selection and placement
 
@@ -17,9 +19,13 @@ Hold right-click with **Magic Wand** to preview connected blocks. Drag to includ
 
 Use **Guides → Construction plane** to extend a face into empty space. **Snap to edges** aligns the preview with nearby blocks.
 
+Switch tools to pause a **Paste & Schematics** preview. Return with the same clipboard to [resume or undo adjustments](PLAYER-GUIDE.md#adjust-a-paste). Use **Edit → Undo world edit** for a committed copy.
+
 ## Materials and previews
 
-Choose **Material** for the output and **Mask** for the blocks an edit may change. In **Replace**, match the source under **From** and choose the result under **To**. Hold **O** to compare with the original.
+Choose **Material** for the output and **Mask** for the blocks an edit may change. In **Replace**, match the source under **From** and choose the replacement under **To**. Hold **O** to compare with the original.
+
+Click a recent swatch to reuse a single output. **Group** folds matching variants under their registry ID. Expand a family or enter an exact variant such as `minecraft:wool:14`. **View → Pin Materials** keeps the browser open. For roads, it offers separate targets for the deck, both edges and the focused pin.
 
 ## Recolor
 
@@ -31,4 +37,4 @@ Use **Shape & Path** for roofs, stairs, arches and roads. Drag pins to adjust th
 
 Release a brush stroke to apply it or press **Esc** while dragging to discard it. Height brushes skip columns where edits would cross liquids, bedrock or block entities.
 
-[Player guide](PLAYER-GUIDE.md) · [Controls](PLAYER-GUIDE.md#everyday-controls)
+[Player guide](PLAYER-GUIDE.md) · [Controls](PLAYER-GUIDE.md#everyday-controls) · [Panels and layouts](PLAYER-GUIDE.md#arrange-the-workspace)

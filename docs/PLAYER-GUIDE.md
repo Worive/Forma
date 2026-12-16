@@ -4,7 +4,7 @@
 
 **Early beta.** Keep a backup outside the game. Use a copy of your world for large edits or builds with modded machines.
 
-[Controls](#everyday-controls) · [Selections](#select-a-region) · [Materials](#change-a-building) · [Roads and copies](#build-a-road-and-repeat-a-section) · [Terrain](#shape-a-valley) · [Schematics](#schematics) · [Utilities](#world-utilities) · [Undo](#undo-and-backups)
+[Controls](#everyday-controls) · [Workspace](#arrange-the-workspace) · [Selections](#select-a-region) · [Materials](#change-a-building) · [Roads and copies](#build-a-road-and-repeat-a-section) · [Terrain](#shape-a-valley) · [Schematics](#schematics) · [Utilities](#world-utilities) · [Undo](#undo-and-backups)
 
 ## Your first edit
 
@@ -16,7 +16,7 @@
 
 | Default | Action |
 | --- | --- |
-| Ctrl+Tab | Search [all 23 tools](TOOL-CATALOG.md). Right-click a tool to pin it to Favorites. |
+| Ctrl+Tab | Search [all 23 tools](TOOL-CATALOG.md) and their actions |
 | Left-drag · WASD · Space / Shift | Look around, fly, rise or descend |
 | Ctrl+left-drag · Ctrl+right-drag · Ctrl+wheel | Orbit, pan or zoom |
 | F · F4 | Frame the selection or hide the panels |
@@ -29,6 +29,20 @@
 
 Use **View → Orthographic** to check alignment without perspective. Save a useful angle under **Navigate → Camera views…**. At 100% scale, use a window of at least 960 × 540. Press **Ctrl+−** to reduce the interface scale or **Ctrl+=** to increase it.
 
+## Arrange the workspace
+
+The default **Auto** sidebar groups tools by task and shows each name beside its icon. Click a group heading to fold or expand it. In narrow windows, **Auto** switches to an icon strip. Choose **View → Tool sidebar · List** to keep names visible at smaller widths.
+
+Choose a material or reuse a recent swatch in the right inspector. **View → Pin Materials** opens a searchable block browser on the left. If you prefer icons, choose **Grid** to fit the browser below the tools or **Icons** for a narrow strip. **Weighted** and **Pairs** keep their rows in the inspector. Recolor makes room for its own browser by switching to the strip.
+
+Type in **Find** or press **Ctrl+Tab** to search. Try `road` and right-click **Road / bridge deck** to pin that action to **Favorites**. It opens directly in road mode. Clear the search and pin **Shape & Path** separately to open the tool without choosing a mode. Favorites survive restarts. Right-click again to unpin.
+
+Under **View**, you can also pin **Clipboard**, **Mask** or **History** across tools. If a panel says **needs space**, enlarge the window or reduce the interface scale.
+
+Drag a panel’s title to the left or right edge to dock it, above or below another panel to stack them, or over the world to float it. Drag a side grip to resize a column or a divider to share height. Resize a floating panel from its right or bottom edge. Only one panel floats at a time. Floating another docks the previous one on the right. Small windows may combine or hide panels until there is room.
+
+Forma remembers the current layout when you close the workspace. Under **View → Workspace layouts…**, use **Save this layout** and **Load** with three separate slots. Try Materials and Mask in slot 1 for painting, then Clipboard and History in slot 2 for copying. **View → Reset workspace layout** restores the defaults and keeps all three slots.
+
 ## Select a region
 
 - **Select** works well for rectangular rooms. Add another box for a wing, subtract a courtyard or intersect to keep only the overlap. Save a boundary under **Select → Named selections…**.
@@ -40,7 +54,9 @@ To mark a point in midair, choose **Guides → Construction plane**, right-click
 
 ## Change a building
 
-**Replace one material.** Select the building, choose **Fill / Replace → Replace**, then set **From** and **To**. Sample an existing block with **Alt+left-click**. Check windows and trim in the difference view. A **Mask** restricts which destinations can change. For example, restrict a fill to air to preserve existing masonry.
+**Pick a variant.** Click a recent swatch to reuse a block. In the block picker, search for `wool`. Turn on **Group** to collect variants by registry ID, open the numbered tile and choose a color. For red wool, search for `minecraft:wool:14` directly.
+
+**Replace one material.** Select the building, choose **Fill / Replace → Replace**, then set **From** and **To**. In Grid mode, look for **Replace output** below the tools. Sample an existing block with **Alt+left-click**. Check windows and trim in the difference view. A **Mask** restricts which destinations can change. For example, restrict a fill to air to preserve existing masonry.
 
 **Recolor a façade.** Choose **Recolor** and right-click a wall to pick its group. Click its texture to browse replacements. Try **Mix** for a weathered wall or **Gradient** for a transition along an axis. Use **Limit area** to change only the lower floors. Lock a group to keep its chosen output while trying palettes, or exclude it to leave the original blocks alone. Return to **After** before applying.
 
@@ -48,10 +64,20 @@ To mark a point in midair, choose **Guides → Construction plane**, right-click
 
 ## Build a road and repeat a section
 
-1. Choose **File → Road guide**. Right-click the ends, drag the pins to follow the terrain and choose **Place path**. **Delete** removes the focused pin.
+1. Choose **File → Road guide**. Right-click the ends and drag the pins to follow the terrain. **Delete** removes the focused pin.
+   - Choose stone for **Deck** and cobblestone for **Edge & curbs**. **Reset** lets the edges follow the deck again.
+   - Focus a pin and use **Override** to change the surface halfway to each neighboring pin. In pinned **Materials**, choose **Deck**, **Edge** or the numbered **Pin** before clicking a block. Check the preview and choose **Place path**.
 2. Use **Shape & Path** for arches, roofs or stairs. **Edit → Revise last shape or path** reopens an editable design. Adjust its pins or dimensions and apply when ready.
 3. Select a finished section. Choose **Stack → Line** to repeat it along an axis. For a circular layout, try **Rotated copies** around a pivot. Check the far end of the preview for gaps.
 4. Use **Move Blocks** to reposition the original. To keep it, use **Ctrl+C** then **Ctrl+V**. Right-click to pin the copy, **Ctrl+R** to rotate, **Ctrl+F** to mirror and **Enter** to paste.
+
+### Adjust a paste
+
+Before pressing **Enter**, use **Ctrl+Z** and **Ctrl+Y** to undo and redo pins, moves, turns, mirrors and pivot changes. For example, pin a copy and rotate it. Undo once to reverse the rotation and again to let the copy follow the cursor. When you reach either end, the shortcut stops. To change placed blocks, choose **Edit → Undo world edit** or **Redo world edit**, or open **World edit history** under **Edit**.
+
+Switch tools to pause. Return to **Paste & Schematics** with the same clipboard to resume the preview and its undo steps. Replacing the clipboard or closing the workspace discards the paused draft. **Esc** during a handle drag cancels the drag. With the preview active and no other controls open, **Esc** discards the placement.
+
+A successful paste clears its adjustment history. With **Keep placing** or **Stamp grid** enabled, the next preview starts with a fresh history. Otherwise placement ends and **Ctrl+Z** undoes the world edit.
 
 ## Shape a valley
 
