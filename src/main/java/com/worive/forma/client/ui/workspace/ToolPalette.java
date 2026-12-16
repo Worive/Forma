@@ -2,6 +2,7 @@ package com.worive.forma.client.ui.workspace;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -26,7 +27,16 @@ import com.worive.forma.client.ui.widget.Theme;
 
 final class ToolPalette extends Widget {
 
-    private static final int LABELED_RAIL_WIDTH = 1040;
+    private enum Layout {
+        AUTO,
+        GRID,
+        LIST,
+        ICONS
+    }
+
+    private static final int COLUMNS = 6;
+    private static final int TILE_GAP = 3;
+    private static final int CAPTION_HEIGHT = 28;
     private static final int RAIL_WIDTH = 212;
     static final int ICON_WIDTH = 44;
     private static final int ROW_HEIGHT = 27;
@@ -46,16 +56,21 @@ final class ToolPalette extends Widget {
     private final TextField search;
     private final ToolSearch lookup = new ToolSearch();
     private final List<ToolRow> matches = new ArrayList<>();
-    private final Map<Tool, ToolRow> rows = new EnumMap<>(Tool.class);
+    private final Map<String, ToolRow> rows = new HashMap<>();
+    private final Consumer<Tool> activate;
     private final Map<Family, Heading> headings = new EnumMap<>(Family.class);
     private final Heading favorites = new Heading("Favorites", Theme.PREVIEW);
     private final Heading empty = new Heading("No matching tools", Theme.MUTED);
     private final ToolList list;
-    private Tool reveal;
+    private ToolRow reveal;
     private Tool lastTool;
     private final ScrollBar scrollBar;
     private boolean collapsed;
+    private Layout mode = Layout.AUTO;
+    private int gridStep;
+    private Rect caption = Rect.EMPTY;
     private boolean compact;
+    private boolean grid;
     private int scroll;
     private int overflow;
 
@@ -74,7 +89,7 @@ final class ToolPalette extends Widget {
         this.input = input;
         this.preferences = preferences;
         catalog = new ToolCatalog(state, input, clipboard, select, preferences);
-        Consumer<Tool> activate = tool -> {
+        activate = tool -> {
             if (tool.available) select.accept(tool);
             else catalog.open(tool);
         };
@@ -83,11 +98,12 @@ final class ToolPalette extends Widget {
         search = add(
             new TextField(
                 new TextEdit("", 72, value -> true, clipboard),
-                "Search tools or actions…",
+                "Find",
                 Icon.SEARCH,
                 value -> scroll = 0,
                 () -> {},
                 value -> true));
+        search.help = "Search tools or actions";
         search.enter = () -> {
             refreshResults();
             if (!matches.isEmpty()) matches.get(0).button.press();
@@ -98,7 +114,6 @@ final class ToolPalette extends Widget {
         };
         list = add(new ToolList());
         for (Family family : Family.values()) headings.put(family, new Heading(family.title, ToolStyle.color(family)));
-        for (Tool tool : ToolPreferences.CATALOG) rows.put(tool, new ToolRow(activate));
         scrollBar = new ScrollBar(() -> scroll, () -> overflow, this::scrollTo, 1, 4, false);
         all = add(new Button("", Icon.CATALOG, this::open));
         all.label = () -> compact ? "" : "All Tools";
@@ -141,67 +156,130 @@ final class ToolPalette extends Widget {
         scroll = Math.max(0, Math.min(overflow, value));
     }
 
+    String layoutMode() {
+        return mode.name();
+    }
+
+    void layoutMode(String name) {
+        mode = Layout.AUTO;
+        for (Layout value : Layout.values()) if (value.name()
+            .equals(name)) mode = value;
+        collapsed = false;
+    }
+
+    boolean collapsed() {
+        return collapsed;
+    }
+
+    void collapsed(boolean value) {
+        collapsed = value;
+    }
+
+    Rect materialArea() {
+        if (!visible || !grid || bounds.bottom() - caption.bottom() < 150) return Rect.EMPTY;
+        return new Rect(bounds.x, caption.bottom(), bounds.width, bounds.bottom() - caption.bottom());
+    }
+
     void layout(int width, int margin, int y, int bottom) {
         layout(width, margin, y, bottom, false);
     }
 
     void layout(int width, int margin, int y, int bottom, boolean iconOnly) {
-        boolean wasCompact = compact;
-        int previousHeight = bounds.height;
-        compact = iconOnly || collapsed || width < LABELED_RAIL_WIDTH;
-        int w = compact ? ICON_WIDTH : Math.min(RAIL_WIDTH, 164 + (width - LABELED_RAIL_WIDTH) / 2);
-        all.icon = compact ? Icon.SEARCH : Icon.CATALOG;
-        bounds = new Rect(margin, y, w, bottom - y);
-        collapse.visible = !iconOnly && width >= LABELED_RAIL_WIDTH;
-        collapse.bounds = new Rect(margin + w - 27, y + 1, 24, 23);
-        collapse.icon = compact ? Icon.DISCLOSE : Icon.PREVIOUS;
-        collapse.help = compact ? "Expand tool sidebar" : "Collapse tool sidebar";
-        search.visible = !compact;
-        search.bounds = new Rect(margin + GUTTER, y + HEADER_HEIGHT + GUTTER, w - 2 * GUTTER, SEARCH_HEIGHT);
-        int listTop = compact ? y + (collapse.visible ? 26 : GUTTER) : search.bounds.bottom() + GUTTER + 1;
-        all.bounds = new Rect(margin, bottom - FOOTER_HEIGHT, w - 1, FOOTER_HEIGHT);
-        list.bounds = new Rect(margin, listTop, w - 1, all.bounds.y - listTop);
+        Rect previous = bounds;
+        boolean narrow = mode == Layout.AUTO && width < 840;
+        boolean strip = iconOnly || collapsed || narrow || mode == Layout.ICONS;
+        grid = !strip && mode == Layout.GRID;
+        compact = strip || grid;
+        int height = bottom - y;
+        int w = strip ? ICON_WIDTH
+            : grid ? Math.max(216, Math.min(264, width / 6 + 20)) : Math.min(RAIL_WIDTH, width / 5);
+        bounds = new Rect(margin, y, w, height);
+        collapse.visible = !iconOnly && !narrow && mode != Layout.ICONS;
+        collapse.icon = collapsed ? Icon.DISCLOSE : Icon.PREVIOUS;
+        collapse.help = collapsed ? "Expand tool sidebar" : "Collapse tool sidebar";
+        collapse.bounds = grid ? new Rect(bounds.right() - GUTTER - 26, y + GUTTER, 26, SEARCH_HEIGHT)
+            : new Rect(margin + w - 27, y + 1, 24, 23);
+        search.visible = !strip;
+        search.bounds = new Rect(
+            margin + GUTTER,
+            y + (grid ? 0 : HEADER_HEIGHT) + GUTTER,
+            w - 2 * GUTTER - (grid ? 30 : 0),
+            SEARCH_HEIGHT);
+        int listTop = strip ? y + (collapse.visible ? 26 : GUTTER) : search.bounds.bottom() + GUTTER + 1;
+        all.icon = strip ? Icon.SEARCH : Icon.CATALOG;
+        if (grid) {
+            // Leave at least six pixels on the right for the scroll thumb.
+            gridStep = (w - 2 * GUTTER - 2 + TILE_GAP) / COLUMNS;
+            int rows = Math.max(1, Math.min(4, (bottom - listTop - CAPTION_HEIGHT + TILE_GAP) / gridStep));
+            list.bounds = new Rect(margin, listTop, w - 1, rows * gridStep - TILE_GAP);
+            caption = new Rect(margin, list.bounds.bottom(), w - 1, CAPTION_HEIGHT);
+        } else {
+            all.bounds = new Rect(margin, bottom - FOOTER_HEIGHT, w - 1, FOOTER_HEIGHT);
+            list.bounds = new Rect(margin, listTop, w - 1, all.bounds.y - listTop);
+        }
 
-        int headingHeight = compact ? 7 : HEADING_HEIGHT;
         refreshResults();
-        // A catalog choice or resize can put the active tool below the fold. A manual scroll stays put.
-        if (reveal == null && (lastTool != state.tool || wasCompact != compact || previousHeight != bounds.height)) {
-            reveal = state.tool;
-            for (ToolRow row : matches) if (input.focusVisible(row.button)) reveal = row.result.tool();
+        // Keep manual scroll until a selection or a change in the available space.
+        if (reveal == null && (lastTool != state.tool || previous.width != w || previous.height != height)) {
+            for (ToolRow row : matches) {
+                if (row.result.tool() == state.tool) reveal = row;
+                if (input.focusVisible(row.button)) {
+                    reveal = row;
+                    break;
+                }
+            }
         }
         lastTool = state.tool;
-        int contentHeight = 0;
-        for (Widget item : list.items) {
-            if (!item.visible) continue;
-            if (item instanceof ToolRow row && row.result.tool() == reveal) {
-                scroll = Math.min(contentHeight, Math.max(scroll, contentHeight + ROW_HEIGHT - list.bounds.height));
-            }
-            contentHeight += item instanceof ToolRow ? ROW_STEP : headingHeight;
-        }
+        int contentHeight = arrange();
         reveal = null;
         overflow = Math.max(0, contentHeight - list.bounds.height);
         scrollTo(scroll);
         scrollBar.visible = overflow > 0 && list.bounds.height > 0;
         scrollBar.bounds = new Rect(list.bounds.right() - 6, listTop, 6, list.bounds.height);
-
-        int x = margin + 3;
-        int rowWidth = scrollBar.bounds.x - x;
-        int next = listTop - scroll;
         for (Widget item : list.items) {
             if (!item.visible) continue;
-            if (item instanceof ToolRow row) {
-                row.layout(x, next, rowWidth);
-                next += ROW_STEP;
-            } else {
-                item.bounds = new Rect(x, next, rowWidth, headingHeight);
-                next += headingHeight;
-            }
+            Rect slot = item.bounds;
+            item.bounds = new Rect(slot.x, listTop + slot.y - scroll, slot.width, slot.height);
+            if (item instanceof ToolRow row) row.layout();
         }
     }
 
+    /** Lay out unscrolled slots. Headings and named actions span the grid and start a fresh line. */
+    private int arrange() {
+        int width = grid ? gridStep * COLUMNS - TILE_GAP : list.bounds.width - 9;
+        int x = list.bounds.x + (grid ? (list.bounds.width - width) / 2 : 3);
+        int top = 0;
+        int column = 0;
+        for (Widget item : list.items) {
+            if (!item.visible) continue;
+            boolean cell = grid && (item == all || item instanceof ToolRow row && !row.result.specific());
+            if (!cell && column > 0) {
+                column = 0;
+                top += gridStep;
+            }
+            if (item instanceof ToolRow || item == all) {
+                int h = cell ? gridStep - TILE_GAP : ROW_HEIGHT;
+                item.bounds = new Rect(x + column * gridStep, top, cell ? h : width, h);
+                if (item instanceof ToolRow row) {
+                    row.column = column;
+                    row.top = top;
+                    if (row == reveal) scroll = Math.min(top, Math.max(scroll, top + h - list.bounds.height));
+                }
+                if (cell && ++column < COLUMNS) continue;
+                column = 0;
+                top += cell ? gridStep : ROW_STEP;
+            } else {
+                int h = compact && item != empty ? 7 : HEADING_HEIGHT;
+                item.bounds = new Rect(x, top, width, h);
+                top += h;
+            }
+        }
+        return grid ? top + (column > 0 ? gridStep : 0) - TILE_GAP : top;
+    }
+
     private void refreshResults() {
-        String query = compact ? "" : search.value();
-        list.bind(lookup.results(query), query.isBlank() ? preferences.favorites() : null);
+        String query = search.visible ? search.value() : "";
+        list.bind(lookup.results(query), query.isBlank() ? preferences.favoriteIds() : null);
         matches.clear();
         boolean folded = false;
         for (Widget item : list.items) {
@@ -213,48 +291,72 @@ final class ToolPalette extends Widget {
         }
     }
 
-    /** Keep one widget per tool so focus follows a pin and Tab always follows display order. */
+    /** Keep one widget per action so focus follows a pin and Tab always follows display order. */
     private final class ToolList extends Widget {
 
         private final List<Widget> items = new ArrayList<>();
         private List<ToolSearch.Result> results;
-        private List<Tool> pins;
+        private List<String> pins;
+        private boolean tiled;
 
-        void bind(List<ToolSearch.Result> results, List<Tool> pins) {
-            if (this.results == results && this.pins == pins) return;
+        private ToolRow row(ToolSearch.Result result) {
+            ToolRow row = rows.computeIfAbsent(result.id(), id -> new ToolRow());
+            row.result = result;
+            row.shortLabel = ToolStyle.shortLabel(result);
+            return row;
+        }
+
+        void bind(List<ToolSearch.Result> results, List<String> pins) {
+            if (this.results == results && this.pins == pins && tiled == grid) return;
+            if (grid && !tiled) ToolPalette.this.remove(all);
+            if (!grid && tiled) ToolPalette.this.add(all);
+            tiled = grid;
             this.results = results;
             this.pins = pins;
             for (Widget item : items) remove(item);
             items.clear();
             remove(scrollBar);
-            for (ToolSearch.Result result : results) rows.get(result.tool()).result = result;
+            for (ToolSearch.Result result : results) row(result);
             if (pins != null && !pins.isEmpty()) {
-                items.add(favorites);
-                for (Tool tool : pins) items.add(rows.get(tool));
+                for (String id : pins) {
+                    ToolSearch.Result result = ToolSearch.favorite(id);
+                    if (result == null) continue;
+                    if (grid && !result.specific()) continue;
+                    if (!grid && items.isEmpty()) items.add(favorites);
+                    items.add(row(result));
+                }
+            }
+            // Named actions get their own labels above one uninterrupted pad of tools.
+            if (grid && pins != null) {
+                for (String id : pins) {
+                    ToolSearch.Result result = ToolSearch.favorite(id);
+                    if (result != null && !result.specific()) items.add(row(result));
+                }
             }
             Family family = null;
             for (ToolSearch.Result result : results) {
                 Tool tool = result.tool();
                 if (pins != null) {
-                    if (pins.contains(tool)) continue;
-                    if (family != tool.family) items.add(headings.get(tool.family));
+                    if (pins.contains(result.id())) continue;
+                    if (!grid && family != tool.family) items.add(headings.get(tool.family));
                     family = tool.family;
                 }
-                items.add(rows.get(tool));
+                items.add(rows.get(result.id()));
             }
             if (items.isEmpty()) items.add(empty);
+            if (grid) items.add(all);
             for (Widget item : items) add(item);
             add(scrollBar);
         }
     }
 
     private void focusRow(int index) {
-        if (index < 0 && !compact) {
+        if (index < 0 && search.visible) {
             input.focus(search);
             return;
         }
         ToolRow row = matches.get(Math.max(0, Math.min(index, matches.size() - 1)));
-        reveal = row.result.tool();
+        reveal = row;
         input.focus(row.button);
     }
 
@@ -272,7 +374,33 @@ final class ToolPalette extends Widget {
                 Paint.Align.LEFT);
             paint.fill(new Rect(bounds.x, bounds.y + HEADER_HEIGHT - 1, bounds.width - 1, 1), Theme.LINE);
         }
-        paint.fill(new Rect(bounds.x, all.bounds.y, bounds.width - 1, 1), Theme.LINE);
+        if (grid) drawCaption(paint);
+        else paint.fill(new Rect(bounds.x, all.bounds.y, bounds.width - 1, 1), Theme.LINE);
+    }
+
+    Tool captionTool() {
+        for (ToolRow row : matches) if (input.focusVisible(row.button)) return row.result.tool();
+        for (ToolRow row : matches) if (input.hovered(row.button, row.bounds)) return row.result.tool();
+        return state.tool;
+    }
+
+    private void drawCaption(Paint paint) {
+        Tool tool = captionTool();
+        boolean catalogHint = input.focusVisible(all) || input.hovered(all);
+        String name = catalogHint ? "All Tools" : tool.title;
+        String group = catalogHint ? "Ctrl+Tab" : switch (tool.family) {
+            case SELECTION -> "Selection";
+            case BUILD -> "Build";
+            case BRUSH -> "Brush";
+            case WORLD -> "World";
+        };
+        Rect line = new Rect(caption.x + 8, caption.y, caption.width - 16, caption.height);
+        int right = paint.measure(group, Face.SMALL) + 8;
+        Rect title = new Rect(line.x, line.y, line.width - right, line.height);
+        if (paint.measure(name, Face.TITLE) > title.width) name = tool.railLabel;
+        paint.label(name, title, Theme.TEXT, Face.TITLE, Align.LEFT);
+        paint.label(group, line, catalogHint ? Theme.MUTED : ToolStyle.color(tool), Face.SMALL, Align.RIGHT);
+        paint.fill(new Rect(caption.x, caption.bottom() - 1, caption.width, 1), Theme.LINE);
     }
 
     private final class Heading extends Widget {
@@ -312,7 +440,9 @@ final class ToolPalette extends Widget {
         @Override
         protected void draw(Paint paint, Input input) {
             if (input.focusVisible(this)) Theme.focus(paint, bounds);
-            if (compact) {
+            if (compact && this == empty) {
+                paint.label("No results", bounds, Theme.MUTED, Face.SMALL, Align.CENTER);
+            } else if (compact) {
                 paint.fill(new Rect(bounds.x + 3, bounds.y + 3, bounds.width - 6, 1), color);
             } else {
                 int left = bounds.x + 7;
@@ -340,10 +470,41 @@ final class ToolPalette extends Widget {
     private final class ToolRow extends Widget {
 
         private ToolSearch.Result result;
+        private String shortLabel;
         private final Button button;
 
-        ToolRow(Consumer<Tool> activate) {
+        private int column;
+        private int top;
+
+        ToolRow() {
             button = add(new Button("", null, () -> result.activate(state, activate)) {
+
+                @Override
+                protected void draw(Paint paint, Input input) {
+                    if (!grid || result.specific()) {
+                        super.draw(paint, input);
+                        return;
+                    }
+                    boolean selected = active.getAsBoolean();
+                    boolean hovered = input.hovered(this);
+                    int fill = selected ? (hovered ? Theme.ACCENT_HOVER : Theme.PRIMARY)
+                        : hovered ? Theme.HOVER : Theme.CONTROL;
+                    paint.roundedFill(bounds, Theme.CORNER, fill);
+                    int size = bounds.width - (icon.size() == 20 ? 4 : 8);
+                    int inset = (bounds.width - size) / 2;
+                    icon.draw(paint, bounds.x + inset, bounds.y + inset, size, selected ? Theme.ON_ACCENT : Theme.TEXT);
+                    if (preferences.favoriteIds()
+                        .contains(result.id())) {
+                        Icon.STAR_FILLED.draw(paint, bounds.right() - 11, bounds.y + 1, 10, Theme.PREVIEW);
+                    }
+                    if (input.focusVisible(this))
+                        Theme.focus(paint, bounds, Theme.CORNER, selected ? Theme.ON_ACCENT : Theme.FOCUS);
+                }
+
+                @Override
+                public String tooltip(int x, int y) {
+                    return help;
+                }
 
                 @Override
                 protected boolean down(Input input, int x, int y, int button) {
@@ -358,13 +519,18 @@ final class ToolPalette extends Widget {
                         toggleFavorite();
                         return true;
                     }
-                    if (key == UiKey.UP || key == UiKey.DOWN || key == UiKey.HOME || key == UiKey.END) {
+                    if (key == UiKey.UP || key == UiKey.DOWN
+                        || key == UiKey.HOME
+                        || key == UiKey.END
+                        || grid && (key == UiKey.LEFT || key == UiKey.RIGHT)) {
                         int index = matches.indexOf(ToolRow.this);
                         if (index < 0) return false;
                         focusRow(switch (key) {
                             case HOME -> 0;
                             case END -> matches.size() - 1;
-                            case UP -> index - 1;
+                            case UP -> vertical(index, -1);
+                            case DOWN -> vertical(index, 1);
+                            case LEFT -> index - 1;
                             default -> index + 1;
                         });
                         return true;
@@ -372,41 +538,59 @@ final class ToolPalette extends Widget {
                     return super.key(key, character, shift, control);
                 }
             });
-            button.label = () -> compact ? "" : result.label();
-            button.active = () -> state.tool == result.tool();
-            button.quiet = true;
+            button.label = () -> !compact ? result.label() : grid && result.specific() ? shortLabel : "";
+            button.active = () -> state.tool == result.tool() && (!result.specific() || list.pins == null);
             button.tool = true;
             button.iconPixels = 15;
             button.face = Face.TITLE;
             button.padding = 6;
         }
 
-        private void toggleFavorite() {
-            Tool tool = result.tool();
-            preferences.toggleFavorite(tool);
-            if (compact || search.value()
-                .isBlank()) {
-                Heading group = preferences.favorites()
-                    .contains(tool) ? favorites : headings.get(tool.family);
-                group.folded = false;
-                reveal = tool;
-            }
+        private int vertical(int index, int direction) {
+            if (!grid) return index + direction;
+            int next = index + direction;
+            while (next >= 0 && next < matches.size() && matches.get(next).top == top) next += direction;
+            if (next < 0 || next >= matches.size()) return next;
+            int target = matches.get(next).top;
+            while (next > 0 && matches.get(next - 1).top == target) next--;
+            while (next + 1 < matches.size() && matches.get(next + 1).top == target
+                && matches.get(next).column < column) next++;
+            return next;
         }
 
-        void layout(int x, int y, int width) {
+        private void toggleFavorite() {
+            preferences.toggleFavorite(result.id());
+            if (list.pins == null) return;
+            boolean pinned = preferences.favoriteIds()
+                .contains(result.id());
+            boolean genericPinned = preferences.favoriteIds()
+                .contains(
+                    result.tool()
+                        .name());
+            Heading group = pinned || genericPinned ? favorites : headings.get(result.tool().family);
+            group.folded = false;
+            reveal = pinned ? this
+                : rows.get(
+                    result.tool()
+                        .name());
+            if (input.focused(button)) input.focus(reveal.button);
+        }
+
+        void layout() {
             Tool tool = result.tool();
-            bounds = new Rect(x, y, width, ROW_HEIGHT);
+            boolean named = grid && result.specific();
             button.bounds = bounds;
-            button.icon = ToolStyle.icon(tool);
+            button.icon = named ? null : ToolStyle.icon(result);
+            button.face = named ? Face.SMALL : Face.TITLE;
+            button.centerLabel = named;
+            button.quiet = !named;
             button.selectedColor = ToolStyle.color(tool);
             button.iconColor = compact ? button.selectedColor : 0;
-            // Title, tab, keycap, newline, description: drawn as a rich tooltip by the workspace.
-            String action = preferences.favorites()
-                .contains(tool) ? "unpin" : "pin";
-            button.help = tool.title + "\tRight-click to "
-                + action
-                + "\n"
-                + (tool.available ? ToolCatalog.description(tool) : "In development");
+            String action = preferences.favoriteIds()
+                .contains(result.id()) ? "unpin" : "pin";
+            String summary = tool.available ? ToolCatalog.description(tool) : "In development";
+            if (result.specific()) summary = result.label() + " · " + summary;
+            button.help = tool.title + "\tRight-click to " + action + "\n" + summary;
         }
     }
 }

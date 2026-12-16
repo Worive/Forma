@@ -928,8 +928,10 @@ public class WorkspaceTest {
         dev.layout(1280, 720);
 
         assertEquals(34, dev.viewport().y);
-        assertTrue(dev.pointsAtWorld(640, 45));
-        assertTrue(dev.pointsAtWorld(640, dev.activeViewport().y + 5));
+        Rect view = dev.activeViewport();
+        int x = view.x + view.width / 2;
+        assertTrue(dev.pointsAtWorld(x, dev.viewport().y + 11));
+        assertTrue(dev.pointsAtWorld(x, view.y + 5));
     }
 
     private void toggleViewports() {
@@ -1619,6 +1621,26 @@ public class WorkspaceTest {
         placement = "";
         workspace.undo();
         assertTrue(backend.last instanceof BuildRequest.Navigate);
+    }
+
+    @Test
+    public void mirrorPasteActionCanBeUndoneOnActiveAndRestoredDrafts() {
+        BlockPos origin = new BlockPos(0, 0, 0);
+        BlockPos at = new BlockPos(0, 60, 0);
+        builds.loadClipboard(new BlockClipboard(origin, List.of(new BlockClipboard.Cell(origin, material.block()))));
+        workspace.selectTool(Tool.CLIPBOARD);
+        placement = "Aiming";
+        state.pasteHistory.move(at);
+        ToolSearch.Result mirror = ToolSearch.favorite("CLIPBOARD.MIRROR_X");
+        for (boolean restore : new boolean[] { false, true }) {
+            if (restore) workspace.selectTool(Tool.BOX);
+            mirror.activate(state, workspace::selectTool);
+            assertEquals(BlockTransform.NONE.mirrored(0), state.pasteTransform);
+            assertEquals(at, state.pasteAnchor);
+            workspace.undo();
+            assertEquals(BlockTransform.NONE, state.pasteTransform);
+            assertEquals(at, state.pasteAnchor);
+        }
     }
 
     @Test

@@ -1868,7 +1868,7 @@ public final class Workspace {
             && viewport.width > 360);
         contextViews.visible = !focusMode && viewportParts.contains(ViewportPart.CAMERA_VIEWS) && viewport.width > 620;
         handles.visible = !focusMode && viewportParts.contains(ViewportPart.HANDLES)
-            && viewport.width > 840
+            && viewport.width >= 880
             && (state.tool == Tool.BOX || state.tool == Tool.MOVE
                 || state.tool == Tool.SHAPE
                 || state.tool == Tool.CLIPBOARD);

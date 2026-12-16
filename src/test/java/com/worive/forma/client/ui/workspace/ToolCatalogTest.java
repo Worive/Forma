@@ -41,6 +41,7 @@ public class ToolCatalogTest {
         input.down(card.x + 5, card.y + 5, 1);
         input.up(card.x + 5, card.y + 5, 1);
         assertEquals(List.of(Tool.FILL), preferences.favorites());
+        assertEquals(List.of("FILL.REPLACE"), preferences.favoriteIds());
         assertTrue(input.popupOpen(catalog));
         assertEquals(Tool.BOX, state.tool);
         assertFalse(state.replacing);
@@ -57,6 +58,7 @@ public class ToolCatalogTest {
     public void favoritesMoveToTheTopOnceAndKeepKeyboardFocusAndSearchRanking() {
         root.bounds = new Rect(0, 0, 1280, 1000);
         ToolPalette rail = root.add(new ToolPalette(state, input, null, state::tool, preferences));
+        rail.layoutMode("LIST");
         preferences.toggleFavorite(Tool.CLIPBOARD);
         preferences.toggleFavorite(Tool.WAND);
         rail.layout(1280, 0, 0, 1000);
@@ -395,6 +397,7 @@ public class ToolCatalogTest {
         assertFalse(state.pasteTransform.identity());
 
         ToolPalette rail = root.add(new ToolPalette(state, input, null, state::tool, preferences));
+        rail.layoutMode("LIST");
         rail.search()
             .set("mirror");
         rail.layout(1280, 0, 0, 720);

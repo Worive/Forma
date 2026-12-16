@@ -26,15 +26,16 @@ final class EditorPreferences {
         Property presets = config.get("tools", "presets", new String[0], "Saved Shape and brush settings.");
         Property hinted = config
             .get("tools", "hintsSeen", new String[0], "Tools whose first-use hint was dismissed or used.");
-        Property favorites = config.get("tools", "favorites", new String[0], "Favorite tools in pin order.");
+        Property favorites = config
+            .get("tools", "favorites", new String[0], "Favorite tools and actions in pin order.");
         ToolPreferences preferences = new ToolPreferences(presets.getStringList(), slots -> {
             presets.set(slots);
             config.save();
         }, new ToolHints(tools(hinted), dismissed -> {
             hinted.set(names(dismissed));
             config.save();
-        }), tools(favorites), pinned -> {
-            favorites.set(names(pinned));
+        }), favorites.getStringList(), pinned -> {
+            favorites.set(pinned);
             config.save();
         });
         Property scale = config.get("interface", "scaleIndex", 1);

@@ -327,11 +327,11 @@ final class ToolCatalog extends Widget {
                 && !search.value()
                     .isBlank();
             if (focused || inspected == this || first) Theme.focus(paint, bounds, Theme.CORNER, ToolStyle.color(tool));
-            ToolStyle.icon(tool)
+            ToolStyle.icon(result)
                 .draw(paint, bounds.x + 8, bounds.y + 7, 17, ToolStyle.color(tool));
             int titleEnd = bounds.right() - 8;
-            if (preferences.favorites()
-                .contains(tool)) {
+            if (preferences.favoriteIds()
+                .contains(result.id())) {
                 Icon.STAR_FILLED.draw(paint, titleEnd - 14, bounds.y + 8, 14, Theme.PREVIEW);
                 titleEnd -= 20;
             }
@@ -381,7 +381,7 @@ final class ToolCatalog extends Widget {
 
         @Override
         protected boolean down(Input input, int x, int y, int button) {
-            if (button == 1) preferences.toggleFavorite(tool);
+            if (button == 1) preferences.toggleFavorite(result.id());
             pressed = button == 0;
             return pressed;
         }
@@ -400,7 +400,7 @@ final class ToolCatalog extends Widget {
         @Override
         protected boolean key(UiKey key, char character, boolean shift, boolean control) {
             if (control && key == UiKey.ENTER) {
-                preferences.toggleFavorite(tool);
+                preferences.toggleFavorite(result.id());
                 return true;
             }
             switch (key) {

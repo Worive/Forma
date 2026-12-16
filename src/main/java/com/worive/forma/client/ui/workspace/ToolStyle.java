@@ -10,6 +10,28 @@ final class ToolStyle {
 
     private ToolStyle() {}
 
+    static Icon icon(ToolSearch.Result result) {
+        return switch (result.id()) {
+            case "FILL.WALLS" -> Icon.WALLS;
+            case "SHAPE.STAIRS" -> Icon.STEP;
+            case "SURFACE.DRAIN" -> Icon.DOWN;
+            default -> icon(result.tool());
+        };
+    }
+
+    static String shortLabel(ToolSearch.Result result) {
+        return switch (result.id()) {
+            case "SHAPE.ROAD" -> "Road";
+            case "SHAPE.STAIRS" -> "Stairs";
+            case "SHAPE.PIERS" -> "Piers";
+            case "SHAPE.PROFILE" -> "Profile";
+            case "SHAPE.ARRAY" -> "Array";
+            case "SHAPE.PATH" -> "Path";
+            default -> result.label()
+                .replaceFirst("^Place ", "");
+        };
+    }
+
     static Icon icon(Tool tool) {
         return switch (tool) {
             case BOX -> Icon.BOX;

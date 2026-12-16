@@ -3,6 +3,7 @@ package com.worive.forma.client.ui.workspace;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -21,7 +22,11 @@ import com.worive.forma.common.core.Terrain;
 
 final class ToolSearch {
 
-    record Result(Tool tool, String label, Consumer<EditorState> configure, int rank) {
+    record Result(Tool tool, String id, String label, Consumer<EditorState> configure, int rank) {
+
+        boolean specific() {
+            return !id.equals(tool.name());
+        }
 
         void activate(EditorState state, Consumer<Tool> select) {
             select.accept(tool);
@@ -29,10 +34,16 @@ final class ToolSearch {
         }
     }
 
-    private record Action(String label, List<String> aliases, Consumer<EditorState> configure) {}
+    private record Action(String id, String label, List<String> aliases, Consumer<EditorState> configure) {}
 
     private static final Map<Tool, String> INDEX = new EnumMap<>(Tool.class);
     private static final Map<Tool, List<Action>> ACTIONS = new EnumMap<>(Tool.class);
+
+    private static final Map<String, Result> FAVORITES = new HashMap<>();
+
+    static Result favorite(String id) {
+        return FAVORITES.get(id);
+    }
 
     private String previous;
     private List<Result> results;
@@ -63,7 +74,7 @@ final class ToolSearch {
 
     private static Result match(Tool tool, String text, String[] terms) {
         String title = normalize(tool.title);
-        if (text.isEmpty() || title.equals(text)) return new Result(tool, tool.title, s -> {}, Integer.MAX_VALUE);
+        if (text.isEmpty() || title.equals(text)) return FAVORITES.get(tool.name());
         String index = INDEX.get(tool);
         for (String term : terms) if (!index.contains(term)) return null;
 
@@ -86,9 +97,9 @@ final class ToolSearch {
         int rank = title.startsWith(text) ? 2 : 0;
         if (tool.name()
             .equalsIgnoreCase(text)) rank += 4;
-        if (chosen == null) return new Result(tool, tool.title, s -> {}, rank);
+        if (chosen == null) return new Result(tool, tool.name(), tool.title, s -> {}, rank);
         if (normalize(chosen.label).equals(text)) rank += 4;
-        return new Result(tool, chosen.label, chosen.configure, rank + best);
+        return new Result(tool, chosen.id, chosen.label, chosen.configure, rank + best);
     }
 
     private static String buildIndex(Tool tool) {
@@ -139,12 +150,12 @@ final class ToolSearch {
                 case BOTTOM -> "bottom floor";
                 default -> mode.name();
             };
-            add(Tool.FILL, mode.title, aliases, s -> {
+            add(Tool.FILL, mode.name(), mode.title, aliases, s -> {
                 s.replacing = false;
                 s.fillMode = mode;
             });
         }
-        add(Tool.FILL, "Replace", "replace", s -> s.replacing = true);
+        add(Tool.FILL, "REPLACE", "Replace", "replace", s -> s.replacing = true);
         for (SurfaceMode mode : SurfaceMode.values()) {
             String aliases = switch (mode) {
                 case DRAIN -> "drain remove";
@@ -154,33 +165,34 @@ final class ToolSearch {
                 case THAW -> "thaw melt ice remove snow";
                 default -> mode.name();
             };
-            add(Tool.SURFACE, mode.title, aliases, s -> s.surfaceMode = mode);
+            add(Tool.SURFACE, mode.name(), mode.title, aliases, s -> s.surfaceMode = mode);
         }
         addLiquid("Fill water", "fill water", SurfaceMode.FILL, false);
         addLiquid("Fill lava", "fill lava", SurfaceMode.FILL, true);
         addLiquid("Waterfall", "waterfall pour water", SurfaceMode.WATERFALL, false);
         addLiquid("Lava fall", "waterfall pour lava fall", SurfaceMode.WATERFALL, true);
         for (EditorState.SolidMode mode : EditorState.SolidMode.values())
-            add(Tool.SHAPE_SELECT, mode.title, mode.title, s -> s.setSolidMode(mode));
+            add(Tool.SHAPE_SELECT, mode.name(), mode.title, mode.title, s -> s.setSolidMode(mode));
         for (EditorState.StackMode mode : EditorState.StackMode.values()) {
             String aliases = mode == EditorState.StackMode.LINE ? "line repeat duplicate" : mode.title;
-            add(Tool.STACK, mode.title, aliases, s -> s.stackMode = mode);
+            add(Tool.STACK, mode.name(), mode.title, aliases, s -> s.stackMode = mode);
         }
         for (BuildRequest.Formula.Mode mode : BuildRequest.Formula.Mode.values())
-            add(Tool.DEFORM, mode.label, mode.label, s -> s.formulaMode = mode);
+            add(Tool.DEFORM, mode.name(), mode.label, mode.label, s -> s.formulaMode = mode);
         for (BuildRequest.Vegetation.Plant plant : List
             .of(BuildRequest.Vegetation.Plant.WOODS, BuildRequest.Vegetation.Plant.MEADOW))
             add(
                 Tool.VEGETATION,
+                plant.name(),
                 plant.title,
                 plant == BuildRequest.Vegetation.Plant.WOODS ? "mixed woods forest" : "meadow",
                 s -> {
                     s.scatter = false;
                     s.vegetation = plant;
                 });
-        add(Tool.SMOOTH, "Erode", "erode erosion", s -> s.smoothIntent = Terrain.Intent.ERODE);
-        add(Tool.SMOOTH, "Build up", "up buildup", s -> s.smoothIntent = Terrain.Intent.BUILD_UP);
-        add(Tool.SMOOTH, "Keep volume", "keep", s -> s.smoothIntent = Terrain.Intent.KEEP);
+        add(Tool.SMOOTH, "ERODE", "Erode", "erode erosion", s -> s.smoothIntent = Terrain.Intent.ERODE);
+        add(Tool.SMOOTH, "BUILD_UP", "Build up", "up buildup", s -> s.smoothIntent = Terrain.Intent.BUILD_UP);
+        add(Tool.SMOOTH, "KEEP", "Keep volume", "keep", s -> s.smoothIntent = Terrain.Intent.KEEP);
         for (Terrain.Mode mode : Terrain.Mode.values()) {
             if (mode == Terrain.Mode.SMOOTH) continue;
             String aliases = switch (mode) {
@@ -193,13 +205,13 @@ final class ToolSearch {
                 case RIVERBED -> "riverbed river channel dry creek ravine";
                 default -> mode.label;
             };
-            add(Tool.SCULPT, mode.label, aliases, s -> s.sculptMode = mode);
+            add(Tool.SCULPT, mode.name(), mode.label, aliases, s -> s.sculptMode = mode);
         }
         for (BuildRequest.Erase.Mode mode : BuildRequest.Erase.Mode.values()) {
             String name = mode.name()
                 .toLowerCase(Locale.ROOT)
                 .replace('_', ' ');
-            add(Tool.ERASE, Character.toUpperCase(name.charAt(0)) + name.substring(1), name, s -> {
+            add(Tool.ERASE, mode.name(), Character.toUpperCase(name.charAt(0)) + name.substring(1), name, s -> {
                 if (s.eraseMode != mode) s.editPin = null;
                 s.eraseMode = mode;
             });
@@ -210,35 +222,42 @@ final class ToolSearch {
             String aliases = mode == BuildRequest.Flood.Mode.MATCHING ? "matching replace connected" : name;
             String label = mode == BuildRequest.Flood.Mode.MATCHING ? "Replace connected"
                 : Character.toUpperCase(name.charAt(0)) + name.substring(1);
-            add(Tool.FLOOD, label, aliases, s -> {
+            add(Tool.FLOOD, mode.name(), label, aliases, s -> {
                 if (s.floodMode != mode) s.editPin = null;
                 s.floodMode = mode;
             });
         }
         for (EditorState.LightMode mode : EditorState.LightMode.values())
-            add(Tool.LIGHTING, mode.title + " light", mode.title, s -> s.lightMode = mode);
-        add(Tool.INSPECT, "Measure", "measure ruler distance pins", EditorState::startMeasuring);
-        add(Tool.BIOME, "Regenerate", "regenerate restore", s -> s.regenerate = true);
-        add(Tool.BIOME, "Set biome", "set setbiome", s -> s.regenerate = false);
-        add(Tool.VEGETATION, "Scatter", "scatter", s -> s.scatter = true);
+            add(Tool.LIGHTING, mode.name(), mode.title + " light", mode.title, s -> s.lightMode = mode);
+        add(Tool.INSPECT, "MEASURE", "Measure", "measure ruler distance pins", EditorState::startMeasuring);
+        add(Tool.BIOME, "REGENERATE", "Regenerate", "regenerate restore", s -> s.regenerate = true);
+        add(Tool.BIOME, "SET", "Set biome", "set setbiome", s -> s.regenerate = false);
+        add(Tool.VEGETATION, "SCATTER", "Scatter", "scatter", s -> s.scatter = true);
         add(
             Tool.SHAPE,
+            "ROAD",
             "Road / bridge deck",
             "road roads bridge bridges deck curbs",
             s -> s.setPathStyle(PathStyle.ROAD));
         add(
             Tool.SHAPE,
+            "STAIRS",
             "Stairs and slabs",
             "stairs stair slabs slab steps stepped",
             s -> s.setPathStyle(PathStyle.STAIRS));
-        add(Tool.SHAPE, "Sweep profile", "profile sweep cross section", s -> s.setPathStyle(PathStyle.PROFILE));
-        add(Tool.SHAPE, "Path array", "array repeat posts", s -> s.setPathStyle(PathStyle.ARRAY));
-        add(Tool.SHAPE, "Bridge piers", "pier piers supports pillars", s -> {
+        add(
+            Tool.SHAPE,
+            "PROFILE",
+            "Sweep profile",
+            "profile sweep cross section",
+            s -> s.setPathStyle(PathStyle.PROFILE));
+        add(Tool.SHAPE, "ARRAY", "Path array", "array repeat posts", s -> s.setPathStyle(PathStyle.ARRAY));
+        add(Tool.SHAPE, "PIERS", "Bridge piers", "pier piers supports pillars", s -> {
             s.setPathStyle(PathStyle.ROAD);
             if (s.deck.pierSpacing() == 0) s.deck = new PathDeck(s.deck.radius(), s.deck.curbs(), 8);
         });
-        add(Tool.SHAPE, "Draw path", "path paths round", s -> s.setPathStyle(PathStyle.PATH));
-        add(Tool.SHAPE, "Place circle", "circle disk disc", s -> {
+        add(Tool.SHAPE, "PATH", "Draw path", "path paths round", s -> s.setPathStyle(PathStyle.PATH));
+        add(Tool.SHAPE, "CIRCLE", "Place circle", "circle disk disc", s -> {
             s.setPathMode(false);
             s.separateShapeXZ = false;
             s.setShapeType(Shape.Type.ELLIPSE);
@@ -270,25 +289,36 @@ final class ToolSearch {
             };
             if (type.roof()) name += " roof";
             if (type.staircase()) name += " stairs";
-            add(Tool.SHAPE, "Place " + name, aliases, s -> {
+            add(Tool.SHAPE, "PLACE_" + type.name(), "Place " + name, aliases, s -> {
                 s.setPathMode(false);
                 s.setShapeType(type);
             });
         }
-        add(Tool.MOVE, "Mirror X", "mirror flip", s -> s.moveTransform = s.moveTransform.mirrored(0));
-        add(Tool.CLIPBOARD, "Mirror paste X", "mirror flip", s -> s.pasteHistory.edit(() -> s.pasteTransform = s.pasteTransform.mirrored(0)));
-        for (Tool tool : ToolPreferences.CATALOG) INDEX.put(tool, buildIndex(tool));
+        add(Tool.MOVE, "MIRROR_X", "Mirror X", "mirror flip", s -> s.moveTransform = s.moveTransform.mirrored(0));
+        add(
+            Tool.CLIPBOARD,
+            "MIRROR_X",
+            "Mirror paste X",
+            "mirror flip",
+            s -> s.pasteHistory.edit(() -> s.pasteTransform = s.pasteTransform.mirrored(0)));
+        for (Tool tool : ToolPreferences.CATALOG) {
+            INDEX.put(tool, buildIndex(tool));
+            FAVORITES.put(tool.name(), new Result(tool, tool.name(), tool.title, s -> {}, Integer.MAX_VALUE));
+        }
     }
 
     private static void addLiquid(String label, String aliases, SurfaceMode mode, boolean lava) {
-        add(Tool.SURFACE, label, aliases, s -> {
+        add(Tool.SURFACE, mode.name() + (lava ? "_LAVA" : "_WATER"), label, aliases, s -> {
             s.surfaceMode = mode;
             s.surfaceLava = lava;
         });
     }
 
-    private static void add(Tool tool, String label, String aliases, Consumer<EditorState> select) {
-        ACTIONS.computeIfAbsent(tool, key -> new ArrayList<>())
-            .add(new Action(label, List.of(normalize(aliases).split(" ")), select));
+    private static void add(Tool tool, String key, String label, String aliases, Consumer<EditorState> select) {
+        String id = tool.name() + "." + key;
+        if (FAVORITES.put(id, new Result(tool, id, label, select, 0)) != null)
+            throw new IllegalStateException("Duplicate tool action " + id);
+        ACTIONS.computeIfAbsent(tool, ignored -> new ArrayList<>())
+            .add(new Action(id, label, List.of(normalize(aliases).split(" ")), select));
     }
 }

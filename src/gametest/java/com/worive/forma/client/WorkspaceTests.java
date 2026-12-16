@@ -1326,7 +1326,8 @@ public final class WorkspaceTests {
             scenario.click(FormaUi.member("rail.search", Workspace::toolFilter));
             type(scenario, term).click(FormaUi.catalogRow(tool))
                 .awaitClient(tool.title + " active", c -> assertTool(c.screen(), tool))
-                .click(FormaUi.member("rail.search", Workspace::toolFilter));
+                .click(FormaUi.member("rail.search", Workspace::toolFilter))
+                .key(Keyboard.KEY_END, '\0');
             for (int i = 0; i < term.length(); i++) scenario.key(Keyboard.KEY_BACK, '\b');
             scenario.awaitClient("filter cleared", c -> assertFilter(c.screen(), ""));
         }
@@ -1703,7 +1704,7 @@ public final class WorkspaceTests {
                     throw new AssertionError("Drain");
                 state.surfaceMode = EditorState.SurfaceMode.FILL;
             })
-            .click(FormaUi.label("All Tools"));
+            .click(FormaUi.help("All Tools", "Open All Tools"));
         type(scenario, "drain").capture("catalog-drain")
             .key(Keyboard.KEY_RETURN, '\r')
             .awaitClient("Drain from catalog", c -> {
@@ -5088,7 +5089,7 @@ public final class WorkspaceTests {
             state.target = new EditorState.Target(platform.center, "Stone Bricks", "minecraft:stonebrick", 0);
             workspace(screen).pickMaterial();
         })
-            .click(FormaUi.label("All Tools"));
+            .click(FormaUi.help("All Tools", "Open All Tools"));
     }
 
     @GameTest(timeoutTicks = 900)
@@ -5162,7 +5163,7 @@ public final class WorkspaceTests {
             workspace(screen).pickMaterial();
             if (state.material.icon == null) throw new AssertionError("Expected the catalog block sprite");
         })
-            .click(FormaUi.label("All Tools"));
+            .click(FormaUi.help("All Tools", "Open All Tools"));
         type(scenario, "arcade").key(Keyboard.KEY_RETURN, '\r')
             .rightClick(FormaUi.block("anchor", platform.center))
             .client("frame the three arches", c -> {
@@ -5287,7 +5288,7 @@ public final class WorkspaceTests {
                 workspace(screen).pickMaterial();
                 state.material = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
             })
-            .click(FormaUi.label("All Tools"));
+            .click(FormaUi.help("All Tools", "Open All Tools"));
         type(scenario, "bridge").capture("bridge-search")
             .key(Keyboard.KEY_RETURN, '\r')
             .awaitClient("bridge starts a road", c -> {

@@ -21,8 +21,8 @@ public final class ToolPreferences {
 
     private final String[] presets = { "", "", "" };
     private final Consumer<String[]> savePresetSlots;
-    private List<Tool> favorites;
-    private final Consumer<List<Tool>> saveFavorites;
+    private List<String> favoriteIds;
+    private final Consumer<String[]> saveFavorites;
     /** Recent block variants and saved material sets, kept in their own config file. */
     public RecolorLibrary palettes = new RecolorLibrary(new String[0], lines -> {});
     public MaterialSets materialSets = MaterialSets.inMemory();
@@ -68,9 +68,21 @@ public final class ToolPreferences {
 
     public ToolPreferences(String[] presets, Consumer<String[]> savePresetSlots, ToolHints hints, List<Tool> favorites,
         Consumer<List<Tool>> saveFavorites) {
+        this(
+            presets,
+            savePresetSlots,
+            hints,
+            favorites.stream()
+                .map(Tool::name)
+                .toArray(String[]::new),
+            ids -> saveFavorites.accept(favoriteTools(Arrays.asList(ids))));
+    }
+
+    public ToolPreferences(String[] presets, Consumer<String[]> savePresetSlots, ToolHints hints, String[] ids,
+        Consumer<String[]> saveFavorites) {
         this.hints = hints;
-        this.favorites = favorites.stream()
-            .filter(CATALOG::contains)
+        this.favoriteIds = Arrays.stream(ids)
+            .filter(id -> favoriteTool(id) != null)
             .distinct()
             .collect(Collectors.toUnmodifiableList());
         this.saveFavorites = saveFavorites;
@@ -78,17 +90,40 @@ public final class ToolPreferences {
         System.arraycopy(presets, 0, this.presets, 0, Math.min(this.presets.length, presets.length));
     }
 
-    /** In pin order, independent of the catalog's search ranking. */
+    /** Plain tool names remain valid. A suffix identifies an operation independently of its display label. */
+    public List<String> favoriteIds() {
+        return favoriteIds;
+    }
+
+    private static Tool favoriteTool(String id) {
+        int split = id.indexOf('.');
+        String name = split < 0 ? id : id.substring(0, split);
+        for (Tool tool : CATALOG) if (tool.name()
+            .equals(name)) return tool;
+        return null;
+    }
+
+    private static List<Tool> favoriteTools(List<String> ids) {
+        return ids.stream()
+            .map(ToolPreferences::favoriteTool)
+            .distinct()
+            .collect(Collectors.toUnmodifiableList());
+    }
+
     public List<Tool> favorites() {
-        return favorites;
+        return favoriteTools(favoriteIds);
     }
 
     public void toggleFavorite(Tool tool) {
-        if (!CATALOG.contains(tool)) return;
-        List<Tool> updated = new ArrayList<>(favorites);
-        if (!updated.remove(tool)) updated.add(tool);
-        favorites = List.copyOf(updated);
-        saveFavorites.accept(favorites);
+        toggleFavorite(tool.name());
+    }
+
+    public void toggleFavorite(String id) {
+        if (favoriteTool(id) == null) return;
+        List<String> updated = new ArrayList<>(favoriteIds);
+        if (!updated.remove(id)) updated.add(id);
+        favoriteIds = List.copyOf(updated);
+        saveFavorites.accept(favoriteIds.toArray(String[]::new));
     }
 
     public static boolean canSavePreset(Tool tool) {
