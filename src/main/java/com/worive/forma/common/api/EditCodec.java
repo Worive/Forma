@@ -216,6 +216,13 @@ public final class EditCodec {
                     ordinal(value.blockEntities());
                     ordinal(value.entities());
                 }
+                case BuildRequest.DetachSection value -> {
+                    out.writeByte(50);
+                    out.writeLong(value.revisionOf());
+                    out.writeLong(value.shapeId());
+                    string(value.recipe());
+                    list(value.detached(), this::pos);
+                }
                 case BuildRequest.PlaceShape value -> {
                     boolean editable = value.revise() || value.shapeId() != 0;
                     out.writeByte(editable ? 32 : 23);
@@ -691,6 +698,7 @@ public final class EditCodec {
                         in.readLong(),
                         in.readLong(),
                         string());
+                    case 50 -> new BuildRequest.DetachSection(in.readLong(), in.readLong(), string(), list(this::pos));
                     case 33 -> new BuildRequest.SavedBuilds(in.readLong());
                     default -> throw new IOException("Unknown edit type");
                 };

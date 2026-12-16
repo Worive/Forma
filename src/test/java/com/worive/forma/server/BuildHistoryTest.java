@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -20,6 +21,35 @@ import com.worive.forma.server.BuildHistory.Changes;
 import com.worive.forma.server.WorldBlocks.State;
 
 public class BuildHistoryTest {
+
+    @Test
+    public void detachingRecordsBothLayersWithoutBlockChangesAndTrimsByTheirCost() {
+        BuildHistory history = new BuildHistory(4, 3);
+        history.record("older", changes(1));
+        State air = new State(null, 0), stone = new State(null, 1);
+        Change left = new Change(new BlockPos(0, 64, 0), air, stone);
+        Change right = new Change(new BlockPos(1, 64, 0), air, stone);
+        var before = new BuildHistory.ShapeLayer(1, Map.of(left.pos, left, right.pos, right), "both", 2);
+        var after = new BuildHistory.ShapeLayer(2, Map.of(left.pos, left), "left", 1);
+        history.designs.put(before.id(), before);
+        history.detach(before, after);
+
+        assertEquals(Map.of(2L, after), history.designs);
+        assertTrue(history.hasVersion(1));
+        assertTrue(history.hasVersion(2));
+        assertFalse(history.hasVersion(3));
+        assertEquals(1, history.position);
+        assertEquals(1, history.history.size());
+        var edit = history.history.get(0);
+        assertEquals(0, edit.changes.size());
+        assertEquals(0, edit.entry.blocks);
+        assertEquals(3, edit.cost());
+        assertEquals(before, edit.previous);
+        assertEquals(after, edit.current);
+        assertTrue(
+            BuildJournal.window(history)
+                .contains(0));
+    }
 
     @Test
     public void dropsOldestEntriesOverTheBudgetButKeepsTheNewestEdit() {

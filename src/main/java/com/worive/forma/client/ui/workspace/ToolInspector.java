@@ -209,7 +209,8 @@ final class ToolInspector extends Widget {
         discard = actions.add(new Button("Discard preview", null, () -> {
             if (placing()) discardPaste.run();
             else if (state.tool == Tool.SHAPE) {
-                if (state.restorablePinCount() > 0) state.navigatePins(true);
+                if (state.detaching()) state.detachBay(0);
+                else if (state.restorablePinCount() > 0) state.navigatePins(true);
                 else state.discardShapePreview();
             } else if (state.tool == Tool.INSPECT && state.measuring) state.clearMeasurePins();
             else state.editPin = null;
@@ -395,8 +396,9 @@ final class ToolInspector extends Widget {
             next.disabledHelp = copy.disabledHelp;
         }
         placeShape.label = () -> state.shapeConflict != null ? "Resume preview"
-            : state.revisingShape ? "Apply revision"
-                : state.pathMode ? "Place path" : state.groupingShape() ? "Place group" : "Place shape";
+            : state.detaching() ? "Detach bay"
+                : state.revisingShape ? "Apply revision"
+                    : state.pathMode ? "Place path" : state.groupingShape() ? "Place group" : "Place shape";
         placeShape.primary = true;
         placeShape.centerLabel = true;
         placeShape.enabled = () -> state.shapeConflict != null || builds.canPlaceShape() && placementStatus.get()
@@ -619,7 +621,7 @@ final class ToolInspector extends Widget {
     }
 
     private boolean mirrors() {
-        return !state.editingSection() && state.tool.supportsSymmetry();
+        return !state.detaching() && !state.editingSection() && state.tool.supportsSymmetry();
     }
 
     private static final int FILL_COLUMNS = 4;

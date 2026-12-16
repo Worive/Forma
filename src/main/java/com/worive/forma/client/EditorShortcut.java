@@ -492,6 +492,7 @@ enum EditorShortcut {
                 ROTATE.hint(toggleKey, "Rotate"),
                 FLIP.hint(toggleKey, "Mirror"));
         }
+        if (state.detaching()) return List.of(CONFIRM.hint(toggleKey, "Detach bay"), CANCEL.hint(toggleKey, "Cancel"));
         List<Shortcut> hints = new ArrayList<>();
         boolean box = tool == Tool.BOX && state.selection.activeBox() != null && state.first == null;
         boolean shape = tool == Tool.SHAPE && !state.editingSection() && !state.pathMode && state.shapePin != null;

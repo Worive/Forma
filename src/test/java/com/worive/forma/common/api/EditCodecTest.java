@@ -29,6 +29,30 @@ import com.worive.forma.common.core.Terrain;
 public class EditCodecTest {
 
     @Test
+    public void detachSectionHasItsOwnWireFormatAndBounds() throws IOException {
+        var cells = List.of(new BlockPos(-5, 65, 3), new BlockPos(2, 70, 4));
+        var request = new BuildRequest.DetachSection(11, 12, "remaining", cells);
+        assertEquals(50, input(request).readUnsignedByte());
+        assertEquals(request, new EditCodec.Reader(input(request)).request());
+        org.junit.Assert
+            .assertThrows(IllegalArgumentException.class, () -> new BuildRequest.DetachSection(11, 11, "a", cells));
+        org.junit.Assert
+            .assertThrows(IllegalArgumentException.class, () -> new BuildRequest.DetachSection(11, 12, "", cells));
+        org.junit.Assert
+            .assertThrows(IllegalArgumentException.class, () -> new BuildRequest.DetachSection(11, 12, "a", List.of()));
+        org.junit.Assert.assertThrows(
+            IllegalArgumentException.class,
+            () -> new BuildRequest.DetachSection(11, 12, "a".repeat(BuildRequest.PlaceShape.MAX_RECIPE + 1), cells));
+        org.junit.Assert.assertThrows(
+            IllegalArgumentException.class,
+            () -> new BuildRequest.DetachSection(
+                11,
+                12,
+                "a",
+                java.util.Collections.nCopies(BuildRequest.PlaceShape.MAX_REVISION_CELLS + 1, cells.get(0))));
+    }
+
+    @Test
     public void conflictLocationIsAnOptionalResultSuffix() throws IOException {
         var pos = new BlockPos(-200, 64, 32);
         var bytes = new ByteArrayOutputStream();

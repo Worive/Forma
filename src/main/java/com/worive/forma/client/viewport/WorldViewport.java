@@ -1121,6 +1121,20 @@ public final class WorldViewport {
                 }
                 keyedOutline(hoverBounds, TARGET_EDGE);
             }
+            if (state.tool == Tool.SHAPE && state.revisingShape
+                && state.shapeConflict == null
+                && (!state.detaching() || state.detachProblem()
+                    .isEmpty())) {
+                Cuboid bay = state.detachedBounds();
+                if (bay != null) {
+                    AxisAlignedBB box = bounds(bay);
+                    if (state.detaching()) {
+                        GL11.glDisable(GL11.GL_CULL_FACE);
+                        faces(box, 0, FACES.length, SELECTION_EDGE, 0.22f);
+                    }
+                    keyedOutline(box, SELECTION_EDGE);
+                }
+            }
             if (state.tool == Tool.SHAPE && state.shapeConflict != null)
                 keyedOutline(bounds(new Cuboid(state.shapeConflict, state.shapeConflict)), INVALID);
             if (guide != null) drawAxisGuide(guide);

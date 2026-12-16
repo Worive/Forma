@@ -37,7 +37,7 @@ import com.worive.forma.server.WorldBlocks.State;
 public final class BuildJournal extends WorldSavedData {
 
     private static final int MAX_EDITS = 64;
-    private static final long MAX_COST = 262144;
+    static final long MAX_COST = 262144;
     private BuildHistory history;
     private NBTTagCompound pending;
     private boolean detached;

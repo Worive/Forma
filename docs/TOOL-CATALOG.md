@@ -19,6 +19,8 @@ Hold right-click with **Magic Wand** to preview connected blocks. Drag to includ
 
 Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) with its materials and reopen the group later.
 
+Reopen a complete group and choose **Detach bay…** to [keep a bay in place for independent editing](PLAYER-GUIDE.md#detach-a-bay-for-custom-work).
+
 Use **Stack → Line** to repeat a selection. Choose a direction and set **Air gap (blocks)** to leave space between copies.
 
 Use **Guides → Construction plane** to extend a face into empty space. **Snap to edges** aligns the preview with nearby blocks.

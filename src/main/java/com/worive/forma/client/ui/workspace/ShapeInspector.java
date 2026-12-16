@@ -78,6 +78,8 @@ final class ShapeInspector extends Widget {
     private final Choice<Direction> direction;
     private final NumberSlider gap;
     private final Button leaveOpening;
+    private final Button detach;
+    private final NumberSlider detachNumber;
     private final NumberSlider bay;
     private final Slider[] sliders = new Slider[3];
     private final TextField[] sizes = new TextField[3];
@@ -282,6 +284,14 @@ final class ShapeInspector extends Widget {
                     value,
                     state.shapeRepeat.opening()),
                 false));
+        detach = add(new Button("Detach bay…", null, () -> state.detachBay((state.shapeRepeat.count() + 1) / 2)));
+        detach.centerLabel = true;
+        detach.help = "Keep one bay in place so you can edit its blocks independently.";
+        detach.enabled = () -> state.detachProblem()
+            .isEmpty();
+        detach.disabledHelp = state::detachProblem;
+        detachNumber = add(new NumberSlider(2, state::detachBay, state::detachBay));
+        detachNumber.help = "Choose the highlighted bay, counting from the pin.";
         leaveOpening = add(new Button("Leave opening", null, () -> {
             ShapeRepeat group = state.shapeRepeat;
             state.shapeRepeat = group.withOpening(group.opening() == 0 ? (group.count() + 1) / 2 : 0);
@@ -360,7 +370,7 @@ final class ShapeInspector extends Widget {
     boolean editingText() {
         if (input.focused(radius) || bays.editing() || openings.editing() || spacing.editing() || piers.editing())
             return true;
-        if (repeat.editing() || gap.editing() || bay.editing()) return true;
+        if (detachNumber.editing() || repeat.editing() || gap.editing() || bay.editing()) return true;
         for (TextField size : sizes) {
             if (input.focused(size)) return true;
         }
@@ -398,17 +408,18 @@ final class ShapeInspector extends Widget {
     }
 
     private int sectionHeight() {
-        return SECTION + STEP + (state.shapeRepeat.active() ? 3 : 1) * STEP;
+        return SECTION + STEP + ((state.shapeRepeat.active() ? 3 : 1) + (state.detachable() ? 1 : 0)) * STEP;
     }
 
     int contentHeight() {
+        if (state.detaching()) return SECTION + 3 * STEP;
         if (state.editingSection()) return sectionHeight();
         if (state.pathMode) return pathHeight(compactRoad());
         int axes = 1 + (state.shape.type()
             .isFlat() ? 0 : 1) + (state.separateShapeXZ ? 1 : 0);
         Type type = state.shape.type();
         int settings = type.staircase() ? 4 : type.architectural() && type != Type.ARCADE ? 5 : 6;
-        return (settings + axes + (state.shapeRepeat.active() ? 3 : 1)) * rowStep()
+        return (settings + axes + (state.detachable() ? 1 : 0) + (state.shapeRepeat.active() ? 3 : 1)) * rowStep()
             + (compactShape() ? 1 : 2) * SECTION;
     }
 
@@ -422,6 +433,17 @@ final class ShapeInspector extends Widget {
             return;
         }
 
+        detach.visible = detachNumber.visible = false;
+        if (state.detaching()) {
+            for (Widget child : childrenView()) child.visible = false;
+            type.menu.visible = fill.menu.visible = anchor.menu.visible = curve.menu.visible = direction.menu.visible = false;
+            invalidSize = false;
+            detachNumber.visible = true;
+            detachNumber.rangeTo(state.shapeRepeat.count());
+            detachNumber.bounds = new Rect(x + LABEL_WIDTH, top + SECTION, width - LABEL_WIDTH, ROW);
+            bounds = new Rect(x, top, width, contentHeight());
+            return;
+        }
         if (state.editingSection()) {
             layoutSection(x, top, width, viewport);
             return;
@@ -591,6 +613,11 @@ final class ShapeInspector extends Widget {
             bay.bounds = new Rect(x + buttonWidth + 4, next, width - buttonWidth - 4, ROW);
             next += step;
         }
+        detach.visible = state.detachable();
+        if (detach.visible) {
+            detach.bounds = new Rect(x, next, width, ROW);
+            next += step;
+        }
         return next;
     }
 
@@ -613,6 +640,23 @@ final class ShapeInspector extends Widget {
 
     @Override
     protected void draw(Paint paint, Input input) {
+        if (state.detaching()) {
+            section(paint, "Detach bay", bounds.x, bounds.y, bounds.width);
+            label(paint, "Bay", bounds.x, detachNumber.bounds);
+            paint.label(
+                "Blocks stay in place.",
+                new Rect(bounds.x, detachNumber.bounds.y + STEP, bounds.width, ROW),
+                Theme.TEXT,
+                Face.BODY,
+                Align.LEFT);
+            paint.label(
+                "Group edits skip this space.",
+                new Rect(bounds.x, detachNumber.bounds.y + 2 * STEP, bounds.width, ROW),
+                Theme.MUTED,
+                Face.SMALL,
+                Align.LEFT);
+            return;
+        }
         if (state.editingSection()) {
             section(paint, "Custom section", bounds.x, bounds.y, bounds.width);
             paint.label(
@@ -701,6 +745,9 @@ final class ShapeInspector extends Widget {
 
     String actionStatus(boolean guided, NumberFormat numbers) {
         if (state.shapeConflict != null) return "Revision blocked · " + state.shapeConflict;
+        if (state.detaching()) return state.detachProblem()
+            .isEmpty() ? "Bay " + state.detachBay() + " of " + state.shapeRepeat.count() + " · Keep blocks"
+                : state.detachProblem();
         if (state.editingSection()) return sectionStatus(numbers);
         if (state.groupingShape() && !state.repeatPreviewProblem.isEmpty()) return state.repeatPreviewProblem;
         if (invalidSize && !state.pathMode

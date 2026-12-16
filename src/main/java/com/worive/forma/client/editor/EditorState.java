@@ -1120,6 +1120,9 @@ public final class EditorState {
         roadGeometry = null;
         revisingShape = false;
         openedGroup = false;
+        reopened = null;
+        detached = null;
+        detachBay = 0;
         if (section != null) {
             section = null;
             shapeRepeat = previousRepeat;
@@ -1141,6 +1144,58 @@ public final class EditorState {
         focusedPin = -1;
         pathLimited = false;
         mirroredShapeTooLarge = false;
+    }
+
+    ShapeDraft reopened;
+    Cuboid detached;
+    private int detachBay;
+
+    public boolean detachable() {
+        return revisingShape && reopened != null
+            && detached == null
+            && !pathMode
+            && reopened.repeat()
+                .active()
+            && reopened.repeat()
+                .opening() == 0;
+    }
+
+    public boolean detaching() {
+        return detachBay != 0;
+    }
+
+    public int detachBay() {
+        return detachBay;
+    }
+
+    public void detachBay(int bay) {
+        if (bay == 0 || bay > 0 && detachProblem().isEmpty() && bay <= shapeRepeat.count()) detachBay = bay;
+    }
+
+    public String detachProblem() {
+        if (!detachable()) return "Reopen a complete group";
+        if (globalMask.active() || symmetry.active() || settleEdits || clipsShape() && selection.count() > 0)
+            return "Turn off masks, symmetry, clipping and settling";
+        if (!reopened.repeat()
+            .equals(shapeRepeat)
+            || !reopened.pin()
+                .equals(shapePin)
+            || !shapeTurn.equals(reopened.turn())
+            || section != reopened.section()
+            || section == null && (!shape.equals(reopened.shape()) || material == null
+                || !material.block()
+                    .equals(
+                        reopened.material()
+                            .block())))
+            return "Apply or cancel changes before detaching";
+        return "";
+    }
+
+    public Cuboid detachedBounds() {
+        if (!detaching()) return detached;
+        Cuboid first = section == null ? ShapeRepeat.SINGLE.bounds(shape, shapePin, shapeTurn)
+            : section.bounds(shapePin, ShapeRepeat.SINGLE);
+        return shapeRepeat.bayBounds(first, detachBay);
     }
 
     private BuildSection section;
@@ -1205,6 +1260,8 @@ public final class EditorState {
         revisingShape = false;
         revisionAir = Set.of();
         if (openedGroup) {
+            detached = null;
+            reopened = null;
             copiedGroup = new HashSet<>(groupCells(shapePin, height));
             groupGeometry = null;
         }
@@ -1227,6 +1284,10 @@ public final class EditorState {
         List<BlockPos> cells = editingSection() ? variants == null ? null : new ArrayList<>(variants.keySet())
             : shapeRepeat.blocks(shape, pin, shapeTurn, height, BuildRequest.PlaceShape.MAX_REVISION_CELLS);
         if (copiedGroup != null && cells != null && !Collections.disjoint(copiedGroup, cells)) cells = null;
+        if (detached != null && cells != null
+            && cells.stream()
+                .anyMatch(pos -> detached.contains(pos.x, pos.y, pos.z)))
+            cells = null;
         groupGeometry = new GroupGeometry(
             shape,
             shapeRepeat,
@@ -1246,13 +1307,14 @@ public final class EditorState {
         if (clipsShape() && selection.count() > 0) return "Turn off Clip to selection to repeat";
         if (globalMask.active()) return "Turn off the mask to repeat";
         if (settleEdits) return "Turn off settling to repeat";
+        if (detaching() && !detachProblem().isEmpty()) return detachProblem();
         if (editingSection()) {
             if (!shapeTurn.identity()) return "Custom sections cannot rotate";
             if (section.source().cells.size() > BuildRequest.PlaceShape.MAX_REVISION_CELLS / shapeRepeat.occupied())
                 return "Reduce group to 131,072 blocks";
             if (pin != null && groupCells(pin, height) == null)
                 return groupGeometry.variants == null ? "Group outside world · Move or shorten"
-                    : "Move the copy clear of the original";
+                    : detached != null ? "Keep the detached bay clear" : "Move the copy clear of the original";
             return "";
         }
         if (pin != null && !shapeRepeat.fits(shape, pin, shapeTurn, height))
@@ -1263,6 +1325,7 @@ public final class EditorState {
         }
         if (sectionBlocks > BuildRequest.PlaceShape.MAX_REVISION_CELLS / shapeRepeat.occupied())
             return "Reduce group to 131,072 blocks";
+        if (detached != null && pin != null && groupCells(pin, height) == null) return "Keep the detached bay clear";
         if (copiedGroup != null && pin != null && groupCells(pin, height) == null)
             return "Move the copy clear of the original";
         return "";

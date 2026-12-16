@@ -7,6 +7,7 @@ import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.BuildSection;
+import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.PathDeck;
 import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.ShapeRepeat;
@@ -15,8 +16,8 @@ import com.worive.forma.common.core.Symmetry;
 /** Rebuild the last shape preview from parameters and pins, without holding another copy of its cells. */
 record ShapeDraft(Shape shape, ShapeRepeat repeat, boolean separate, BlockPos pin, BlockTransform turn,
     Material material, boolean pathMode, BlockPath path, List<EditorState.PathPin> points, int focus, PathDeck deck,
-    Material edge, Symmetry symmetry, boolean clipped, long selectionRevision, Set<BlockPos> air,
-    BuildSection section) {
+    Material edge, Symmetry symmetry, boolean clipped, long selectionRevision, Set<BlockPos> air, BuildSection section,
+    Cuboid detached) {
 
     ShapeDraft(EditorState state, Set<BlockPos> air) {
         this(
@@ -36,7 +37,8 @@ record ShapeDraft(Shape shape, ShapeRepeat repeat, boolean separate, BlockPos pi
             state.clipsShape() && !state.groupingShape(),
             state.selection.revision(),
             air,
-            state.section());
+            state.section(),
+            state.detached);
     }
 
     boolean clippedSelectionChanged(EditorState state) {
@@ -47,7 +49,9 @@ record ShapeDraft(Shape shape, ShapeRepeat repeat, boolean separate, BlockPos pi
         state.clearShape();
         state.setSection(section);
         if (!pathMode) state.shapeRepeat = repeat;
-        state.openedGroup = section != null || repeat.active();
+        state.openedGroup = section != null || repeat.active() || detached != null;
+        state.reopened = this;
+        state.detached = detached;
 
         state.shapePin = pin;
         state.shapeTurn = turn;

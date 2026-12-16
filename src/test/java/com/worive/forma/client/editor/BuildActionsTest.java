@@ -47,6 +47,53 @@ public class BuildActionsTest {
     private final BuildActions actions = new BuildActions(state, backend, () -> 4);
 
     @Test
+    public void detachReleasesOneRotatedBayAndProtectsItsSpaceAfterReloadAndShrink() {
+        state.tool(Tool.SHAPE);
+        Material brick = state.material = new Material("Brick", "minecraft:brick_block", 0, null);
+        BlockPos at = state.shapePin = new BlockPos(4, 0, 7);
+        ShapeRepeat full = state.shapeRepeat = new ShapeRepeat(3, Direction.WEST, 2);
+        state.shapeTurn = BlockTransform.NONE.rotated(1, -1);
+        List<BlockPos> preview = state.shapeBlocks(at, 4);
+        actions.placeShape();
+        var original = (BuildRequest.PlaceShape) backend.request;
+        backend.finish(new BuildResult("Placed", BuildTimeline.EMPTY, null, true));
+        actions.reopenShape();
+        assertTrue(state.detachable());
+        state.shapeRepeat = full.resized(2);
+        state.detachBay(1);
+        assertFalse(state.detaching());
+        state.shapeRepeat = full;
+        state.detachBay(2);
+        assertTrue(state.detaching());
+        actions.placeShape();
+        var detach = (BuildRequest.DetachSection) backend.request;
+        assertEquals(original.shapeId(), detach.revisionOf());
+        assertEquals(preview.subList(27, 54), detach.detached());
+        backend.finish(new BuildResult("Detached", BuildTimeline.EMPTY, null, false));
+        assertFalse(state.shapePinned());
+        actions.reopenShape();
+        assertFalse(state.detachable());
+        assertEquals(full.withOpening(2), state.shapeRepeat);
+        state.shapeRepeat = full;
+        assertFalse(actions.canPlaceShape());
+        state.shapeRepeat = ShapeRepeat.SINGLE;
+        assertTrue(actions.canPlaceShape());
+        String recipe = BuildRecipe.encode(state, 4);
+        assertFalse(recipe.isEmpty());
+        BuildRecipe.decode(new BuildTimeline.Design(10, recipe, List.of()), List.of(brick), 4)
+            .restore(state);
+        assertTrue(actions.canPlaceShape());
+        state.shapeRepeat = full;
+        assertFalse(actions.canPlaceShape());
+        assertTrue(
+            state.repeatProblem(at, 4)
+                .contains("detached"));
+        assertNull(BuildRecipe.decode(new BuildTimeline.Design(10, "D1:bad:" + recipe, List.of()), List.of(brick), 4));
+        assertNull(
+            BuildRecipe.decode(new BuildTimeline.Design(10, "D1:0,0,0,4,1,7:" + recipe, List.of()), List.of(brick), 4));
+    }
+
+    @Test
     public void sectionCaptureLeavesClipboardAloneAndProtectsOriginalCells() {
         BlockPos zero = new BlockPos(0, 0, 0);
         Material brick = new Material("Brick", "minecraft:brick_block", 0, null);

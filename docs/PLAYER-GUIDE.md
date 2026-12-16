@@ -87,6 +87,14 @@ Your clipboard stays intact. The group saves a snapshot, so later edits to the s
 
 Choose up to 8,192 ordinary blocks available in the palette. Complex sections can exceed the save limit. Remove entities and blocks with stored data first. Turn off masks, symmetry and settling. Sections keep their orientation.
 
+### Detach a bay for custom work
+
+To customize one pier in a row, choose **Edit → Saved builds… → Reopen** on a complete group with at least two bays. Choose **Detach bay…**, select the numbered bay and check the amber highlight. Count from the original pin, starting at 1. Confirm with **Detach bay**. You can now edit those blocks independently. **Cancel** returns to the group settings without changing ownership.
+
+**Leave opening** skips a position and can restore the terrain under a previously placed bay. **Detach bay** keeps every block in place. The group remembers the detached space even if you shorten the row. If a later revision would build there, keep that bay open or move the group clear.
+
+Detach before changing the group settings or editing the blocks by hand. Each group can have one detached bay. Undo and redo of the detachment change group membership without changing blocks. If you undo detachment after customizing the bay, those edits may conflict with the next group revision.
+
 ### Adjust a paste
 
 Before pressing **Enter**, use **Ctrl+Z** and **Ctrl+Y** to undo and redo pins, moves, turns, mirrors and pivot changes. For example, pin a copy and rotate it. Undo once to reverse the rotation and again to let the copy follow the cursor. When you reach either end, the shortcut stops. To change placed blocks, choose **Edit → Undo world edit** or **Redo world edit**, or open **World edit history** under **Edit**.

@@ -170,7 +170,7 @@ public final class ViewportTransform {
     }
 
     private Cuboid resizeBox() {
-        if (placing.getAsBoolean() || state.handles != Handles.RESIZE) return null;
+        if (state.detaching() || placing.getAsBoolean() || state.handles != Handles.RESIZE) return null;
         if (state.tool == Tool.BOX) return editableBox();
         if (state.tool != Tool.SHAPE || state.editingSection() || state.pathMode || state.shapePin == null) return null;
         Cuboid box = state.shape.bounds(state.shapePin);
@@ -593,7 +593,7 @@ public final class ViewportTransform {
 
     /** The shape pin, or in path mode the focused path pin, that the gizmo moves. */
     BlockPos editableShape() {
-        if (placing.getAsBoolean() || state.tool != Tool.SHAPE) return null;
+        if (state.detaching() || placing.getAsBoolean() || state.tool != Tool.SHAPE) return null;
         if (!state.pathMode) return state.shapePin;
         EditorState.PathPin pin = state.focusedPathPin();
         return pin == null ? null : pin.pos();

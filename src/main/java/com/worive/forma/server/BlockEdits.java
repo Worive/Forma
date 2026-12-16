@@ -171,6 +171,7 @@ public final class BlockEdits {
             case BuildRequest.Cleanup cleanup -> guardedWrite(job, world, () -> {
                 if (checkSelection(job, world, cleanup.selection())) EntityEdits.cleanup(job, world, history, cleanup);
             });
+            case BuildRequest.DetachSection section -> guardedWrite(job, world, () -> detachSection(job, world, section));
             case BuildRequest.PlaceShape shape -> guardedWrite(job, world, () -> placeShape(job, world, shape));
         }
         return job;
@@ -1983,6 +1984,51 @@ public final class BlockEdits {
         placement.apply("Selection already matches the generator", true);
     }
 
+    private void detachSection(EditJob job, WorldServer world, BuildRequest.DetachSection section) {
+        BuildHistory.ShapeLayer original = history.designs.get(section.revisionOf());
+        if (job.mask != null || job.settle || original == null || history.hasVersion(section.shapeId())) {
+            job.finish("This section cannot be detached");
+            return;
+        }
+        Map<BlockPos, Change> cells = original.cells();
+        List<BlockPos> requested = section.detached();
+        if (cells.size() > BuildRequest.PlaceShape.MAX_REVISION_CELLS || requested.size() >= cells.size()) {
+            job.finish("Select only part of the build");
+            return;
+        }
+        Set<BlockPos> detached = new HashSet<>();
+        job.each(
+            requested::iterator,
+            pos -> { if (!cells.containsKey(pos) || !detached.add(pos)) job.finish("Invalid section cell"); });
+        Map<BlockPos, Change> retained = new LinkedHashMap<>();
+        long[] cost = { 0 };
+        job.each(cells.values()::iterator, cell -> {
+            if (unchanged(job, world, cell) && !detached.contains(cell.pos)) {
+                retained.put(cell.pos, cell);
+                cost[0] += Changes.cost(cell);
+            }
+        });
+        job.then(() -> {
+            if (original.cost() + cost[0] > BuildJournal.MAX_COST) {
+                job.finish("Section revision exceeds the saved history limit");
+            } else if (history.designs.get(original.id()) != original || history.hasVersion(section.shapeId())) {
+                job.finish("Build has changed");
+            } else {
+                history.detach(
+                    original,
+                    new BuildHistory.ShapeLayer(section.shapeId(), retained, section.recipe(), cost[0]));
+                job.finish("Bay detached · " + blockCount(detached.size()) + " kept in place", Outcome.COMPLETED);
+            }
+        });
+    }
+
+    private static boolean unchanged(EditJob job, WorldServer world, Change old) {
+        if (!loaded(world, old.pos)) job.blockedAt("Unloaded chunk at " + old.pos, old.pos);
+        else if (!snapshot(world, old.pos).sameSaved(old.after)) job.blockedAt("Block changed at " + old.pos, old.pos);
+        else return true;
+        return false;
+    }
+
     private void placeShape(EditJob job, WorldServer world, BuildRequest.PlaceShape shape) {
         List<BlockPos> blocks = shape.blocks();
         if (blocks.isEmpty() || blocks.size() > Shape.MAX_BLOCKS) {
@@ -2054,11 +2100,8 @@ public final class BlockEdits {
                 () -> original.values()
                     .iterator(),
                 old -> {
-                    if (!loaded(world, old.pos)) {
-                        job.blockedAt("Unloaded chunk at " + old.pos, old.pos);
-                    } else if (!snapshot(world, old.pos).sameSaved(old.after)) {
-                        job.blockedAt("Block changed at " + old.pos, old.pos);
-                    } else if (!placement.footprint.containsKey(old.pos) && !old.before.sameSaved(old.after)) {
+                    if (unchanged(job, world, old) && !placement.footprint.containsKey(old.pos)
+                        && !old.before.sameSaved(old.after)) {
                         placement.planned.add(new Change(old.pos, old.after, old.before));
                     }
                 });

@@ -71,6 +71,15 @@ final class BuildHistory {
         return lastShape != null && id == lastShape.id ? lastShape : designs.get(id);
     }
 
+    boolean hasVersion(long id) {
+        if (find(id) != null) return true;
+        for (Edit edit : history) {
+            if (edit.previous != null && edit.previous.id == id || edit.current != null && edit.current.id == id)
+                return true;
+        }
+        return false;
+    }
+
     void placed(ShapeLayer before, ShapeLayer after) {
         lastShape = after;
         if (after.recipe.isEmpty() && (before == null || before.recipe.isEmpty())) return;
@@ -136,6 +145,15 @@ final class BuildHistory {
 
     void record(String label, Changes applied) {
         if (applied.size() == 0) return;
+        append(label, applied);
+    }
+
+    void detach(ShapeLayer before, ShapeLayer after) {
+        append("Detach section", new Changes());
+        placed(before, after);
+    }
+
+    private void append(String label, Changes applied) {
         lastShape = null;
         history.subList(position, history.size())
             .clear();
@@ -192,6 +210,7 @@ final class BuildHistory {
         final int steps;
         final boolean forward;
         final String action;
+        final boolean ownershipOnly;
         long changed;
         long entitiesChanged;
         long conflicts;
@@ -213,6 +232,7 @@ final class BuildHistory {
             }
             long total = 0;
             for (int i = first; i < end; i++) total += history.get(i).changes.size();
+            ownershipOnly = steps == 1 && total == 0 && !interrupted();
             job.beginApplying(total);
             action = forward ? "Redo" : "Undo";
             job.onStop(
@@ -223,9 +243,10 @@ final class BuildHistory {
 
         void next() {
             if (position == target && !interrupted()) {
-                String summary = steps > 1
-                    ? steps + " edits · " + (entitiesChanged == 0 ? changed + " block updates" : changeCount())
-                    : changeCount();
+                String summary = ownershipOnly ? "bay detachment"
+                    : steps > 1
+                        ? steps + " edits · " + (entitiesChanged == 0 ? changed + " block updates" : changeCount())
+                        : changeCount();
                 job.finish(
                     (forward ? "Redid " : "Undid ") + summary
                         + (conflicts == 0 ? ""

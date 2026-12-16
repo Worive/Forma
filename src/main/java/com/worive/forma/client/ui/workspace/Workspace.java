@@ -2019,7 +2019,7 @@ public final class Workspace {
             && viewportParts.contains(ViewportPart.ISOLATE)
             && viewport.width > 360);
         contextViews.visible = !focusMode && viewportParts.contains(ViewportPart.CAMERA_VIEWS) && viewport.width > 620;
-        handles.visible = !state.editingSection() && !focusMode
+        handles.visible = !(state.editingSection() || state.detaching()) && !focusMode
             && viewportParts.contains(ViewportPart.HANDLES)
             && viewport.width >= 880
             && (state.tool == Tool.BOX || state.tool == Tool.MOVE
@@ -2261,7 +2261,8 @@ public final class Workspace {
             top += RecolorArea.COMPACT_HEIGHT;
         }
         int height = bottom - top;
-        int outputHeight = state.editingSection() || materialColumn.controls.visible ? 0 : output.contentHeight();
+        int outputHeight = (state.editingSection() || state.detaching()) || materialColumn.controls.visible ? 0
+            : output.contentHeight();
         boolean showBlockRows = showsSelectionBlocks();
         EnumSet<Panel> shown = EnumSet.allOf(Panel.class);
         int browser = colors ? Math.min(colorBrowserWidth(width), x - rail.bounds.right() - MIN_COLOR_WORLD) : 0;
@@ -2352,7 +2353,7 @@ public final class Workspace {
             revealPanel = null;
         }
         frameRegion.visible = state.selection.count() > 0;
-        presets.visible = !state.editingSection() && ToolPreferences.canSavePreset(state.tool);
+        presets.visible = !(state.editingSection() || state.detaching()) && ToolPreferences.canSavePreset(state.tool);
         if (!materialColumn.controls.visible) sets.visible = shown.contains(Panel.MATERIAL) && state.tool != Tool.FLOOD;
         changeOutput.visible = shown.contains(Panel.MATERIAL) && replacing() && !state.usesFillMix();
         int innerX = x + Theme.INSET;

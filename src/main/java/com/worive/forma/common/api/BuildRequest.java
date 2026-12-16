@@ -785,6 +785,23 @@ public sealed interface BuildRequest {
         }
     }
 
+    /** Releases part of a saved build without changing the blocks in the world. */
+    record DetachSection(long revisionOf, long shapeId, String recipe, List<BlockPos> detached)
+        implements BuildRequest {
+
+        public DetachSection {
+            if (revisionOf == 0 || shapeId == 0
+                || shapeId == SavedBuilds.HISTORY_ONLY
+                || revisionOf == shapeId
+                || recipe.isEmpty()
+                || recipe.length() > PlaceShape.MAX_RECIPE
+                || detached.isEmpty()
+                || detached.size() > PlaceShape.MAX_REVISION_CELLS)
+                throw new IllegalArgumentException("Invalid section revision");
+            detached = List.copyOf(detached);
+        }
+    }
+
     /** Replaces the paintable blocks captured by a finished brush stroke. */
     record PaintStroke(Set<BlockPos> blocks, OutputPattern pattern, boolean includeBuried) implements BuildRequest {
 

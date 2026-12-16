@@ -5437,6 +5437,84 @@ public final class WorkspaceTests {
                 helper.assertBlockPresent(Blocks.brick_block, 6, 1, 2);
                 helper.assertBlockPresent(Blocks.stonebrick, 7, 3, 2);
             })
+            .awaitClient(
+                "group revision confirmed",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).shapePinned())
+                        throw new AssertionError("Waiting for revision");
+                })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .resizeWindow(960, 540)
+            .click(FormaUi.label("Detach bay…"))
+            .awaitClient("highlight middle pier without removing it", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.detachBay() != 2 || !screen.builds()
+                    .canPlaceShape() || !state.detachedBounds().min.equals(platform.at(4, 2)))
+                    throw new AssertionError("Wrong bay");
+                camera(screen).lookAlong(-18, 12);
+                camera(screen).frame(List.of(region), null);
+            })
+            .capture("detach-bay")
+            .click(FormaUi.label("Cancel"))
+            .click(FormaUi.label("Detach bay…"))
+            .click(FormaUi.label("Detach bay"))
+            .awaitClient("detach confirmed", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).shapePinned() || screen.builds()
+                    .outcome() != BuildResult.Outcome.COMPLETED) throw new AssertionError(
+                        screen.builds()
+                            .status());
+            })
+            .server("customize middle pier", () -> {
+                helper.assertBlockPresent(Blocks.brick_block, 4, 1, 2);
+                helper.setBlock(4, 2, 2, Blocks.diamond_block);
+            })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .awaitClient("shrink past the detached pier", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!state.revisingShape || state.shapeRepeat.opening() != 2 || state.detachedBounds() == null)
+                    throw new AssertionError("Lost detached bay");
+                state.shapeRepeat = state.shapeRepeat.resized(1);
+                camera(screen).frame(List.of(region), null);
+            })
+            .click(FormaUi.label("Apply revision"))
+            .awaitServer("custom pier survives shrinking", () -> {
+                helper.assertBlockPresent(Blocks.air, 6, 1, 2);
+                helper.assertBlockPresent(Blocks.diamond_block, 4, 2, 2);
+                helper.assertBlockPresent(Blocks.stonebrick, 5, 3, 2);
+            })
+            .awaitClient("shrink confirmed", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).shapePinned()) throw new AssertionError("Waiting for shrink");
+                workspace(screen).selectTool(Tool.BOX);
+                camera(screen).frame(List.of(region), null);
+            })
+            .capture("detached-detail")
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo shrink keeps hand edit", () -> {
+                helper.assertBlockPresent(Blocks.brick_block, 6, 1, 2);
+                helper.assertBlockPresent(Blocks.diamond_block, 4, 2, 2);
+                helper.setBlock(4, 2, 2, Blocks.brick_block);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitClient("ownership restored", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (screen.builds()
+                    .busy()
+                    || !screen.builds()
+                        .status()
+                        .contains("Undid bay detachment"))
+                    throw new AssertionError(
+                        screen.builds()
+                            .status());
+            })
             .click(FormaUi.help("toolbar undo", "Undo the last edit"))
             .awaitServer("undo extension", () -> {
                 helper.assertBlockPresent(Blocks.air, 6, 1, 2);

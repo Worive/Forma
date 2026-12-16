@@ -968,8 +968,50 @@ public final class BuildActions {
         return new ShapeDraft(state, Collections.unmodifiableSet(air));
     }
 
+    private void detachSection() {
+        if (lastShape == null || state.reopened != lastShape
+            || !state.detachProblem()
+                .isEmpty())
+            return;
+        Cuboid box = state.detachedBounds();
+        List<BlockPos> detached = new ArrayList<>();
+        for (BlockPos pos : state.shapeBlocks(state.shapePin, worldHeight())) {
+            if (box.contains(pos.x, pos.y, pos.z)) detached.add(pos);
+        }
+        EditorState remaining = new EditorState();
+        remaining.tool(Tool.SHAPE);
+        lastShape.restore(remaining);
+        remaining.shapeRepeat = remaining.shapeRepeat.withOpening(state.detachBay());
+        remaining.detached = box;
+        String recipe = BuildRecipe.encode(remaining, worldHeight());
+        if (recipe.isEmpty() || detached.isEmpty()) {
+            message = "Cannot save this detached bay";
+            outcome = Outcome.BLOCKED;
+            recentEdit = false;
+            resultSerial++;
+            return;
+        }
+        Set<BlockPos> air = new HashSet<>(lastShape.air());
+        for (BlockPos pos : detached) air.remove(pos);
+        ShapeDraft draft = new ShapeDraft(remaining, Set.copyOf(air));
+        long id = ThreadLocalRandom.current()
+            .nextLong(1, Long.MAX_VALUE);
+        ShapeDraft original = lastShape;
+        submit(new BuildRequest.DetachSection(lastShapeId, id, recipe, detached), null, result -> {
+            if (result.outcome() == Outcome.COMPLETED) {
+                lastShape = draft;
+                lastShapeId = id;
+            } else if (state.reopened == original && result.outcome() == Outcome.BLOCKED)
+                state.shapeConflict = result.conflict();
+        });
+    }
+
     public void placeShape() {
         if (!canPlaceShape()) return;
+        if (state.detaching()) {
+            detachSection();
+            return;
+        }
         BlockPos pin = state.shapePin;
         List<EditorState.PathPin> points = state.pathPoints;
         Map<BlockPos, BlockVariant> cells = state.editingSection() ? state.sectionCells(pin, worldHeight())
@@ -1368,10 +1410,10 @@ public final class BuildActions {
                 && !(edit instanceof BuildRequest.Recolor)) state.recolor.refreshAfterWorldChange();
             copied = !sectionCapture && request instanceof BuildRequest.Copy && outcome == Outcome.COMPLETED;
             resultSerial++;
-            recentEdit = !(request instanceof BuildRequest.Navigate) && result.placementChanged()
-                && result.timeline().position > 0;
-            if (result.placementChanged() || edit instanceof BuildRequest.Navigate
-                || edit instanceof BuildRequest.ClearHistory) {
+            boolean recorded = result.placementChanged()
+                || edit instanceof BuildRequest.DetachSection && outcome == Outcome.COMPLETED;
+            recentEdit = !(request instanceof BuildRequest.Navigate) && recorded && result.timeline().position > 0;
+            if (recorded || edit instanceof BuildRequest.Navigate || edit instanceof BuildRequest.ClearHistory) {
                 lastShape = null;
                 if (!(edit instanceof BuildRequest.PlaceShape shape) || outcome != Outcome.COMPLETED || !shape.revise())
                     state.cancelRevision();

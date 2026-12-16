@@ -146,7 +146,7 @@ public final class ViewportTools {
                     state.pasteHistory.move(anchorAt(point));
                     if (stamp && scene.clearForStamp(builds.clipboard(), state.pasteAnchor)) paste(true);
                 } else if (state.pathMode) state.addPathPoint(point);
-                else state.shapePin = point;
+                else if (!state.detaching()) state.shapePin = point;
             }
         } else if (state.tool == Tool.INSPECT && state.measuring) {
             state.addMeasurePin(constructionPoint(x, y));
@@ -327,7 +327,9 @@ public final class ViewportTools {
         } else {
             BlockPos pin = popupOpen ? state.shapePin : transform.shapePreview(x, y);
             BlockPos shapePoint = pin == null ? adjacent : pin;
-            scene.inspectShape(shaping ? shapePoint : null, candidate == null ? state.material : candidate);
+            scene.inspectShape(
+                shaping && !state.detaching() ? shapePoint : null,
+                candidate == null ? state.material : candidate);
         }
         boolean measuring = !placing && state.tool == Tool.INSPECT && state.measuring;
         scene.inspectMeasure(measuring ? shownPins(x, y, popupOpen) : List.of());
@@ -400,6 +402,8 @@ public final class ViewportTools {
     }
 
     public List<Cuboid> frameBoxes(boolean popupOpen) {
+        if (state.detaching() && state.detachProblem()
+            .isEmpty()) return List.of(state.detachedBounds());
         if (state.tool == Tool.INSPECT && state.measuring && !state.measurePins.isEmpty())
             return Collections.singletonList(Measure.bounds(state.measurePins));
         BlockPos pin = popupOpen ? null : transform.editableShape();
@@ -408,6 +412,10 @@ public final class ViewportTools {
     }
 
     public boolean cancelPreview() {
+        if (state.detaching()) {
+            state.detachBay(0);
+            return true;
+        }
         if (state.symmetryPicking) {
             state.symmetryPicking = false;
             return true;

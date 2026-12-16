@@ -64,6 +64,12 @@ public record ShapeRepeat(int count, Direction direction, int gap, int opening) 
         return span + gap;
     }
 
+    /** World bounds of a numbered bay, including the empty parts of the template. */
+    public Cuboid bayBounds(Cuboid first, int bay) {
+        if (bay < 1 || bay > count) throw new IllegalArgumentException("Invalid bay");
+        return first.translated(direction.unit.times(Math.multiplyExact(bay - 1, step(first))));
+    }
+
     public int length(Shape shape, BlockTransform turn) {
         Cuboid source = shape.bounds(new BlockPos(0, 0, 0));
         return step(turn.apply(source, source)) * span() - gap;

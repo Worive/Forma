@@ -20,6 +20,7 @@ import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.BuildSection;
+import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Symmetry;
 
@@ -31,7 +32,30 @@ final class BuildRecipe {
 
     private BuildRecipe() {}
 
+    // Keep the protected world coordinates even when a group shrinks past its opening.
+    private static final String DETACHED = "D1:";
+
     static String encode(EditorState state, int worldHeight) {
+        String body = encodeBody(state, worldHeight);
+        Cuboid box = state.detached;
+        if (box == null || body.isEmpty()) return body;
+        String text = DETACHED + box.min.x
+            + ","
+            + box.min.y
+            + ","
+            + box.min.z
+            + ","
+            + box.max.x
+            + ","
+            + box.max.y
+            + ","
+            + box.max.z
+            + ":"
+            + body;
+        return text.length() <= BuildRequest.PlaceShape.MAX_RECIPE ? text : "";
+    }
+
+    private static String encodeBody(EditorState state, int worldHeight) {
         if (state.clipsShape() && state.selection.count() > 0) return "";
         if (!state.repeatProblem(state.shapePin, worldHeight)
             .isEmpty()) return "";
@@ -109,6 +133,44 @@ final class BuildRecipe {
     static ShapeDraft decode(Design model, List<Material> materials, int worldHeight) {
         if (model.recipe()
             .length() > BuildRequest.PlaceShape.MAX_RECIPE) return null;
+        if (!model.recipe()
+            .startsWith(DETACHED)) return decodeBody(model, materials, worldHeight);
+        int end = model.recipe()
+            .indexOf(':', DETACHED.length());
+        if (end < 0 || end > 80) return null;
+        String[] parts = model.recipe()
+            .substring(DETACHED.length(), end)
+            .split(",", -1);
+        if (parts.length != 6) return null;
+        int[] p = new int[6];
+        try {
+            for (int i = 0; i < 6; i++) {
+                p[i] = Integer.parseInt(parts[i]);
+                if (i % 3 == 1 ? p[i] < 0 || p[i] >= worldHeight : p[i] < -30000000 || p[i] >= 30000000) return null;
+            }
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
+        ShapeDraft draft = decodeBody(
+            new Design(
+                model.id(),
+                model.recipe()
+                    .substring(end + 1),
+                model.air()),
+            materials,
+            worldHeight);
+        if (draft == null || draft.pathMode()) return null;
+        EditorState state = new EditorState();
+        state.tool(Tool.SHAPE);
+        draft.restore(state);
+        state.openedGroup = true;
+        state.detached = new Cuboid(new BlockPos(p[0], p[1], p[2]), new BlockPos(p[3], p[4], p[5]));
+        if (!state.repeatProblem(state.shapePin, worldHeight)
+            .isEmpty()) return null;
+        return new ShapeDraft(state, draft.air());
+    }
+
+    private static ShapeDraft decodeBody(Design model, List<Material> materials, int worldHeight) {
         if (model.recipe()
             .startsWith(SectionRecipe.PREFIX)) {
             SectionRecipe recipe = SectionRecipe.decode(model.recipe());
