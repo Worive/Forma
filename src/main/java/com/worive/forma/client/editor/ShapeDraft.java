@@ -17,7 +17,7 @@ import com.worive.forma.common.core.Symmetry;
 record ShapeDraft(Shape shape, ShapeRepeat repeat, boolean separate, BlockPos pin, BlockTransform turn,
     Material material, boolean pathMode, BlockPath path, List<EditorState.PathPin> points, int focus, PathDeck deck,
     Material edge, Symmetry symmetry, boolean clipped, long selectionRevision, Set<BlockPos> air, BuildSection section,
-    Cuboid detached) {
+    Cuboid detached, Material trim) {
 
     ShapeDraft(EditorState state, Set<BlockPos> air) {
         this(
@@ -38,7 +38,8 @@ record ShapeDraft(Shape shape, ShapeRepeat repeat, boolean separate, BlockPos pi
             state.selection.revision(),
             air,
             state.section(),
-            state.detached);
+            state.detached,
+            state.supportsTrim() ? state.shapeTrim : null);
     }
 
     boolean clippedSelectionChanged(EditorState state) {
@@ -63,6 +64,7 @@ record ShapeDraft(Shape shape, ShapeRepeat repeat, boolean separate, BlockPos pi
             state.copyStyle = null;
             state.deck = deck;
             state.deckEdge = edge;
+            if (!pathMode) state.shapeTrim = trim;
         }
         state.pathMode = pathMode;
         state.pathPoints = points;

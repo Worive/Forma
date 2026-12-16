@@ -279,7 +279,7 @@ public record Shape(Type type, Fill fill, Anchor anchor, int width, int height, 
             case BOX, RECTANGLE -> true;
             case ELLIPSOID -> dx * dx + dy * dy + dz * dz <= 1;
             case CYLINDER, ELLIPSE -> dx * dx + dz * dz <= 1;
-            case ARCH, ARCADE, WINDOW_WALL, DOOR_WALL -> facade(x, y);
+            case ARCH, ARCADE, WINDOW_WALL, DOOR_WALL -> facade(x, y) != FacadeCell.EMPTY;
             case SPIRAL -> spiral(x, y, z);
             case SWITCHBACK -> switchback(x, y, z);
             case GABLE, HIP, BARREL, SHED -> roof(x, y, z);
@@ -331,18 +331,34 @@ public record Shape(Type type, Fill fill, Anchor anchor, int width, int height, 
         return (int) Math.round((height - 1) * t);
     }
 
+    /** Local facade accents across the full depth, independent of solid infill. */
+    public boolean trim(int x, int y, int z) {
+        return (type.arched() || type.wall()) && inBounds(x, y, z) && facade(x, y) == FacadeCell.TRIM;
+    }
+
+    private enum FacadeCell {
+        EMPTY,
+        BODY,
+        TRIM
+    }
+
     /** Round shared pier positions, distributing leftover width across the bays. */
-    private boolean facade(int x, int y) {
+    private FacadeCell facade(int x, int y) {
         int span = width - 1;
         int bay = Math.min(bays - 1, (x * bays + (bays - 1) / 2) / span);
         int left = (bay * span + bays / 2) / bays;
         int right = ((bay + 1) * span + bays / 2) / bays;
         int distance = Math.min(x - left, right - x);
-        if (type.wall()) return distance == 0 || y == height - 1 || type == Type.WINDOW_WALL && y == 0;
+        if (type.wall()) {
+            if (y == height - 1 || type == Type.WINDOW_WALL && y == 0) return FacadeCell.TRIM;
+            return distance == 0 ? FacadeCell.BODY : FacadeCell.EMPTY;
+        }
         int pitch = right - left;
         // Join each column to its neighbor toward the pier, even on steep parts of the curve.
-        if (distance > 0 && y < crown(distance - 1, pitch)) return false;
-        return fill == Fill.SOLID || y <= crown(distance, pitch);
+        if (distance > 0 && y < crown(distance - 1, pitch)) return FacadeCell.EMPTY;
+        int top = crown(distance, pitch);
+        if (y > top) return fill == Fill.SOLID ? FacadeCell.BODY : FacadeCell.EMPTY;
+        return distance == 0 && y < top ? FacadeCell.BODY : FacadeCell.TRIM;
     }
 
     private int crown(int distance, int pitch) {

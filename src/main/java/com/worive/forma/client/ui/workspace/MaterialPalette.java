@@ -431,6 +431,21 @@ final class MaterialPalette extends Widget {
         return found == null ? block.registry() + ":" + block.metadata() : found.name;
     }
 
+    void openTrim(String title) {
+        open(title, () -> state.shapeTrim, value -> state.shapeTrim = value, this::validTrim);
+        if (canBrowse()) browse = new Browse(true);
+    }
+
+    boolean validTrim(Material material) {
+        return !material.blockEntity && material.metadata >= 0
+            && material.metadata <= 15
+            && byVariant.containsKey(material.block());
+    }
+
+    boolean browsingTrim() {
+        return browse != null && browse.trim;
+    }
+
     void openOutput() {
         boolean preview = canBrowse() && !state.targetPreviewIncomplete && (!state.generating() || usesOutputBlock());
         String title = state.tool == Tool.ERASE && state.eraseMode != Erase.Mode.REPLACE_NEAR ? "Choose block to match"
@@ -442,7 +457,7 @@ final class MaterialPalette extends Widget {
             this::chooseOutput,
             material -> true,
             state.supportsFillMix() ? outputSets() : null);
-        if (preview) browse = new Browse();
+        if (preview) browse = new Browse(false);
     }
 
     private boolean canBrowse() {
@@ -509,8 +524,15 @@ final class MaterialPalette extends Widget {
         private final String expression = state.generating() ? state.expression() : null;
         private final long selection = state.selection.revision();
         private final Material original = state.material;
-        private final Material listed = tool == Tool.RECOLOR ? current.get()
-            : original == null ? null : byVariant.get(original.block());
+        private final boolean trim;
+        private final Material listed;
+
+        Browse(boolean trim) {
+            this.trim = trim;
+            Material selected = trim || tool == Tool.RECOLOR ? current.get() : original;
+            listed = selected == null ? null : byVariant.get(selected.block());
+        }
+
         private final boolean replace = state.replacing;
         private final Fill.Mode mode = state.fillMode;
         private int lastX, lastY;
@@ -539,6 +561,7 @@ final class MaterialPalette extends Widget {
             lastY = y;
             focused = key;
             Material next = pointer ? hover : key;
+            if (trim && next != null && !validTrim(next)) next = null;
             if (next != pending) {
                 pending = next;
                 since = now;

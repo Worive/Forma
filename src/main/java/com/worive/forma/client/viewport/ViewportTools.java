@@ -313,7 +313,7 @@ public final class ViewportTools {
     }
 
     public void drawFeedback(MovingObjectPosition hit, int x, int y, boolean over, boolean popupOpen,
-        Material candidate) {
+        Material candidate, boolean previewingTrim) {
         if (state.wand != null) state.wand.refresh(state.selection);
         boolean guided = guided();
         state.guides.hover = over && guided ? aim(hit, x, y) : null;
@@ -329,7 +329,8 @@ public final class ViewportTools {
             BlockPos shapePoint = pin == null ? adjacent : pin;
             scene.inspectShape(
                 shaping && !state.detaching() ? shapePoint : null,
-                candidate == null ? state.material : candidate);
+                candidate == null || previewingTrim ? state.material : candidate,
+                !state.supportsTrim() ? null : previewingTrim && candidate != null ? candidate : state.shapeTrim);
         }
         boolean measuring = !placing && state.tool == Tool.INSPECT && state.measuring;
         scene.inspectMeasure(measuring ? shownPins(x, y, popupOpen) : List.of());

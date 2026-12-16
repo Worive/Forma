@@ -1274,6 +1274,10 @@ public final class Workspace {
         if (input.popupOpen(pickerMenu)) input.closePopup();
     }
 
+    public boolean previewingTrim() {
+        return input.popupOpen(pickerMenu) && palette.browsingTrim();
+    }
+
     /** A frame-local override. Closing or replacing the popup immediately restores the committed request. */
     public Material materialPreview(int x, int y, long nowMillis) {
         if (input.popupOpen(pickerMenu)) return palette.preview(x, y, nowMillis);

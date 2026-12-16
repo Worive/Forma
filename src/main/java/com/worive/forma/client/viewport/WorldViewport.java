@@ -240,6 +240,9 @@ public final class WorldViewport {
     private long deckMaskTick;
     private List<EditorState.PathPin> pathPins;
     private Material shapeMaterial;
+    private Material previewTrim;
+    private IIcon[] trimSprites;
+    private Set<BlockPos> trimCells = Set.of();
     /** Placement cells rendered as actual block models when the surface preview cannot show them faithfully. */
     private Map<BlockPos, BlockVariant> shapeGhost;
     private Symmetry shapeSymmetry;
@@ -667,7 +670,7 @@ public final class WorldViewport {
         paint.label(text, bounds, 0xff000000 | PENDING_EDGE, Face.SMALL, Align.CENTER);
     }
 
-    void inspectShape(BlockPos point, Material material) {
+    void inspectShape(BlockPos point, Material material, Material trim) {
         pathSettings = null;
         state.repeatPreviewProblem = point == null ? "" : state.repeatProblem(point, mc.theWorld.getHeight());
         if (point == null || !state.repeatPreviewProblem.isEmpty() || state.shapeConflict != null) {
@@ -680,7 +683,9 @@ public final class WorldViewport {
         }
         long revision = state.clipsShape() ? state.selection.revision() : -1;
         if (state.editingSection()) material = null;
-        boolean changed = previewSection != state.section() || shapePreview == null
+        boolean changed = previewTrim != trim || previewSection != state.section()
+            || trim != null && shapeMaterial != material && !point.equals(surfacePin)
+            || shapePreview == null
             || !state.shape.equals(shapeSettings)
             || !state.shapeRepeat.equals(previewRepeat)
             || !state.shapeTurn.equals(previewShapeTurn)
@@ -691,15 +696,28 @@ public final class WorldViewport {
             if (changed || !point.equals(shapePoint) && !canTranslateShape(point)) {
                 shapePreview = shapePreview(point);
                 surfacePin = point;
+                trimCells = trim == null || shapePreview.count() == 0 ? Set.of()
+                    : state.trimBlocks(point, mc.theWorld.getHeight());
+                previewTrim = trim;
+                trimSprites = null;
+                if (trim != null && trim.icon instanceof BlockCatalog.Icon icon) {
+                    try {
+                        trimSprites = icons(icon.block, trim.metadata, false);
+                    } catch (RuntimeException | LinkageError error) {
+                        Forma.LOG.debug("Could not read trim faces for {}", trim.registry, error);
+                    }
+                }
             }
             shapeGhost = null;
             if (state.editingSection()) shapeGhost = state.sectionCells(point, mc.theWorld.getHeight());
-            else if (sprites == null && material != null
+            else if ((sprites == null || trim != null && trimSprites == null) && material != null
                 && shapePreview.count() > 0
                 && shapePreview.count() <= MAX_MODELED_CLIPBOARD_CELLS) {
                     Map<BlockPos, BlockVariant> modeled = new LinkedHashMap<>();
                     BlockVariant block = material.block();
-                    for (BlockPos cell : state.shapeBlocks(point, mc.theWorld.getHeight())) modeled.put(cell, block);
+                    BlockVariant accent = trim == null ? block : trim.block();
+                    for (BlockPos cell : state.shapeBlocks(point, mc.theWorld.getHeight()))
+                        modeled.put(cell, trimCells.contains(cell) ? accent : block);
                     shapeGhost = modeled;
                 }
             shapeMaterial = material;
@@ -716,7 +734,7 @@ public final class WorldViewport {
 
     /** Reuse the surface while dragging only when the old and new pin give identical local cells. */
     private boolean canTranslateShape(BlockPos point) {
-        if (state.editingSection()) return false;
+        if (state.editingSection() || previewTrim != null && (sprites == null || trimSprites == null)) return false;
         if (state.shapeLimit()
             .count() != 0 || state.symmetry.active()
             || !state.shapeTurn.identity()) return false;
@@ -729,6 +747,9 @@ public final class WorldViewport {
 
     void inspectPath(Material candidate) {
         surfacePin = null;
+        previewTrim = null;
+        trimSprites = null;
+        trimCells = Set.of();
         shapeSettings = null;
         Material material = candidate == null ? state.material : candidate;
         long revision = state.clipsShape() ? state.selection.revision() : -1;
@@ -848,6 +869,10 @@ public final class WorldViewport {
         highlighted = null;
         difference.close();
         checkedMaterial = null;
+        previewTrim = null;
+        shapeSettings = null;
+        trimCells = Set.of();
+        trimSprites = null;
         sprites = null;
     }
 
@@ -1373,7 +1398,7 @@ public final class WorldViewport {
                         (paintColor & 255) * light,
                         opacity());
                 }
-                drawPreviewFace(mesh, block.position, side, frame.originX, frame.originY, frame.originZ);
+                drawPreviewFace(mesh, block.position, side, frame.originX, frame.originY, frame.originZ, sprites);
             }
         }
         mesh.draw();
@@ -2612,6 +2637,8 @@ public final class WorldViewport {
         Tessellator mesh = Tessellator.instance;
         mesh.startDrawingQuads();
         for (Surface block : shapePreview.surface()) {
+            IIcon[] faces = sprites != null && trimSprites != null && trimCells.contains(block.position()) ? trimSprites
+                : sprites;
             for (int side = 0; side < FACES.length; side++) {
                 if (!block.exposes(side)) continue;
                 float light = SHADE[side];
@@ -2621,7 +2648,7 @@ public final class WorldViewport {
                     (ADD_BOUNDS >> 8 & 255) / 255f * light,
                     (ADD_BOUNDS & 255) / 255f * light,
                     0.16f);
-                drawPreviewFace(mesh, block.position(), side, origin.x, origin.y, origin.z);
+                drawPreviewFace(mesh, block.position(), side, origin.x, origin.y, origin.z, faces);
             }
         }
         mesh.draw();
@@ -2638,7 +2665,7 @@ public final class WorldViewport {
     }
 
     private void drawPreviewFace(Tessellator mesh, BlockPos pos, int side, double originX, double originY,
-        double originZ) {
+        double originZ, IIcon[] sprites) {
         for (int corner : FACES[side]) {
             double x = pos.x - originX + (corner & 1);
             double y = pos.y - originY + ((corner >> 1) & 1);

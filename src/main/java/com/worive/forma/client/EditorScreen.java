@@ -596,7 +596,8 @@ final class EditorScreen extends GuiScreen {
             y,
             over,
             workspace.input.popupOpen(),
-            workspace.materialPreview(metrics.logicalX(x), metrics.logicalY(y), System.nanoTime() / 1_000_000));
+            workspace.materialPreview(metrics.logicalX(x), metrics.logicalY(y), System.nanoTime() / 1_000_000),
+            workspace.previewingTrim());
     }
 
     void reloadAssets() {

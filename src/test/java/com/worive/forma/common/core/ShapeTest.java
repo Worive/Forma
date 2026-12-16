@@ -23,6 +23,64 @@ public class ShapeTest {
     private static final BlockPos POINT = new BlockPos(-16, 10, -1);
 
     @Test
+    public void archTrimStartsAtTheSpringAndExcludesSolidInfill() {
+        for (int bays : new int[] { 1, 3 }) {
+            Type type = bays == 1 ? Type.ARCH : Type.ARCADE;
+            int width = bays == 1 ? 9 : 24;
+            Shape hollow = new Shape(type, Fill.HOLLOW, Anchor.MIN_CORNER, width, 9, 2, bays);
+            Shape solid = new Shape(type, Fill.SOLID, Anchor.MIN_CORNER, width, 9, 2, bays);
+            // Both profiles spring at y=4, including the shared piers of the 8/7/8 arcade.
+            for (int x = 0; x < width; x++) {
+                for (int y = 0; y < 9; y++) {
+                    boolean expected = y >= 4 && hollow.contains(x, y, 0);
+                    assertEquals(expected, hollow.trim(x, y, 0));
+                    assertEquals(expected, solid.trim(x, y, 1));
+                    if (expected) assertTrue(solid.contains(x, y, 1));
+                }
+            }
+            assertTrue(solid.trim(0, 4, 0));
+            assertTrue(solid.trim(1, 4, 0));
+            assertFalse(solid.trim(0, 5, 0));
+        }
+    }
+
+    @Test
+    public void wallTrimSpansPiersAndOpeningsWithinLocalBounds() {
+        for (Type type : new Type[] { Type.WINDOW_WALL, Type.DOOR_WALL, Type.BOX }) {
+            Shape shape = new Shape(type, Fill.SOLID, Anchor.MIN_CORNER, 9, 5, 2);
+            for (int x = -1; x <= 9; x++) {
+                for (int y = -1; y <= 5; y++) {
+                    for (int z = -1; z <= 2; z++) {
+                        boolean band = type.wall() && (y == 4 || type == Type.WINDOW_WALL && y == 0);
+                        assertEquals(band && shape.contains(x, y, z), shape.trim(x, y, z));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void repeatedTrimTracksRotatedAndMirroredLintelsAcrossSkippedBays() {
+        Shape doors = new Shape(Type.DOOR_WALL, Fill.SOLID, Anchor.BASE_CENTER, 9, 5, 2, 2);
+        BlockPos pin = new BlockPos(-16, 110, -1);
+        for (Direction direction : Direction.values()) {
+            for (int opening = 0; opening <= 3; opening++) {
+                ShapeRepeat row = new ShapeRepeat(3, direction, 2, opening);
+                BlockTransform turn = BlockTransform.NONE.rotated(0, -1)
+                    .mirrored(2);
+                List<BlockPos> original = doors.blocks(pin);
+                List<BlockPos> placed = row.blocks(doors, pin, turn, 256, 1000);
+                HashSet<BlockPos> expected = new HashSet<>();
+                for (int i = 0; i < placed.size(); i++) {
+                    if (original.get(i % original.size()).y == pin.y + 4) expected.add(placed.get(i));
+                }
+                assertEquals(18 * row.occupied(), expected.size());
+                assertEquals(expected, row.trimBlocks(doors, pin, turn));
+            }
+        }
+    }
+
+    @Test
     public void openBaysMatchTheCorrespondingSlicesOfARotatedGroup() {
         Shape arch = new Shape(Type.ARCH, Fill.HOLLOW, Anchor.BASE_CENTER, 7, 5, 2);
         BlockTransform turn = BlockTransform.NONE.rotated(1, 1);

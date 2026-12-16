@@ -77,6 +77,11 @@ final class ToolPreset {
                     values.add(Integer.toString(state.shapeRepeat.opening()));
                 }
             }
+            if (!state.pathMode && supportsTrim(shape.type()) && state.shapeTrim != null) {
+                values.add("TRIM");
+                values.add(state.shapeTrim.registry);
+                values.add(Integer.toString(state.shapeTrim.metadata));
+            }
         } else {
             values.addAll(
                 List.of(
@@ -201,10 +206,26 @@ final class ToolPreset {
         return Boolean.parseBoolean(value);
     }
 
+    private static boolean supportsTrim(Shape.Type type) {
+        return type.arched() || type.wall();
+    }
+
+    private static Material trim(List<Material> materials, String registry, int meta) {
+        for (Material material : materials) {
+            if (material.registry.equals(registry) && material.metadata == meta && !material.blockEntity)
+                return material;
+        }
+        throw new IllegalArgumentException("Invalid trim material");
+    }
+
     private static Consumer<EditorState> shape(String[] parts, List<Material> materials) {
         // 14 legacy, 18 base, 20 copied path, 22 deck or 23 deck with piers. Repeated openings append a bay count.
         Shape.Type type = Shape.Type.valueOf(parts[3]);
         int end = parts.length;
+        boolean trimmed = end >= 21 && parts[end - 3].equals("TRIM");
+        if (trimmed && (!supportsTrim(type) || flag(parts[10]))) throw new IllegalArgumentException("Invalid trim");
+        Material trim = trimmed ? trim(materials, parts[end - 2], integer(parts[end - 1], 0, 15)) : null;
+        if (trimmed) end -= 3;
         boolean opening = end >= 24 && parts[end - 2].equals("OPEN");
         if (opening) end -= 2;
         boolean grouped = parts[end - 4].equals("REPEAT");
@@ -255,6 +276,7 @@ final class ToolPreset {
             : resolve(materials, parts[20], integer(parts[21], 0, 15));
         return state -> {
             state.shape = shape;
+            state.shapeTrim = trim;
             if (!Boolean.parseBoolean(parts[10])) state.shapeRepeat = repeat;
             state.copyStyle = copyStyle;
             state.arraySpacing = spacing;

@@ -1027,6 +1027,11 @@ public final class BuildActions {
             : state.material.block();
         Map<BlockPos, BlockVariant> variants = new HashMap<>();
         if (cells != null) cells.forEach((cell, block) -> { if (!base.equals(block)) variants.put(cell, block); });
+        if (state.supportsTrim() && state.shapeTrim != null && !base.equals(state.shapeTrim.block())) {
+            BlockVariant accent = state.shapeTrim.block();
+            Set<BlockPos> trim = state.trimBlocks(pin, worldHeight());
+            for (BlockPos block : blocks) if (trim.contains(block)) variants.put(block, accent);
+        }
         boolean road = state.pathMode && state.deck != null;
         boolean editable = !state.copyPath() && !state.supportedDeck()
             && state.mask() == null

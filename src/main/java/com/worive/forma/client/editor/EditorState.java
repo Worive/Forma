@@ -250,6 +250,35 @@ public final class EditorState {
     public PathDeck deck;
     private PathDeck lastDeck = new PathDeck(2, false);
     public Material deckEdge;
+    public Material shapeTrim;
+
+    public boolean supportsTrim() {
+        return !pathMode && !editingSection()
+            && (shape.type()
+                .arched()
+                || shape.type()
+                    .wall());
+    }
+
+    /**
+     * Coordinates use the same transformed source and first-wins mirror order as shapeBlocks.
+     * The caller intersects these positions with the actual preview or placement cells.
+     */
+    public Set<BlockPos> trimBlocks(BlockPos pin, int height) {
+        Set<BlockPos> trim = shapeRepeat.trimBlocks(shape, pin, shapeTurn);
+        if (!symmetry.active()) return trim;
+        Map<BlockPos, Boolean> source = new LinkedHashMap<>();
+        Cuboid bounds = shape.bounds(pin);
+        for (BlockPos local : shape.blocks(pin)) {
+            BlockPos pos = shapeTurn.identity() ? local : shapeTurn.apply(local, bounds);
+            source.put(pos, trim.contains(pos));
+        }
+        Map<BlockPos, Boolean> reflected = symmetry.cells(source, shapeLimit(), height, Shape.MAX_BLOCKS);
+        if (reflected == null) return Set.of();
+        reflected.values()
+            .removeIf(value -> !value);
+        return reflected.keySet();
+    }
 
     public PathStyle copyStyle;
     public int arraySpacing = 5;
@@ -1182,6 +1211,11 @@ public final class EditorState {
                 .equals(shapePin)
             || !shapeTurn.equals(reopened.turn())
             || section != reopened.section()
+            || supportsTrim() && !Objects.equals(
+                shapeTrim == null ? null : shapeTrim.block(),
+                reopened.trim() == null ? null
+                    : reopened.trim()
+                        .block())
             || section == null && (!shape.equals(reopened.shape()) || material == null
                 || !material.block()
                     .equals(

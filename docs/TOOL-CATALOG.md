@@ -39,7 +39,7 @@ Select a building and choose **Recolor**. Pick a group, then click its texture t
 
 ## Shapes and terrain
 
-Use **Shape & Path** for roofs, stairs, arches and roads. Use **Repeat** to [edit several shapes together](PLAYER-GUIDE.md#repeat-an-editable-shape). **Leave opening** reserves one bay for a custom detail. Drag pins to adjust the preview. Switch tools and return to resume an unfinished path.
+Use **Shape & Path** for roofs, stairs, arches and roads. Choose a second block for arch rings, lintels and window sills under **Placement**. Use **Repeat** to [edit several shapes together](PLAYER-GUIDE.md#repeat-an-editable-shape). **Leave opening** reserves one bay for a custom detail. Drag pins to adjust the preview. Switch tools and return to resume an unfinished path.
 
 Release a brush stroke to apply it or press **Esc** while dragging to discard it. Height brushes skip columns where edits would cross liquids, bedrock or block entities.
 

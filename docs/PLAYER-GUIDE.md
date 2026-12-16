@@ -77,7 +77,9 @@ Choose **Shape & Path → Shape** and set **Repeat** to the number of positions,
 
 To reserve a doorway, enable **Leave opening** and choose the bay to skip. Count from the pin, starting at 1. For example, five positions with bay 3 open give you two arches on each side. You can build in the opening independently. Keep the same bay open when revising the group. Turning off the opening fills that position again.
 
-Use one material and turn off clipping, masks, symmetry and settling. The group can contain up to 131,072 blocks. In **Edit → Saved builds…**, choose **Reopen** to adjust the whole group or **Use a copy** to start an independent one. Shrinking a group restores the terrain under removed copies.
+For a second material, choose **Arch ring** on an arch or arcade, **Lintel** on a door wall, or **Sill & lintel** on a window wall. Pin the shape and hover over blocks to preview the trim across the group. Press **Esc** to cancel browsing or choose **Reset** to use the main block again. Trim uses blocks without tile entities and is saved with the design.
+
+For a reusable group, turn off clipping, masks, symmetry and settling. The group can contain up to 131,072 blocks. In **Edit → Saved builds…**, choose **Reopen** to adjust the whole group or **Use a copy** to start an independent one. Shrinking a group restores the terrain under removed copies.
 
 ### Repeat a hand-built section
 

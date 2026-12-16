@@ -58,6 +58,7 @@ final class ShapeInspector extends Widget {
     private final Slider deckWidth;
     private final Button edge;
     private final Button matchEdge;
+    private final Button trim, resetTrim;
     private final Button curbs;
     private final Button previousPin;
     private final Button nextPin;
@@ -141,6 +142,21 @@ final class ShapeInspector extends Widget {
                 value -> state.deck = new PathDeck(value, state.deck.curbs(), state.deck.pierSpacing()),
                 true));
         deckWidth.help = "Odd widths keep the center of the road on the pins";
+        trim = add(
+            MaterialPalette.pickerButton(
+                () -> palette.openTrim(trimLabel()),
+                () -> state.shapeTrim,
+                "Choose a separate block for the arch curve or wall trim",
+                value -> palette.validTrim(value),
+                value -> state.shapeTrim = value));
+        trim.face = Face.SMALL;
+        trim.label = () -> state.shapeTrim == null ? "Inherit" : state.shapeTrim.name;
+        resetTrim = add(new Button("Reset", null, () -> state.shapeTrim = null));
+        resetTrim.face = Face.SMALL;
+        resetTrim.centerLabel = true;
+        resetTrim.enabled = () -> state.shapeTrim != null;
+        resetTrim.help = "Use the main block for the trim";
+        resetTrim.disabledHelp = () -> "Trim already follows the main block";
         edge = add(
             MaterialPalette.pickerButton(
                 () -> palette
@@ -407,6 +423,11 @@ final class ShapeInspector extends Widget {
         return compactShape() ? ROW + 1 : compactRoad() ? ROW + 2 : STEP;
     }
 
+    private String trimLabel() {
+        return state.shape.type()
+            .arched() ? "Arch ring" : state.shape.type() == Type.DOOR_WALL ? "Lintel" : "Sill & lintel";
+    }
+
     private int sectionHeight() {
         return SECTION + STEP + ((state.shapeRepeat.active() ? 3 : 1) + (state.detachable() ? 1 : 0)) * STEP;
     }
@@ -419,8 +440,10 @@ final class ShapeInspector extends Widget {
             .isFlat() ? 0 : 1) + (state.separateShapeXZ ? 1 : 0);
         Type type = state.shape.type();
         int settings = type.staircase() ? 4 : type.architectural() && type != Type.ARCADE ? 5 : 6;
-        return (settings + axes + (state.detachable() ? 1 : 0) + (state.shapeRepeat.active() ? 3 : 1)) * rowStep()
-            + (compactShape() ? 1 : 2) * SECTION;
+        return (settings + axes
+            + (state.supportsTrim() ? 1 : 0)
+            + (state.detachable() ? 1 : 0)
+            + (state.shapeRepeat.active() ? 3 : 1)) * rowStep() + (compactShape() ? 1 : 2) * SECTION;
     }
 
     void layout(int x, int top, int width, Rect viewport, boolean shown, boolean active, Rect actions) {
@@ -433,6 +456,7 @@ final class ShapeInspector extends Widget {
             return;
         }
 
+        trim.visible = resetTrim.visible = state.supportsTrim();
         detach.visible = detachNumber.visible = false;
         if (state.detaching()) {
             for (Widget child : childrenView()) child.visible = false;
@@ -572,6 +596,11 @@ final class ShapeInspector extends Widget {
         }
         placementY = layoutRepeat(x, next, width, step, viewport, false);
         int placementRow = placementY + SECTION;
+        if (trim.visible) {
+            resetTrim.bounds = new Rect(x + width - 51, placementRow, 51, ROW);
+            trim.bounds = new Rect(controlX, placementRow, controlWidth - 55, ROW);
+            placementRow += step;
+        }
         if (fill.button.visible) {
             fill.layout(new Rect(controlX, placementRow, controlWidth, ROW), viewport, hiddenFill());
             placementRow += step;
@@ -716,6 +745,12 @@ final class ShapeInspector extends Widget {
         if (sizes[2].visible) label(paint, architectural ? "Depth" : "Z", bounds.x, sizes[2].bounds);
         drawRepeat(paint);
         section(paint, "Placement", bounds.x, placementY, bounds.width);
+        if (trim.visible) paint.label(
+            trimLabel(),
+            new Rect(bounds.x, trim.bounds.y, LABEL_WIDTH, ROW),
+            Theme.MUTED,
+            Face.SMALL,
+            Align.LEFT);
         if (fill.button.visible) label(paint, "Fill", bounds.x, fill.button.bounds);
         label(paint, "Anchor", bounds.x, anchor.button.bounds);
     }

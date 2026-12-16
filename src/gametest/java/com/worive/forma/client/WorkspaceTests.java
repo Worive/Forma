@@ -5751,6 +5751,149 @@ public final class WorkspaceTests {
             .succeed();
     }
 
+    @GameTest(timeoutTicks = 1200)
+    public static void architecturalTrim(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos pin = platform.at(2, 2);
+        WorldServer world = helper.getWorld();
+        Shape arch = new Shape(Shape.Type.ARCH, Shape.Fill.HOLLOW, Shape.Anchor.BASE_CENTER, 9, 7, 2);
+        ShapeRepeat repeat = new ShapeRepeat(3, ShapeRepeat.Direction.EAST, 1);
+        Cuboid bounds = repeat.bounds(arch, pin, BlockTransform.NONE);
+        List<BlockPos> blocks = repeat.blocks(arch, pin, BlockTransform.NONE, 256, 1000);
+        Set<BlockPos> ring = repeat.trimBlocks(arch, pin, BlockTransform.NONE);
+        helper.afterTest(() -> { for (BlockPos pos : blocks) world.setBlockToAir(pos.x, pos.y, pos.z); });
+        int[] frames = { 0 };
+        ClientScenario scenario = lookingDownAtPlatform(helper).client("prepare three stone arches", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            Shape original = state.shape;
+            Material material = state.material, trim = state.shapeTrim;
+            ShapeRepeat prior = state.shapeRepeat;
+            boolean path = state.pathMode, separate = state.separateShapeXZ;
+            c.afterTest(() -> {
+                state.clearShape();
+                state.shape = original;
+                state.shapeRepeat = prior;
+                state.shapeTrim = trim;
+                state.material = material;
+                state.pathMode = path;
+                state.separateShapeXZ = separate;
+            });
+            workspace(screen).selectTool(Tool.SHAPE);
+            state.clearShape();
+            state.pathMode = false;
+            state.shape = arch;
+            state.separateShapeXZ = true;
+            state.shapeRepeat = repeat;
+            state.shapeTrim = null;
+            state.shapePin = pin;
+            state.target = new EditorState.Target(platform.center, "Birch planks", "minecraft:planks", 2);
+            workspace(screen).pickMaterial();
+            state.target = new EditorState.Target(platform.center, "Stone Bricks", "minecraft:stonebrick", 0);
+            workspace(screen).pickMaterial();
+            camera(screen).lookAlong(-18, 10);
+            camera(screen).frame(List.of(bounds), null);
+        })
+            .click(FormaUi.help("arch material", "Choose a separate block"));
+        type(scenario, "glowstone").key(Keyboard.KEY_DOWN, '\0')
+            .awaitClient("browse an alternate ring without committing", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!workspace(screen).previewingTrim() || state(screen).shapeTrim != null || ++frames[0] < 10)
+                    throw new AssertionError("Waiting for trim preview");
+            })
+            .capture("trim-picker")
+            .escape()
+            .awaitClient("cancel keeps the original materials", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (workspace(screen).input.popupOpen() || state(screen).shapeTrim != null
+                    || !state(screen).material.registry.equals("minecraft:stonebrick"))
+                    throw new AssertionError("Picker changed the saved output");
+            })
+            .click(FormaUi.help("arch material", "Choose a separate block"))
+            .click(FormaUi.button("birch trim", b -> b.help.endsWith("minecraft:planks · 2")))
+            .awaitClient("birch ring across the whole group", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (state.shapeTrim == null || state.shapeTrim.metadata != 2
+                    || state.affected != blocks.size()
+                    || !screen.builds()
+                        .canPlaceShape())
+                    throw new AssertionError(
+                        screen.builds()
+                            .status());
+                camera(screen).frame(List.of(bounds), null);
+            })
+            .capture("trim-preview")
+            .resizeWindow(960, 540)
+            .scroll(FormaUi.label("Leave opening"), -120)
+            .scroll(FormaUi.label("Leave opening"), -120)
+            .scroll(FormaUi.label("Leave opening"), -120)
+            .capture("trim-compact")
+            .click(FormaUi.help("compact arch material", "Choose a separate block"))
+            .escape()
+            .resizeWindow(1920, 1080)
+            .click(FormaUi.label("Place group"))
+            .awaitClient("placement confirmed", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).shapePinned()) throw new AssertionError(
+                    screen.builds()
+                        .status());
+                state(screen).shapeTrim = null;
+                workspace(screen).selectTool(Tool.BOX);
+                camera(screen).frame(List.of(bounds), null);
+            })
+            .client("start counting terrain frames", c -> frames[0] = 0)
+            .server("match trim and pier variants", () -> {
+                for (BlockPos pos : blocks) {
+                    boolean accent = ring.contains(pos);
+                    if (world.getBlock(pos.x, pos.y, pos.z) != (accent ? Blocks.planks : Blocks.stonebrick)
+                        || world.getBlockMetadata(pos.x, pos.y, pos.z) != (accent ? 2 : 0))
+                        throw new AssertionError("Mismatch at " + pos);
+                }
+            })
+            .awaitClient("let the placed chunks render", c -> {
+                for (BlockPos pos : blocks) {
+                    if (Minecraft.getMinecraft().theWorld.getBlock(pos.x, pos.y, pos.z)
+                        != (ring.contains(pos) ? Blocks.planks : Blocks.stonebrick))
+                        throw new AssertionError("Waiting for block at " + pos);
+                }
+                if (++frames[0] < 40) throw new AssertionError("Waiting for terrain rendering");
+            })
+            .capture("trim-built")
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .awaitClient("restore trim and repeats", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!state.revisingShape || state.shapeTrim == null
+                    || !state.shapeTrim.block()
+                        .equals(new BlockVariant("minecraft:planks", 2))
+                    || !state.shapeRepeat.equals(repeat)) throw new AssertionError("Lost trim");
+                camera(screen).frame(List.of(bounds), null);
+            })
+            .click(FormaUi.help("reset trim", "Use the main block for the trim"))
+            .capture("trim-reset")
+            .click(FormaUi.label("Apply revision"))
+            .awaitServer("ring follows base material", () -> {
+                for (BlockPos pos : blocks)
+                    if (world.getBlock(pos.x, pos.y, pos.z) != Blocks.stonebrick) throw new AssertionError("Old trim");
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo restores birch", () -> {
+                for (BlockPos pos : ring) if (world.getBlock(pos.x, pos.y, pos.z) != Blocks.planks
+                    || world.getBlockMetadata(pos.x, pos.y, pos.z) != 2) throw new AssertionError("Missing birch trim");
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer(
+                "undo whole group",
+                () -> {
+                    for (BlockPos pos : blocks)
+                        if (!world.isAirBlock(pos.x, pos.y, pos.z)) throw new AssertionError("Leftover block");
+                })
+            .succeed();
+    }
+
     @GameTest(timeoutTicks = 1500)
     public static void arcadeRevision(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);

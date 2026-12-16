@@ -1,6 +1,9 @@
 package com.worive.forma.common.core;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** A row of identical shapes. The pin belongs to the first shape and direction is in world space. */
 public record ShapeRepeat(int count, Direction direction, int gap, int opening) {
@@ -104,8 +107,27 @@ public record ShapeRepeat(int count, Direction direction, int gap, int opening) 
         if (!fits(shape, pin, turn, height)) return null;
         Cuboid source = shape.bounds(pin);
         if (source.volume() > limit / occupied() && shape.blockCount() > limit / occupied()) return null;
+        return repeat(shape.blocks(pin), source, turn);
+    }
+
+    /** Trim for a prevalidated placement, before selection clipping or symmetry. */
+    public Set<BlockPos> trimBlocks(Shape shape, BlockPos pin, BlockTransform turn) {
+        Shape.Type type = shape.type();
+        if (!type.arched() && !type.wall()) return Set.of();
+        Cuboid source = shape.bounds(pin);
+        List<BlockPos> cells = new ArrayList<>();
+        for (int x = 0; x < shape.width(); x++) {
+            for (int y = 0; y < shape.height(); y++) {
+                if (!shape.trim(x, y, 0)) continue;
+                for (int z = 0; z < shape.depth(); z++)
+                    cells.add(new BlockPos(source.min.x + x, source.min.y + y, source.min.z + z));
+            }
+        }
+        return new HashSet<>(repeat(cells, source, turn));
+    }
+
+    private List<BlockPos> repeat(List<BlockPos> cells, Cuboid source, BlockTransform turn) {
         BlockPos stride = direction.unit.times(step(turn.apply(source, source)));
-        List<BlockPos> cells = shape.blocks(pin);
         int size = cells.size();
         if (!turn.identity()) cells.replaceAll(cell -> turn.apply(cell, source));
         // The first occupied shape is the template, even if the pinned bay is empty.

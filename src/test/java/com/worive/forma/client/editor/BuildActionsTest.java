@@ -35,6 +35,7 @@ import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Expression;
 import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.ShapeRepeat.Direction;
 import com.worive.forma.common.core.Symmetry;
@@ -45,6 +46,36 @@ public class BuildActionsTest {
     private final EditorState state = new EditorState();
     private final Backend backend = new Backend();
     private final BuildActions actions = new BuildActions(state, backend, () -> 4);
+
+    @Test
+    public void trimmedWallKeepsExactRotatedVariantsAroundAnOpening() {
+        state.tool(Tool.SHAPE);
+        state.material = new Material("Brick", "minecraft:brick_block", 0, null);
+        Material accent = state.shapeTrim = new Material("Birch", "minecraft:planks", 2, null);
+        state.shape = new Shape(Shape.Type.WINDOW_WALL, Shape.Fill.HOLLOW, Shape.Anchor.BASE_CENTER, 7, 4, 1);
+        BlockPos at = state.shapePin = new BlockPos(4, 0, 7);
+        state.shapeRepeat = new ShapeRepeat(3, Direction.WEST, 2, 2);
+        state.shapeTurn = BlockTransform.NONE.rotated(1, -1);
+        actions.placeShape();
+        var request = (BuildRequest.PlaceShape) backend.request;
+        assertEquals(
+            28,
+            request.variants()
+                .size());
+        assertEquals(
+            state.shapeRepeat.trimBlocks(state.shape, at, state.shapeTurn),
+            request.variants()
+                .keySet());
+        assertTrue(
+            request.variants()
+                .values()
+                .stream()
+                .allMatch(accent.block()::equals));
+        backend.finish(new BuildResult("Placed", BuildTimeline.EMPTY, null, true));
+        state.shapeTrim = null;
+        actions.reopenShape();
+        assertSame(accent, state.shapeTrim);
+    }
 
     @Test
     public void detachReleasesOneRotatedBayAndProtectsItsSpaceAfterReloadAndShrink() {
