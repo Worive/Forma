@@ -256,6 +256,34 @@ public class ShapeInspectorTest {
     }
 
     @Test
+    public void repairedGapNamesAnEditablePinUntilTheSheetChanges() {
+        EditorState state = new EditorState();
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.addPathPoint(new BlockPos(0, 10, 0));
+        state.addPathPoint(new BlockPos(8, 18, 0));
+        state.addPathPoint(new BlockPos(0, 10, 3));
+        state.addPathPoint(new BlockPos(8, 18, 3));
+        ShapeInspector inspector = new ShapeInspector(
+            state,
+            new Input(new Widget()),
+            null,
+            null,
+            new Button("", null, () -> {}));
+        state.affected = state.pathCells(256)
+            .size();
+        assertEquals("Gap filled near A1 · 68 blocks", inspector.actionStatus(false, NumberFormat.getInstance()));
+        state.moveFocusedPin(new BlockPos(8, 10, 3));
+        assertEquals(-1, state.surfaceGapPin());
+        state.focusPathPin(1);
+        state.moveFocusedPin(new BlockPos(8, 10, 0));
+        state.affected = state.pathCells(256)
+            .size();
+        assertEquals("A 2 · B 2 · 36 preview blocks", inspector.actionStatus(false, NumberFormat.getInstance()));
+    }
+
+    @Test
     public void surfaceSeamFollowsFocusAndCanBeUndoneWithoutMovingPins() {
         EditorState state = new EditorState();
         state.tool(Tool.SHAPE);

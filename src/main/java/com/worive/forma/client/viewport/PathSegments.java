@@ -79,10 +79,7 @@ final class PathSegments {
             depth = z;
             distance = d;
         }
-        if (best != null) {
-            for (PathPin pin : pins) if (pin.pos()
-                .equals(best.pos)) return null;
-        }
+        if (best != null && state.existingPathPin(best.index, best.pos) >= 0) return null;
         return best;
     }
 }

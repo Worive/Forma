@@ -330,6 +330,15 @@ public final class EditorState {
 
     private RoadGeometry roadGeometry;
 
+    private record SurfaceGap(List<PathPin> pins, BlockPath path, int pin) {}
+
+    private SurfaceGap surfaceGap;
+
+    public int surfaceGapPin() {
+        return surfaceGap != null && surfaceGap.pins == pathPoints && surfaceGap.path.equals(path) ? surfaceGap.pin
+            : -1;
+    }
+
     public void previewMaskedDeck(Map<BlockPos, BlockVariant> cells) {
         deckPreview = cells == null ? null
             : new DeckPreview(
@@ -1685,7 +1694,13 @@ public final class EditorState {
         }
         boolean mirrored = symmetry.active();
         Map<BlockPos, BlockVariant> blocks = new LinkedHashMap<>();
-        var geometry = settings.cells(pins, mirrored ? null : shapeLimit(), worldHeight, deck);
+        Selection limit = mirrored ? null : shapeLimit();
+        Map<BlockPos, BlockPath.Cell> geometry;
+        if (settings.surface() != null) {
+            var mesh = settings.surfaceMesh(pins, limit, worldHeight);
+            surfaceGap = mesh == null || mesh.gapPin() < 0 ? null : new SurfaceGap(pathPoints, path, mesh.gapPin());
+            geometry = mesh == null ? null : mesh.cells();
+        } else geometry = settings.cells(pins, limit, worldHeight, deck);
         if (geometry == null) return null;
         geometry.forEach((cell, placed) -> {
             Material material = placed.edge() && deckEdge != null ? deckEdge : pinMaterial(placed.pin());
@@ -1795,7 +1810,17 @@ public final class EditorState {
         mirroredStrokeTooLarge = false;
     }
 
-    /** Appends a pin and focuses it, or focuses the pin already at the point. */
+    /** Profiles can meet at a block while retaining independent handles and materials. */
+    public int existingPathPin(int index, BlockPos point) {
+        PathSurface surface = path.surface();
+        for (int i = 0; i < pathPoints.size(); i++) {
+            if (surface != null && (index < surface.split()) != (i < surface.split())) continue;
+            if (pathPoints.get(i).pos.equals(point)) return i;
+        }
+        return -1;
+    }
+
+    /** Appends a pin or focuses the matching pin on this profile. */
     public void addPathPoint(BlockPos point) {
         if (point != null) insertPathPin(pathPoints.size(), new PathPin(point));
     }
@@ -1822,14 +1847,13 @@ public final class EditorState {
     }
 
     private boolean insertPathPin(int index, PathPin pin) {
-        List<BlockPos> positions = new ArrayList<>();
-        for (int i = 0; i < pathPoints.size(); i++) {
-            if (pathPoints.get(i).pos.equals(pin.pos)) {
-                focusPathPin(i);
-                return false;
-            }
-            positions.add(pathPoints.get(i).pos);
+        int existing = existingPathPin(index, pin.pos);
+        if (existing >= 0) {
+            focusPathPin(existing);
+            return false;
         }
+        List<BlockPos> positions = new ArrayList<>();
+        for (PathPin each : pathPoints) positions.add(each.pos);
         positions.add(index, pin.pos);
         pathLimited = !BlockPath.fits(positions);
         if (pathLimited) return false;

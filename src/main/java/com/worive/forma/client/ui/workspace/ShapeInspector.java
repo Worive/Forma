@@ -982,6 +982,9 @@ final class ShapeInspector extends Widget {
         if (state.pathMode && state.path.surface() != null) {
             int a = state.path.surface()
                 .split();
+            int gap = state.surfaceGapPin();
+            if (gap >= 0 && count > 0)
+                return "Gap filled near " + state.pathPinLabel(gap) + " · " + numbers.format(count) + " blocks";
             geometry = "A " + a + " · B " + (state.pathPoints.size() - a);
         }
         if (count == 0 && state.pathMode

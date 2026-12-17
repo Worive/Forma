@@ -219,12 +219,20 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
         return line;
     }
 
+    public PathSurface.Mesh surfaceMesh(List<Pin> pins, Selection selection, int worldHeight) {
+        if (surface == null || pins.size() < surface.split() + 2) return new PathSurface.Mesh(Map.of(), -1);
+        List<Point> line = centerline(pins);
+        return line.isEmpty() ? new PathSurface.Mesh(Map.of(), -1) : surface.mesh(line, selection, worldHeight);
+    }
+
     /** A deck replaces the round footprint, including its hollow, step and radius settings. */
     public Map<BlockPos, Cell> cells(List<Pin> pins, Selection selection, int worldHeight, PathDeck deck) {
+        if (surface != null) {
+            PathSurface.Mesh mesh = surfaceMesh(pins, selection, worldHeight);
+            return mesh == null ? null : mesh.cells();
+        }
         List<Point> line = centerline(pins);
         if (line.isEmpty()) return Map.of();
-        if (surface != null)
-            return pins.size() < surface.split() + 2 ? Map.of() : surface.cells(line, selection, worldHeight);
         if (deck != null) return deck.cells(line, selection, worldHeight);
 
         Map<BlockPos, Sample> centers = new LinkedHashMap<>();
