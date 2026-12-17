@@ -236,7 +236,13 @@ final class ClipboardReport extends Button {
             return amount.manual == 0 ? "Block state" : "Block entity data";
         }
 
+        record Comparison(String text, int positions, int manual) {}
+
         String changesFrom(Snapshot clipboard, ToIntFunction<BlockClipboard.Cell> readMachine) {
+            return compare(clipboard, readMachine).text();
+        }
+
+        Comparison compare(Snapshot clipboard, ToIntFunction<BlockClipboard.Cell> readMachine) {
             Map<MaterialKey, Amount> before = clipboard.materials(readMachine);
             Map<MaterialKey, Amount> after = materials(readMachine);
             before.keySet()
@@ -272,14 +278,20 @@ final class ClipboardReport extends Button {
                     .append(status(key, target.count == 0 ? source : target));
             });
             if (text.indexOf("\n") < 0) text.append("\n\t\t\t\t\t\t\tNo block count changes");
-            appendLayout(text, clipboard, readMachine);
+            int positions = appendLayout(text, clipboard, readMachine);
             clipboard.exclusions(text, true);
             exclusions(text, false);
-            return text.toString();
+            return new Comparison(
+                text.toString(),
+                positions,
+                after.values()
+                    .stream()
+                    .mapToInt(Amount::manual)
+                    .sum());
         }
 
         /** Compare placed states relative to each copy's minimum corner. Missing cells do not imply a world clear. */
-        private void appendLayout(StringBuilder text, Snapshot clipboard,
+        private int appendLayout(StringBuilder text, Snapshot clipboard,
             ToIntFunction<BlockClipboard.Cell> readMachine) {
             Map<BlockPos, MaterialKey> remaining = new LinkedHashMap<>();
             clipboard.positions(readMachine, remaining::put);
@@ -301,6 +313,7 @@ final class ClipboardReport extends Button {
                 .append(" of ")
                 .append(differences)
                 .append(" differing block positions");
+            return differences;
         }
 
         private static final int MAX_OFFSETS = 128;

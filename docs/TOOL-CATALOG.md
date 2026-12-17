@@ -35,7 +35,7 @@ Switch tools to pause a **Paste & Schematics** preview. Return with the same cli
 
 In **Sculpt & Raise**, choose **Sphere brush · Material / Air** to switch to volume painting. Choose **Air** to carve. In **Paint**, turn off **Fill volume** to return to surface painting.
 
-In **Paint → Sets**, **Save selection** stores the selected variants and proportions without switching outputs. In [schematic review](PLAYER-GUIDE.md#schematics), right-click **Place** for a rebuild report.
+In **Paint → Sets**, **Save selection** stores the selected variants and proportions without switching outputs. In [schematic review](PLAYER-GUIDE.md#schematics), choose **Copy list** for a rebuild report.
 
 Choose **Material** for the output and **Mask** for the blocks an edit may change. In **Replace**, match the source under **From** and choose the replacement under **To**. Hold **O** to compare with the original.
 

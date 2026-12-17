@@ -764,7 +764,8 @@ final class SchematicBrowser extends Widget {
         private final Button older;
         private final Button restore;
         private final Button back;
-        private final Button changes;
+        private final Button changes, export;
+        private String feedback = "";
         private final Button place;
         private BlockClipboard single;
         private ClipboardReport.Snapshot report;
@@ -846,7 +847,15 @@ final class SchematicBrowser extends Widget {
             restore.disabledHelp = () -> "Only original versions can be restored";
             back = add(new Button("Back", Icon.PREVIOUS, this::back));
             back.centerLabel = true;
-            changes = add(new Button("vs Clipboard", Icon.CLIPBOARD, this::copyChanges));
+            changes = add(new Button("Copy differences", null, this::copyChanges));
+            export = add(new Button("Copy list", null, () -> {
+                feedback = ClipboardReport.copy(input, report().export(host::machineId)) ? "Copied build list"
+                    : "Clipboard unavailable · Build list not copied";
+            }));
+            export.help = "Copy the complete build list, including manual setup and omissions";
+            export.enabled = () -> result != null && !builds.busy();
+            changes.centerLabel = export.centerLabel = true;
+            changes.face = export.face = Face.SMALL;
             changes.enabled = () -> result != null && builds.clipboard() != null && !builds.busy();
             changes.help = "Compare counts and up to 128 changed block positions relative to each minimum corner. "
                 + "Right-click Place for the full build list. World edits and item costs excluded.";
@@ -860,7 +869,7 @@ final class SchematicBrowser extends Widget {
                         ClipboardReport.Snapshot.missing(grid.copies(), sources, choices.keySet())),
                     this::report,
                     numbers,
-                    text -> toasts.push(Toasts.Kind.INFO, text, null, null),
+                    text -> feedback = text,
                     host::machineId));
             place.primary = true;
             place.centerLabel = true;
@@ -873,6 +882,7 @@ final class SchematicBrowser extends Widget {
         void setImport(String fileName, SchematicImport imported) {
             this.fileName = fileName;
             this.imported = imported;
+            feedback = "";
             choices.clear();
             versions = List.of();
             restoring = false;
@@ -971,6 +981,7 @@ final class SchematicBrowser extends Widget {
         }
 
         private void rebuild() {
+            feedback = "";
             restoring = false;
             Map<String, BlockVariant> missing = new HashMap<>();
             Map<MaterialKey, BlockVariant> variants = new HashMap<>();
@@ -989,9 +1000,15 @@ final class SchematicBrowser extends Widget {
                 builds.clipboard(),
                 builds.unresolvedBlocks(),
                 host::ordinaryBlock);
-            if (ClipboardReport.copy(input, report().changesFrom(current, host::machineId)))
-                toasts.push(Toasts.Kind.INFO, "Copied counts and layout differences", null, null);
-            else toasts.push(Toasts.Kind.WARNING, "Clipboard unavailable · Counts not copied", null, null);
+            var diff = report().compare(current, host::machineId);
+            feedback = (ClipboardReport.copy(input, diff.text()) ? "Copied" : "Clipboard unavailable") + " · "
+                + diff.positions()
+                + " changed positions"
+                + (diff.positions() > 128 ? " (first 128)" : "")
+                + " · "
+                + diff.manual()
+                + " manual setup"
+                + (report().omitted() > 0 ? " · " + report().omitted() + " omitted" : "");
         }
 
         private ClipboardReport.Snapshot report() {
@@ -1029,9 +1046,12 @@ final class SchematicBrowser extends Widget {
             older.bounds = new Rect(area.x, area.y + 275, width, 26);
             restore.bounds = new Rect(area.x, area.y + 307, width, 26);
             back.bounds = new Rect(area.x, area.bottom() - 31, 78, 26);
-            changes.visible = picking == null && builds.clipboard() != null && input.clipboard != null;
+            export.visible = picking == null;
+            changes.visible = export.visible && builds.clipboard() != null;
             changes.bounds = new Rect(back.bounds.right() + 4, back.bounds.y, 136, 26);
             int start = changes.visible ? changes.bounds.right() + 4 : changes.bounds.x;
+            export.bounds = new Rect(start, back.bounds.y, 88, 26);
+            if (export.visible) start += 92;
             place.bounds = new Rect(start, back.bounds.y, area.right() - start, 26);
         }
 
@@ -1066,7 +1086,12 @@ final class SchematicBrowser extends Widget {
             if (report.omitted() > 0) size += " · " + numbers.format(report.omitted()) + " omitted";
             if (report.spacing() > 0)
                 size += " · " + numbers.format(report.spacing()) + (report.spacing() == 1 ? " gap cell" : " gap cells");
-            paint.label(size, new Rect(bounds.x, bounds.y + 23, bounds.width, 18), Theme.MUTED, Face.SMALL, Align.LEFT);
+            paint.label(
+                feedback.isEmpty() ? size : feedback,
+                new Rect(bounds.x, bounds.y + 23, bounds.width, 18),
+                feedback.isEmpty() ? Theme.MUTED : feedback.startsWith("Copied") ? Theme.READY : Theme.INVALID,
+                Face.SMALL,
+                Align.LEFT);
             Source source = source();
             if (source != null) {
                 paint.label(
