@@ -702,7 +702,7 @@ public final class EditorState {
     private PasteDraft pausedPaste;
 
     private record PasteDraft(BlockClipboard source, PasteHistory history, PasteHistory.Pose pose, boolean local,
-        Handles handles, boolean grid, BlockPos origin) {}
+        Handles handles, boolean grid, BlockPos origin, boolean ground, boolean cycle) {}
 
     /** Detach the history before the viewport clears the active placement. */
     public void pausePaste(BlockClipboard source) {
@@ -714,7 +714,9 @@ public final class EditorState {
             frame.local,
             handles,
             stampGrid,
-            stampOrigin);
+            stampOrigin,
+            followGround,
+            cycleTurn);
         pasteHistory = new PasteHistory(this);
     }
 
@@ -733,7 +735,7 @@ public final class EditorState {
                 .equals(turn))
             return;
         pausedPaste = null;
-        if (!keepPlacing && !draft.grid) return;
+        if (!keepPlacing && !draft.grid && !draft.ground) return;
         BlockPos origin = draft.origin;
         if (draft.grid && origin == null) {
             Cuboid span = draft.source.span(pin);
@@ -743,11 +745,13 @@ public final class EditorState {
         pausedPaste = new PasteDraft(
             draft.source,
             submitted,
-            new PasteHistory.Pose(null, turn, draft.pose.pivot()),
+            new PasteHistory.Pose(null, nextTurn(turn, draft.cycle), draft.pose.pivot()),
             draft.local,
             draft.handles,
             draft.grid,
-            origin);
+            origin,
+            draft.ground,
+            draft.cycle);
     }
 
     public void discardPasteDraft() {
@@ -763,6 +767,8 @@ public final class EditorState {
         frame.local = draft.local;
         handles = draft.handles;
         stampMode(draft.grid);
+        followGround = draft.ground;
+        cycleTurn = draft.cycle;
         if (draft.origin != null) startStampGrid(draft.source, draft.origin);
     }
 
@@ -792,10 +798,22 @@ public final class EditorState {
     public boolean keepPlacing;
     /** Stamp mode is scoped to this placement. Only the first successful paste establishes the grid. */
     public boolean stampGrid;
+    public boolean followGround, cycleTurn;
+
+    public void groundMode(boolean enabled) {
+        stampMode(false);
+        followGround = enabled;
+    }
+
+    public static BlockTransform nextTurn(BlockTransform turn, boolean cycle) {
+        return cycle && turn.y() == 2 ? turn.rotated(1, 1) : turn;
+    }
+
     public BlockPos stampOrigin;
     private BlockClipboard stampSource;
 
     public void stampMode(boolean enabled) {
+        followGround = cycleTurn = false;
         stampGrid = enabled;
         stampOrigin = null;
         stampSource = null;
@@ -807,10 +825,11 @@ public final class EditorState {
     }
 
     public boolean repeatPaste() {
-        return keepPlacing || stampGrid;
+        return keepPlacing || stampGrid || followGround;
     }
 
     public boolean stamping() {
+        if (followGround) return pasteAnchor == null;
         // Keep the grid, but require normal pin/confirm for destructive air, data and entity copies.
         return stampGrid && stampSource != null
             && pasteAnchor == null

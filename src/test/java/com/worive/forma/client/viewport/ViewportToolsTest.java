@@ -53,6 +53,107 @@ public class ViewportToolsTest {
         state.pasteTransform = TURN;
     }
 
+    private GroundStamp terrain(int floor, boolean device, boolean loaded, boolean air) {
+        return new GroundStamp(
+            state,
+            256,
+            (x, y, z) -> y <= floor,
+            block -> device,
+            pos -> loaded,
+            pos -> air,
+            (mask, pos) -> false);
+    }
+
+    @Test
+    public void groundStampUsesPreviewAndTurnsOnlyAfterSuccess() {
+        state.pasteAnchor = null;
+        state.groundMode(true);
+        state.cycleTurn = true;
+        GroundStamp ground = terrain(2, false, true, true);
+        BlockPos preview = ground.land(builds.clipboard(), PIN)
+            .anchor();
+        assertEquals(new BlockPos(4, 3, 6), preview);
+        assertNull(state.pasteAnchor);
+        tools.targetPaste(PIN, ground);
+        BuildRequest.Paste paste = (BuildRequest.Paste) backend.last;
+        assertTrue(paste.emptyOnly());
+        assertEquals(preview, paste.anchor());
+        assertEquals(TURN, paste.transform());
+        backend.finish(Outcome.BLOCKED);
+        assertEquals(TURN, state.pasteTransform);
+        tools.targetPaste(PIN, ground);
+        backend.finish(Outcome.COMPLETED);
+        assertNull(state.pasteAnchor);
+        assertEquals(TURN.rotated(1, 1), state.pasteTransform);
+        assertTrue(state.stamping());
+        assertTrue(tools.cancelPlacement());
+        assertFalse(state.followGround);
+        assertFalse(state.cycleTurn);
+        assertFalse(state.repeatPaste());
+    }
+
+    @Test
+    public void pausedGroundStampResumesAtNextTurnOnlyAfterSuccess() {
+        state.pasteAnchor = null;
+        state.groundMode(true);
+        state.cycleTurn = true;
+        tools.targetPaste(PIN, terrain(8, false, true, true));
+        assertEquals(new BlockPos(4, 9, 6), state.pasteAnchor);
+        state.pausePaste(builds.clipboard());
+        tools.cancelPlacement();
+        backend.finish(Outcome.COMPLETED);
+        assertTrue(tools.beginPlacement());
+        state.resumePaste(builds.clipboard());
+        assertTrue(state.followGround);
+        assertTrue(state.cycleTurn);
+        assertNull(state.pasteAnchor);
+        assertEquals(TURN.rotated(1, 1), state.pasteTransform);
+    }
+
+    @Test
+    public void invalidGroundNeverPinsOrSubmits() {
+        state.pasteAnchor = null;
+        state.groundMode(true);
+        for (GroundStamp terrain : List.of(
+            terrain(-1, false, true, true),
+            terrain(255, false, true, true),
+            terrain(2, true, true, true),
+            terrain(2, false, false, true),
+            terrain(2, false, true, false))) {
+            tools.targetPaste(PIN, terrain);
+            assertTrue(
+                tools.placementStatus()
+                    .contains("Skipped"));
+            assertNull(state.pasteAnchor);
+            tools.confirm();
+        }
+        state.globalMask.solid = true;
+        tools.targetPaste(PIN, terrain(2, false, true, true));
+        assertTrue(
+            tools.placementStatus()
+                .contains("Mask"));
+        state.pasteAir = true;
+        tools.targetPaste(PIN, terrain(2, false, true, true));
+        assertTrue(
+            tools.placementStatus()
+                .contains("regular Paste"));
+        assertEquals(0, backend.submissions);
+    }
+
+    @Test
+    public void groundModePreservesRepeatPreferenceAndNeverCyclesTiltedBuilds() {
+        state.keepPlacing = true;
+        state.groundMode(true);
+        state.cycleTurn = true;
+        BlockTransform tilt = TURN.rotated(0, 1);
+        assertEquals(tilt, EditorState.nextTurn(tilt, true));
+        state.stampMode(true);
+        assertFalse(state.followGround);
+        assertFalse(state.cycleTurn);
+        tools.cancelPlacement();
+        assertTrue(state.keepPlacing);
+    }
+
     @Test
     public void confirmationNeverPinsAFloatingClipboard() {
         state.pasteAnchor = null;
@@ -288,6 +389,7 @@ public class ViewportToolsTest {
 
     private static final class Backend implements BuildBackend {
 
+        BuildRequest last;
         int submissions;
         Consumer<BuildResult> complete;
 
@@ -303,6 +405,7 @@ public class ViewportToolsTest {
 
         @Override
         public boolean submit(BuildRequest request, Consumer<BuildResult> callback, Runnable failed) {
+            last = request;
             submissions++;
             complete = callback;
             return true;

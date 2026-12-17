@@ -7455,6 +7455,54 @@ public final class WorkspaceTests {
     }
 
     @GameTest(timeoutTicks = 1200)
+    public static void stampTerrain(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.setBlock(3, 1, 3, Blocks.gold_block);
+        var zero = new BlockPos(0, 0, 0);
+        var clipboard = new BlockClipboard(
+            zero,
+            List.of(new BlockClipboard.Cell(zero, new BlockVariant("minecraft:dirt", 0))));
+        lookingDownAtPlatform(helper).client("load a ground stamp", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            boolean air = state.pasteAir;
+            var turn = state.pasteTransform;
+            c.afterTest(() -> {
+                state.pasteAir = air;
+                state.groundMode(false);
+                state.pasteTransform = turn;
+            });
+            state.pasteAir = false;
+            screen.builds()
+                .loadClipboard(clipboard);
+        })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Paste clipboard"))
+            .click(FormaUi.label("Follow ground"))
+            .click(FormaUi.label("Turn 90°"))
+            .capture("ground-stamp")
+            .rightClick(FormaUi.block("low ground", platform.block(1, 1)))
+            .awaitServer("first stamp", () -> helper.assertBlockPresent(Blocks.dirt, 1, 1, 1))
+            .awaitClient("next turn", c -> {
+                var state = state(c.screen(EditorScreen.class));
+                if (!state.stamping() || state.pasteTransform.equals(BlockTransform.NONE))
+                    throw new AssertionError("Waiting for next turn");
+            })
+            .rightClick(FormaUi.block("raised ground", platform.at(3, 3)))
+            .awaitServer("raised stamp", () -> {
+                helper.assertBlockPresent(Blocks.gold_block, 3, 1, 3);
+                helper.assertBlockPresent(Blocks.dirt, 3, 2, 3);
+            })
+            .escape()
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo leaves first stamp", () -> {
+                helper.assertBlockPresent(Blocks.air, 3, 2, 3);
+                helper.assertBlockPresent(Blocks.dirt, 1, 1, 1);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1200)
     public static void stampGrid(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);
         helper.setBlock(4, 1, 3, Blocks.gold_block);

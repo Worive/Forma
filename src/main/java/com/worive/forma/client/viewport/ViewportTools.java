@@ -47,6 +47,7 @@ public final class ViewportTools {
     private int paintX;
     private int paintY;
     private boolean placing;
+    private String groundProblem = "";
     private long placementRevision;
 
     public ViewportTools(Minecraft game, EditorState state, WorldViewport scene, BuildActions builds) {
@@ -148,10 +149,7 @@ public final class ViewportTools {
                 BlockPos point = constructionPoint(x, y);
                 if (point != null) {
                     if (placing) {
-                        boolean stamp = state.stamping();
-                        if (stamp && !builds.canPaste()) return;
-                        state.pasteHistory.move(anchorAt(point));
-                        if (stamp && scene.clearForStamp(builds.clipboard(), state.pasteAnchor)) paste(true);
+                        targetPaste(point, scene.terrain());
                     } else if (state.pathMode) state.addPathPoint(point);
                     else if (!state.detaching()) state.shapePin = point;
                 }
@@ -346,7 +344,8 @@ public final class ViewportTools {
         boolean measuring = !placing && state.tool == Tool.INSPECT && state.measuring;
         scene.inspectMeasure(measuring ? shownPins(x, y, popupOpen) : List.of());
         BlockPos anchor = !placing ? null
-            : state.pasteAnchor == null ? anchorAt(adjacent) : transform.pasteAnchor(x, y);
+            : state.pasteAnchor == null ? anchorAt(adjacent, state.followGround ? scene.terrain() : null)
+                : transform.pasteAnchor(x, y);
         Collection<FaceBlock> paintPreview = Collections.emptyList();
         if (!placing && !popupOpen
             && !state.symmetryPicking
@@ -500,6 +499,7 @@ public final class ViewportTools {
         state.stampMode(false);
         // The catalog can request a mirror before placement starts. Cancel resets the transform.
         placementRevision++;
+        groundProblem = "";
         placing = true;
         return true;
     }
@@ -515,7 +515,13 @@ public final class ViewportTools {
             }
             return;
         }
-        if (pastePinned() && builds.canPaste()) paste(false);
+        if (pastePinned() && builds.canPaste()) {
+            if (state.followGround && !state.pasteAnchor.equals(land(state.pasteAnchor, scene.terrain()))) {
+                if (groundProblem.isEmpty()) groundProblem = "Snap to ground or aim again";
+                return;
+            }
+            paste(state.followGround);
+        }
     }
 
     private void paste(boolean emptyOnly) {
@@ -541,15 +547,32 @@ public final class ViewportTools {
                 state.startStampGrid(source, turn.apply(span, span).min);
             }
             if (state.repeatPaste()) {
+                if (state.followGround) state.pasteTransform = EditorState.nextTurn(turn, state.cycleTurn);
                 state.pasteHistory.clear();
                 state.pasteAnchor = null;
             } else cancelPlacement();
         });
     }
 
-    /** The anchor that puts the turned clipboard's minimum corner at {@code corner}, the cell the cursor aims at. */
-    private BlockPos anchorAt(BlockPos corner) {
-        return state.pasteAnchorAt(builds.clipboard(), corner);
+    void targetPaste(BlockPos point, GroundStamp terrain) {
+        boolean stamp = state.stamping();
+        if ((stamp || state.followGround) && !builds.canPaste()) return;
+        BlockPos anchor = anchorAt(point, terrain);
+        if (anchor == null) return;
+        state.pasteHistory.move(anchor);
+        if (state.followGround || stamp && terrain.problem(builds.clipboard(), anchor, null)
+            .isEmpty()) paste(true);
+    }
+
+    private BlockPos anchorAt(BlockPos corner, GroundStamp terrain) {
+        BlockPos anchor = state.pasteAnchorAt(builds.clipboard(), corner);
+        return state.followGround && anchor != null ? land(anchor, terrain) : anchor;
+    }
+
+    private BlockPos land(BlockPos anchor, GroundStamp terrain) {
+        GroundStamp.Target target = terrain.land(builds.clipboard(), anchor);
+        groundProblem = target.problem();
+        return target.anchor();
     }
 
     public void leaveWorkspace() {
@@ -574,6 +597,10 @@ public final class ViewportTools {
 
     public String placementStatus() {
         if (!placing) return "";
+        if (state.followGround) {
+            if (!groundProblem.isEmpty()) return "Skipped · " + groundProblem;
+            return "Right-click to stamp on ground · Esc stops";
+        }
         if (state.stamping()) return "Right-click to stamp in air · Esc stops";
         if (state.stampGrid && state.stampOrigin != null && state.pasteAnchor == null)
             return "Right-click to pin · Confirm each paste";

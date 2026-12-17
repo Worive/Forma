@@ -40,11 +40,16 @@ public final class PlacementSnap {
     /** The clipboard pinned at {@code state.pasteAnchor} with its pending turn. */
     public static Result paste(EditorState state, BlockClipboard clipboard, Navigation.Space ground, int height) {
         if (state.pasteAnchor == null) return Result.failed("Pin the paste preview first");
+        return paste(state, clipboard, state.pasteAnchor, ground, height);
+    }
+
+    public static Result paste(EditorState state, BlockClipboard clipboard, BlockPos anchor, Navigation.Space ground,
+        int height) {
         if (clipboard.cells.isEmpty()) return Result.failed("No blocks to snap · Copy blocks or load a schematic");
-        Cuboid span = clipboard.span(state.pasteAnchor);
+        Cuboid span = clipboard.span(anchor);
         List<BlockPos> cells = new ArrayList<>(clipboard.cells.size());
         for (BlockClipboard.Cell cell : clipboard.cells) {
-            cells.add(state.pasteTransform.apply(state.pasteAnchor.add(cell.offset), span));
+            cells.add(state.pasteTransform.apply(anchor.add(cell.offset), span));
         }
         return land(cells, ground, height);
     }

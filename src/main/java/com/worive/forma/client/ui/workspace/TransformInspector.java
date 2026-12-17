@@ -41,7 +41,7 @@ final class TransformInspector extends Widget {
     private static final int ESTIMATE_HEIGHT = 22;
     private static final int FIELD_WIDTH = 78;
     private static final int MOVE_HEIGHT = 200;
-    private static final int PASTE_HEIGHT = 256;
+    private static final int PASTE_HEIGHT = 284;
     private static final int EMPTY_HEIGHT = 30;
     private static final int ERROR_HEIGHT = 16;
     /** The block entity label and buttons under the other options. */
@@ -76,7 +76,7 @@ final class TransformInspector extends Widget {
     private final Button skipAir;
     private final Button pasteAir;
     private final Button keepPlacing;
-    private final Button stampGrid;
+    private final Button stampGrid, followGround, cycleTurn;
     private final Button[] blockEntities = new Button[BlockEntities.values().length];
     private final Button[] entities = new Button[Entities.values().length];
     private final Button snap;
@@ -253,12 +253,25 @@ final class TransformInspector extends Widget {
         skipAir.help = "Keep destination blocks where the source is air";
         pasteAir = add(new Button("Paste air", null, () -> state.pasteAir = !state.pasteAir));
         pasteAir.checkbox = true;
+        pasteAir.enabled = () -> !state.followGround;
         pasteAir.active = () -> state.pasteAir;
         pasteAir.help = "Clear destination blocks where the copied region was air";
         keepPlacing = add(new Button("Keep placing", null, () -> state.keepPlacing = !state.keepPlacing));
         keepPlacing.checkbox = true;
         keepPlacing.active = state::repeatPaste;
-        keepPlacing.enabled = () -> !state.stampGrid;
+        keepPlacing.enabled = () -> !state.stampGrid && !state.followGround;
+        followGround = add(new Button("Follow ground", null, () -> state.groundMode(!state.followGround)));
+        followGround.enabled = () -> state.followGround || !state.pasteAir && state.pasteAnchor == null;
+        followGround.disabledHelp = () -> state.pasteAir ? "Turn off Paste air first" : "Start with a floating preview";
+        followGround.active = () -> state.followGround;
+        followGround.help = "Right-click to repeat on solid ground in empty space. No devices or entities. Esc stops.";
+        cycleTurn = add(new Button("Turn 90°", null, () -> state.cycleTurn = !state.cycleTurn));
+        cycleTurn.enabled = () -> state.followGround && state.pasteTransform.y() == 2;
+        cycleTurn.active = () -> state.cycleTurn && state.pasteTransform.y() == 2;
+        cycleTurn.help = "Turn the next preview around Y after each successful ground stamp";
+        cycleTurn.disabledHelp = () -> "Enable Follow ground with an upright preview";
+        followGround.checkbox = cycleTurn.checkbox = true;
+        followGround.face = cycleTurn.face = Face.SMALL;
         stampGrid = add(new Button("Stamp grid", null, () -> state.stampMode(!state.stampGrid)));
         stampGrid.active = () -> state.stampGrid;
         stampGrid.checkbox = true;
@@ -622,7 +635,7 @@ final class TransformInspector extends Widget {
         bothSides.visible = linear;
         bothSides.bounds = new Rect(x, y + 172, width, 26);
         selectResult.visible = linear || pasting;
-        selectResult.bounds = new Rect(x, pasting ? y + 200 : y + 224, width, 26);
+        selectResult.bounds = new Rect(x, pasting ? y + 228 : y + 224, width, 26);
         selectResult.help = pasting ? "Select the pasted region, including skipped cells"
             : "Select the copy regions, including skipped cells";
         for (int i = 0; i < offsets.length; i++) {
@@ -652,7 +665,10 @@ final class TransformInspector extends Widget {
         pasteAir.bounds = new Rect(x, y + 144, width, 26);
         keepPlacing.bounds = new Rect(x, y + 172, width / 2, 26);
         stampGrid.bounds = new Rect(x + width / 2 + 2, y + 172, width - width / 2 - 2, 26);
-        int blockEntityY = pasting ? y + 274 : moving ? y + 218 : linear ? y + 298 : skipAir.bounds.y + 44;
+        followGround.visible = cycleTurn.visible = pasting;
+        followGround.bounds = new Rect(x, y + 200, width / 2, 26);
+        cycleTurn.bounds = new Rect(x + width / 2 + 2, y + 200, width - width / 2 - 2, 26);
+        int blockEntityY = pasting ? y + 302 : moving ? y + 218 : linear ? y + 298 : skipAir.bounds.y + 44;
         snap.visible = moving || linear;
         snap.help = linear ? "Set the Y step to land the first copy on solid ground. Later copies repeat the step."
             : "Lower the preview onto solid ground or lift its base out of terrain";

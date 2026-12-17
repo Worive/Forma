@@ -1857,19 +1857,18 @@ public final class WorldViewport {
             .isEmpty();
     }
 
-    /** Quick stamps only place ordinary blocks in loaded air. Anything else stays pinned for confirmation. */
-    boolean clearForStamp(BlockClipboard source, BlockPos anchor) {
-        if (source == null || anchor == null || source.cells.size() > 4096) return false;
-        Cuboid span = source.span(anchor);
+    GroundStamp terrain() {
         World world = mc.theWorld;
-        for (BlockClipboard.Cell cell : source.cells) {
-            BlockPos pos = state.pasteTransform.apply(anchor.add(cell.offset), span);
-            if (hasTile(cell.block) || pos.y < 0
-                || pos.y >= world.getHeight()
-                || !loadedColumn(world, pos.x, pos.z)
-                || world.getBlock(pos.x, pos.y, pos.z) != Blocks.air) return false;
-        }
-        return true;
+        return new GroundStamp(
+            state,
+            world.getHeight(),
+            (x, y, z) -> world.blockExists(x, y, z) && world.getBlock(x, y, z)
+                .getMaterial()
+                .blocksMovement(),
+            WorldViewport::hasTile,
+            pos -> loadedColumn(world, pos.x, pos.z),
+            pos -> world.getBlock(pos.x, pos.y, pos.z) == Blocks.air,
+            this::maskAllows);
     }
 
     /** The modeled paste cells, including occupied destinations shown with a removal shell. */
