@@ -30,6 +30,32 @@ public class BuildRecipeTest {
     private static final BlockPos B = new BlockPos(18, 80, 40);
 
     @Test
+    public void touchingProfilesKeepIndependentPinsButDuplicatesWithinAProfileAreInvalid() {
+        var state = new EditorState();
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.material = STONE;
+        state.addPathPoint(A);
+        state.addPathPoint(B);
+        state.addPathPoint(B);
+        state.setFocusedPinMaterial(EDGE);
+        state.addPathPoint(new BlockPos(18, 80, 48));
+        var palette = List.of(STONE, EDGE);
+        var saved = new Design(1, BuildRecipe.encode(state, 256), List.of());
+        var restored = new EditorState();
+        BuildRecipe.decode(saved, palette, 256)
+            .restore(restored);
+        assertEquals(state.pathPoints, restored.pathPoints);
+        assertEquals(state.pathCells(256), restored.pathCells(256));
+
+        var pins = state.pathPoints;
+        state.pathPoints = List.of(pins.get(0), pins.get(1), pins.get(2), pins.get(2));
+        String invalid = BuildRecipe.encode(state, 256);
+        assertFalse(invalid.isEmpty());
+        assertNull(BuildRecipe.decode(new Design(2, invalid, List.of()), palette, 256));
+    }
+
+    @Test
     public void savedSectionRequiresExactOriginalAndOutputVariantsAndRestoresEachIndependently() {
         BlockPos zero = new BlockPos(0, 0, 0), top = new BlockPos(0, 1, 0);
         Material birch = new Material("Birch", "minecraft:planks", 2, null);

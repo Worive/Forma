@@ -176,6 +176,10 @@ public final class BuildActions {
     public void repeatSelection(List<Material> materials, BooleanSupplier current, Runnable selectShape,
         Consumer<Cuboid> frame) {
         if (!canWriteSelection() || state.globalMask.active() || state.settleEdits || state.symmetry.active()) return;
+        if (linkStackProblem().isEmpty()) {
+            linkStack(materials, current, selectShape);
+            return;
+        }
         Cuboid bounds = Cuboid.span(state.selection.outlines());
         boolean west = (long) bounds.min.x + 3L * (bounds.max.x - bounds.min.x + 1) > 30000000;
         BlockPos pin = bounds.min.add(BuildRequest.Stack.adjacent(bounds, 0, west));
@@ -192,7 +196,7 @@ public final class BuildActions {
             message = "Section capture cancelled";
             if (!current.getAsBoolean() || revision != state.selection.revision()
                 || state.shapePinned()
-                || state.pausedPath()) return;
+                || state.pausedBuild()) return;
             try {
                 BlockClipboard source = result.clipboard();
                 if (source == null) throw new IllegalArgumentException("Select blocks to repeat");
@@ -371,7 +375,7 @@ public final class BuildActions {
             return "Use a straight Stack with a fixed step";
         if (state.first != null || state.selection.outlines()
             .size() != 1) return "Select one box to link";
-        if (state.shapePinned() || state.pausedPath()) return "Finish the current shape or path first";
+        if (state.shapePinned() || state.pausedBuild()) return "Finish the current shape or path first";
         if (!state.stackSkipAir) return "Turn on Skip air to link";
         if (state.stackBothSides) return "Turn off Both sides to link";
         if (state.entities != BuildRequest.Entities.SKIP) return "Skip entities to link";
@@ -1041,7 +1045,7 @@ public final class BuildActions {
         if (!canWrite() || state.globalMask.active() || state.settleEdits) return;
         submit(query, null, result -> {
             if (query.at() != null && result.timeline().designs.isEmpty()) return;
-            if (!current.getAsBoolean() || state.shapePinned() || state.pausedPath()) return;
+            if (!current.getAsBoolean() || state.shapePinned() || state.pausedBuild()) return;
             for (BuildTimeline.Design model : result.timeline().designs) {
                 if (query.at() == null && model.id() != query.id()) continue;
                 ShapeDraft draft = BuildRecipe.decode(model, materials, worldHeight());
@@ -1164,7 +1168,7 @@ public final class BuildActions {
             return;
         }
         BlockPos pin = state.shapePin;
-        List<EditorState.PathPin> points = state.pathPoints;
+        var submitted = state.placement();
         Map<BlockPos, BlockVariant> cells = state.editingSection() ? state.sectionCells(pin, worldHeight())
             : state.needsPathPreview() ? state.maskedDeckCells()
                 : state.pathMode ? state.pathCells(worldHeight.getAsInt()) : null;
@@ -1216,7 +1220,8 @@ public final class BuildActions {
             if (shape.revise() && state.revisingShape
                 && state.shapePin == pin
                 && !state.pathMode
-                && result.outcome() == Outcome.BLOCKED) state.shapeConflict = result.conflict();
+                && result.outcome() == Outcome.BLOCKED
+                && submitted.equals(state.placement())) state.shapeConflict = result.conflict();
             boolean saved = result.outcome() == Outcome.COMPLETED && (result.placementChanged() || shape.revise());
             if (saved) {
                 lastShape = draft;
@@ -1225,7 +1230,7 @@ public final class BuildActions {
             }
             if (road && result.outcome() == Outcome.COMPLETED && result.placementChanged())
                 completedRoadSerial = resultSerial;
-            if (result.placementChanged() || saved) state.finishPlacement(pin, points);
+            if (result.placementChanged() || saved) state.finishPlacement(submitted);
         });
     }
 

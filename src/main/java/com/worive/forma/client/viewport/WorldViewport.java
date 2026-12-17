@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import net.minecraft.block.Block;
@@ -86,6 +85,7 @@ import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.LiquidColumn;
 import com.worive.forma.common.core.Measure;
 import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.PlanSteps;
 import com.worive.forma.common.core.Scatter;
 import com.worive.forma.common.core.Selection;
 import com.worive.forma.common.core.SelectionHull;
@@ -302,6 +302,8 @@ public final class WorldViewport {
     private BlockClipboard pasteTurned;
     private BlockTransform pasteTurnedBy;
     private PastePreview paste;
+    private long pasteRefresh;
+    private boolean movingUnloaded;
     private List<Cuboid> movingBoxes;
     private int[] movingIds;
     private boolean movingStale;
@@ -997,17 +999,18 @@ public final class WorldViewport {
     public void drawSecondary() {
         if (preview != null && previewTool == state.tool && previewRevision == state.selection.revision()) {
             preview.run();
-        } else renderOverlays(null, null, null, null, null, null, null, false, null, Collections.emptyList());
+        } else renderOverlays(null, null, null, null, null, null, null, null, false, null, Collections.emptyList());
     }
 
-    void drawOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid resized, BoundsEdit.Copies copies,
-        BlockPos moveOffset, BlockPos stack, BlockPos stackPivot, boolean editing, AxisGuide guide,
-        Collection<FaceBlock> paintPreview) {
+    void drawOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid invalidStamp, Cuboid resized,
+        BoundsEdit.Copies copies, BlockPos moveOffset, BlockPos stack, BlockPos stackPivot, boolean editing,
+        AxisGuide guide, Collection<FaceBlock> paintPreview) {
         previewTool = state.tool;
         previewRevision = state.selection.revision();
         preview = () -> renderOverlays(
             clipboard,
             anchor,
+            invalidStamp,
             resized,
             copies,
             moveOffset,
@@ -1019,9 +1022,9 @@ public final class WorldViewport {
         preview.run();
     }
 
-    private void renderOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid resized, BoundsEdit.Copies copies,
-        BlockPos moveOffset, BlockPos stack, BlockPos stackPivot, boolean editing, AxisGuide guide,
-        Collection<FaceBlock> paintPreview) {
+    private void renderOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid invalidStamp, Cuboid resized,
+        BoundsEdit.Copies copies, BlockPos moveOffset, BlockPos stack, BlockPos stackPivot, boolean editing,
+        AxisGuide guide, Collection<FaceBlock> paintPreview) {
         hasGhost = false;
         if (!frame.live) return;
         GL11.glPushAttrib(
@@ -1131,6 +1134,7 @@ public final class WorldViewport {
             else if (state.tool == Tool.POLYGON && !state.polygon.isEmpty()) drawPolygon(breath);
             if (clipboard == null) clearPaste();
             if (clipboard != null) drawPaste(clipboard, anchor);
+            if (invalidStamp != null) keyedOutline(bounds(invalidStamp), INVALID);
             drawEditPreview();
             if (targetChanges.size() > 0 && state.previewingRecolor() && showGhost()) drawTarget();
             var role = state.recolor.limiting() ? state.recolor.areaHighlight() : state.recolor.highlight;
@@ -1222,14 +1226,18 @@ public final class WorldViewport {
 
     private void drawStack(Cuboid source, List<BlockPos> offsets, boolean dragging) {
         int height = mc.theWorld.getHeight();
-        boolean scanned = moving != null && movingIds != null && movingIds.length > 0;
+        boolean scanned = moving != null && movingIds != null && movingIds.length > 0 && !movingUnloaded;
+        boolean tooLarge = !scanned || (long) moving.cells.size() * offsets.size() > MAX_MODELED_CLIPBOARD_CELLS
+            || !state.stackSkipAir && source.volume() > MAX_REPLACED_SPAN;
+        String reason = movingIds == null ? "Refreshing source"
+            : movingUnloaded ? "Load the full source" : tooLarge ? "Too many blocks to preview" : "";
         if (!dragging) {
+            state.stackPreviewProblem = reason.isEmpty() ? "" : "Bounds only · " + reason;
             state.stackPreviewUpperBound = state.stackSkipAir && !scanned;
             long sourceCount = state.stackSkipAir && scanned ? moving.cells.size() : state.selection.count();
-            state.stackPreviewCount = sourceCount * offsets.size();
-        }
-        boolean models = scanned && (long) moving.cells.size() * offsets.size() <= MAX_MODELED_CLIPBOARD_CELLS
-            && showGhost();
+            state.stackPreviewCount = scanned ? sourceCount * offsets.size() : -1;
+        } else if (!reason.isEmpty()) state.copyDragHint = "Bounds only · " + reason;
+        boolean models = !tooLarge && showGhost();
         for (BlockPos offset : offsets) {
             if (models && Stack.inWorld(source.translated(offset), height)) {
                 drawReplaced(moving, movingFrom.add(offset), !state.stackSkipAir, false);
@@ -1788,6 +1796,7 @@ public final class WorldViewport {
     private void clearPaste() {
         if (paste != null && placement != null && placement.clipboard == paste.ghosts) closePlacement();
         paste = null;
+        state.pastePreviewProblem = "";
         pasteSource = pasteTurned = null;
         pasteTurnedBy = null;
     }
@@ -1813,6 +1822,7 @@ public final class WorldViewport {
         }
         if (clipboard.cells.size() > MAX_MODELED_CLIPBOARD_CELLS) {
             clearPaste();
+            if (state.pasteAir) state.pastePreviewProblem = "Too large to preview removals · Turn off Paste air";
             // Too many blocks to model, so show only where the turned clipboard lands, without turning each cell.
             Cuboid span = clipboard.span(anchor);
             addBounds(turn.apply(span, span));
@@ -1829,27 +1839,52 @@ public final class WorldViewport {
             state.pasteAir,
             mask,
             skipTiles,
-            worldTick / 10);
+            paste != null && (paste.scanning() || worldTick < pasteRefresh) ? paste.key.tick() : worldTick);
         if (pasteSource != clipboard || !turn.equals(pasteTurnedBy)) {
             pasteSource = clipboard;
             pasteTurnedBy = turn;
             pasteTurned = turn.identity() ? clipboard : turn(clipboard, turn);
         }
-        if (paste == null || !key.equals(paste.key)) {
-            paste = new PastePreview(
-                key,
-                pasteTurned,
-                paste,
-                pos -> (mask == null || maskAllows(mask, pos))
-                    && (!skipTiles || !mc.theWorld.getBlock(pos.x, pos.y, pos.z)
-                        .hasTileEntity(mc.theWorld.getBlockMetadata(pos.x, pos.y, pos.z))),
-                pos -> removable(mc.theWorld, pos, false),
-                cell -> hasTile(cell.block));
+        if (paste == null || !key.equals(paste.key)) paste = new PastePreview(key, pasteTurned, paste);
+        if (paste.scanning()) {
+            Predicate<BlockPos> allowed = WorldMask.batch(mc.theWorld, mask, paste::unloaded);
+            paste.advance(
+                pos -> allowed.test(pos) && (!skipTiles || !mc.theWorld.getBlock(pos.x, pos.y, pos.z)
+                    .hasTileEntity(mc.theWorld.getBlockMetadata(pos.x, pos.y, pos.z))),
+                pos -> {
+                    if (!loadedColumn(mc.theWorld, pos.x, pos.z)) {
+                        paste.unloaded();
+                        return false;
+                    }
+                    return removable(mc.theWorld, pos, false);
+                },
+                cell -> hasTile(cell.block),
+                System.nanoTime() + 3_000_000L);
+            if (!paste.scanning()) pasteRefresh = worldTick + 10;
+        }
+        state.pastePreviewProblem = paste.problem();
+        if (!state.pastePreviewProblem.isEmpty()) {
+            Cuboid span = clipboard.span(anchor);
+            keyedOutline(bounds(turn.apply(span, span)), paste.scanning() ? PENDING_EDGE : INVALID);
+            return;
         }
         if (showGhost()) {
             drawReplaced(paste.ghosts, paste.from, false, false, paste.clears, paste);
             drawPlacement(paste.ghosts, paste.from, opacity(), true);
         } else addBounds(new Cuboid(paste.from, paste.from.add(paste.ghosts.extent)));
+    }
+
+    boolean reviewedAir(BlockClipboard source, BlockPos anchor) {
+        return paste != null && paste.ghosts != null
+            && paste.key.equals(
+                new PastePreview.Key(
+                    source,
+                    anchor,
+                    state.pasteTransform,
+                    true,
+                    state.pasteMask(),
+                    state.pasteBlockEntities() == BlockEntities.SKIP,
+                    paste.key.tick()));
     }
 
     private static boolean hasTile(BlockVariant variant) {
@@ -1878,7 +1913,7 @@ public final class WorldViewport {
 
     /** The modeled paste cells, including occupied destinations shown with a removal shell. */
     public Map<BlockPos, BlockVariant> pastePreview() {
-        if (paste == null) return Map.of();
+        if (paste == null || paste.ghosts == null) return Map.of();
         Map<BlockPos, BlockVariant> cells = new HashMap<>();
         for (BlockClipboard.Cell cell : paste.ghosts.cells) cells.put(paste.from.add(cell.offset), cell.block);
         for (BlockPos pos : paste.clears) cells.put(pos, new BlockVariant("minecraft:air", 0));
@@ -2073,6 +2108,8 @@ public final class WorldViewport {
         movingSpan = Cuboid.span(movingBoxes);
         movingFrom = movingSpan.min;
         movingIds = ids;
+        movingUnloaded = Arrays.stream(ids)
+            .anyMatch(id -> id < 0);
         moving = snapshot(ids);
     }
 
@@ -2163,7 +2200,7 @@ public final class WorldViewport {
         int i = 0;
         for (Cuboid box : boxes) {
             for (BlockPos pos : box) {
-                if (!world.blockExists(pos.x, pos.y, pos.z)) {
+                if (!loadedColumn(world, pos.x, pos.z)) {
                     ids[i++] = -1;
                     continue;
                 }
@@ -2434,50 +2471,103 @@ public final class WorldViewport {
             false);
     }
 
-    /** Ghosts the blocks a Vegetation or liquid edit would place, recomputed when its inputs or the world change. */
     private void drawEditPreview() {
-        Object key = null;
-        Supplier<Map<BlockPos, BlockVariant>> planned = Collections::emptyMap;
-        // Twice a second, so the preview follows world changes such as a landed edit without rescanning every frame.
-        long tick = mc.theWorld.getTotalWorldTime() / 10;
-        if (state.tool == Tool.VEGETATION && state.scatter && state.selection.count() > 0) {
-            List<BlockClipboard> sources = scatterSources;
-            BlockMask mask = state.mask();
-            key = Arrays.asList(
-                state.selection.revision(),
-                sources,
-                mask,
+        if (state.tool == Tool.VEGETATION && state.selection.count() > 0) {
+            updateVegetation();
+        } else {
+            Map<BlockPos, BlockVariant> cells = shapePreview != null && state.tool == Tool.SHAPE ? shapeGhost : null;
+            if (!Objects.equals(ghostKey, cells)) {
+                ghostKey = cells;
+                publishGhost(cells == null ? Collections.emptyMap() : cells, 0);
+            }
+        }
+        if (ghost != null && showGhost()) drawPlacement(ghost.clipboard, ghost.from, opacity(), false);
+    }
+
+    private void publishGhost(Map<BlockPos, BlockVariant> cells, int copies) {
+        state.scatterCopies = copies;
+        // Keep the compiled preview when a periodic rescan finds the same blocks.
+        if (!cells.equals(ghostCells)) {
+            ghostCells = cells;
+            ghost = ghostClipboard(cells);
+        }
+    }
+
+    /** Keep the previous complete result during a world refresh, but never across a change of inputs. */
+    private void updateVegetation() {
+        BlockMask mask = state.mask();
+        Scatter.Settings settings = state.scatter
+            ? new Scatter.Settings(
                 state.vegetationDensity,
                 state.scatterSpacing,
                 state.scatterTurn,
                 state.scatterMirror,
-                state.scatterFoundation,
-                state.vegetationSeed,
-                tick);
-            planned = () -> scatterPreview(sources, mask);
-        } else if (shapeGhost != null && shapePreview != null && state.tool == Tool.SHAPE) {
-            Map<BlockPos, BlockVariant> cells = shapeGhost;
-            key = cells;
-            planned = () -> cells;
-        } else if (state.tool == Tool.VEGETATION && state.selection.count() > 0) {
-            key = Arrays.asList(
+                state.vegetationSeed)
+            : null;
+        Object key = state.scatter ? Arrays
+            .asList(mc.theWorld, state.selection.revision(), mask, scatterSources, settings, state.scatterFoundation)
+            : Arrays.asList(
+                mc.theWorld,
                 state.selection.revision(),
+                mask,
                 state.vegetation,
                 state.vegetationDensity,
-                state.vegetationSeed,
-                tick);
-            planned = this::plantPreview;
+                state.vegetationSeed);
+        long tick = mc.theWorld.getTotalWorldTime();
+        VegetationScan scan = ghostKey instanceof VegetationScan current ? current : null;
+        if (scan == null || !key.equals(scan.key)) {
+            publishGhost(Collections.emptyMap(), 0);
+            scan = null;
         }
-        if (!Objects.equals(key, ghostKey)) {
-            ghostKey = key;
-            Map<BlockPos, BlockVariant> cells = planned.get();
-            // Keep the compiled preview when a periodic rescan finds the same blocks.
-            if (!cells.equals(ghostCells)) {
-                ghostCells = cells;
-                ghost = ghostClipboard(cells);
+        if (scan == null || scan.refreshDue(tick)) {
+            scan = new VegetationScan(key);
+            ghostKey = scan;
+            if (SelectionShapes.columns(state.selection.outlines()) <= MAX_GHOST_COLUMNS) {
+                if (state.scatter) scatterPreview(scan, scatterSources, settings, mask);
+                else plantPreview(scan, mask);
             }
         }
-        if (ghost != null && showGhost()) drawPlacement(ghost.clipboard, ghost.from, opacity(), false);
+        if (scan.advance(tick)) publishGhost(scan.cells, scan.copies);
+    }
+
+    static final class VegetationScan {
+
+        private final Object key;
+        final PlanSteps steps = new PlanSteps();
+        final Map<BlockPos, BlockVariant> cells = new LinkedHashMap<>();
+        private int copies;
+        private boolean complete;
+        private long finished;
+
+        VegetationScan(Object key) {
+            this.key = key;
+        }
+
+        void plant(Map<BlockPos, BlockVariant> plant, Predicate<BlockPos> allowed) {
+            for (BlockPos pos : plant.keySet()) {
+                if (cells.containsKey(pos) || !allowed.test(pos)) return;
+            }
+            cells.putAll(plant);
+        }
+
+        boolean refreshDue(long tick) {
+            return complete && (tick < finished || tick - finished >= 10);
+        }
+
+        /** World reads stay on the render thread. Yield after two milliseconds or 4096 steps, whichever comes first. */
+        boolean advance(long tick) {
+            if (complete) return false;
+            long start = System.nanoTime();
+            for (int i = 0; i < 4096; i++) {
+                if (steps.step()) {
+                    complete = true;
+                    finished = tick;
+                    return true;
+                }
+                if (System.nanoTime() - start >= 2_000_000L) break;
+            }
+            return false;
+        }
     }
 
     private record Ghost(BlockClipboard clipboard, BlockPos from) {}
@@ -2507,66 +2597,52 @@ public final class WorldViewport {
     }
 
     /** Reject masked copies before they reserve space, just as the server does. */
-    private Map<BlockPos, BlockVariant> scatterPreview(List<BlockClipboard> sources, BlockMask mask) {
-        state.scatterCopies = 0;
-        if (sources.isEmpty() || SelectionShapes.columns(state.selection.outlines()) > MAX_GHOST_COLUMNS)
-            return Collections.emptyMap();
+    private void scatterPreview(VegetationScan scan, List<BlockClipboard> sources, Scatter.Settings settings,
+        BlockMask mask) {
+        if (sources.isEmpty()) return;
         List<ScatterPlan.Copy> copies = ScatterPlan.plan(
+            scan.steps,
             mc.theWorld,
             state.selection.disjointSnapshot(),
             sources,
-            new Scatter.Settings(
-                state.vegetationDensity,
-                state.scatterSpacing,
-                state.scatterTurn,
-                state.scatterMirror,
-                state.vegetationSeed),
+            settings,
             state.scatterFoundation,
             pos -> mask == null || maskAllows(mask, pos));
-        Map<BlockPos, BlockVariant> cells = new LinkedHashMap<>();
-        for (ScatterPlan.Copy copy : copies) {
-            for (ScatterPlan.Placed block : copy.blocks()) cells.put(block.pos(), block.block());
-        }
-        if (cells.size() > MAX_MODELED_CLIPBOARD_CELLS) return Collections.emptyMap();
-        state.scatterCopies = copies.size();
-        return cells;
+        scan.steps.sequence(
+            copies,
+            (copy, candidate) -> candidate.each(
+                copy.blocks(),
+                block -> {
+                    if (scan.cells.size() <= MAX_MODELED_CLIPBOARD_CELLS) scan.cells.put(block.pos(), block.block());
+                }));
+        scan.steps.then(() -> {
+            if (scan.cells.size() > MAX_MODELED_CLIPBOARD_CELLS) scan.cells.clear();
+            else scan.copies = copies.size();
+        });
     }
 
     /** Mirrors the server's planting: one plant per selected grass or dirt column, whole or not at all. */
-    private Map<BlockPos, BlockVariant> plantPreview() {
-        if (SelectionShapes.columns(state.selection.outlines()) > MAX_GHOST_COLUMNS) return Collections.emptyMap();
+    private void plantPreview(VegetationScan scan, BlockMask mask) {
         World world = mc.theWorld;
         List<Cuboid> selection = state.selection.disjointSnapshot();
         Vegetation request = new Vegetation(selection, state.vegetation, state.vegetationDensity, state.vegetationSeed);
-        Map<BlockPos, BlockVariant> planted = new LinkedHashMap<>();
+        Predicate<BlockPos> allowed = pos -> pos.y >= 0 && pos.y < world.getHeight()
+            && state.selection.allows(pos.x, pos.y, pos.z)
+            && world.blockExists(pos.x, pos.y, pos.z)
+            && world.getBlock(pos.x, pos.y, pos.z) == Blocks.air
+            && (mask == null || maskAllows(mask, pos));
         Set<BlockPos> visited = new HashSet<>();
         for (Cuboid box : selection) {
-            Iterator<BlockPos> columns = box.withHeight(0, 0)
-                .chunkOrder();
-            while (columns.hasNext()) {
-                BlockPos column = columns.next();
-                if (!visited.add(column) || !world.blockExists(column.x, 0, column.z)) continue;
+            scan.steps.each(box.withHeight(0, 0)::chunkOrder, column -> {
+                if (!visited.add(column) || !world.blockExists(column.x, 0, column.z)) return;
                 BlockPos base = new BlockPos(column.x, world.getHeightValue(column.x, column.z), column.z);
                 if (base.y < 1 || base.y >= world.getHeight() || !state.selection.allows(base.x, base.y, base.z))
-                    continue;
+                    return;
                 Block soil = world.getBlock(base.x, base.y - 1, base.z);
-                if (soil != Blocks.grass && soil != Blocks.dirt) continue;
-                Map<BlockPos, BlockVariant> plant = request.plantAt(base);
-                boolean fits = !plant.isEmpty();
-                for (BlockPos pos : plant.keySet()) {
-                    if (pos.y < 0 || pos.y >= world.getHeight()
-                        || !state.selection.allows(pos.x, pos.y, pos.z)
-                        || planted.containsKey(pos)
-                        || !world.blockExists(pos.x, pos.y, pos.z)
-                        || world.getBlock(pos.x, pos.y, pos.z) != Blocks.air) {
-                        fits = false;
-                        break;
-                    }
-                }
-                if (fits) planted.putAll(plant);
-            }
+                if (soil != Blocks.grass && soil != Blocks.dirt) return;
+                scan.plant(request.plantAt(base), allowed);
+            });
         }
-        return planted;
     }
 
     private void drawPlacement(BlockClipboard clipboard, BlockPos anchor, float opacity, boolean showBounds) {

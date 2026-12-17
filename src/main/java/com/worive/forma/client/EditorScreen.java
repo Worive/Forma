@@ -928,9 +928,10 @@ final class EditorScreen extends GuiScreen {
             else if (workspace.editingText() && !workspace.input.popupOpen()) workspace.dismissInput();
             else if (state.guides.pickingPlane && !workspace.input.popupOpen()) state.guides.clear();
             else if (!workspace.input.popupOpen() && workspace.leaveFocusMode()) layout();
-            else if (!workspace.input.popupOpen() && state.canReturnToStack() && !builds.busy())
+            else if (!workspace.input.popupOpen() && state.canReturnToStack() && !builds.busy()) {
+                state.discardShapePreview();
                 workspace.selectTool(Tool.STACK);
-            else if (!workspace.input.popupOpen() && state.reviewingCopies() && !builds.busy()) {
+            } else if (!workspace.input.popupOpen() && state.reviewingCopies() && !builds.busy()) {
                 var handles = state.finishCopyReview(true);
                 workspace.selectTool(Tool.BOX);
                 state.handles = handles;

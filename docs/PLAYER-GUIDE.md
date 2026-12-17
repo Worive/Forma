@@ -119,9 +119,9 @@ To extend a wall, select one box and hold **Left Shift** in **Resize**. The cube
 
 For a quick placement, keep Shift and the drag button held. When the apply hint appears, right-click once to place the preview and stay in **Select**. This uses the pin binding and requires **Skip air**, skipped entities, and no active mask, symmetry or settling. One undo removes the edit.
 
-Release Shift before the mouse to move or resize just the selection. Release the mouse with Shift down to review in **Stack**. Scroll over the world to fine-tune the number of copies or layers. **Esc** cancels the drag or returns from that review to the original selection. Confirm the Stack action to place the copies in one undoable edit. Large previews may show outlines only.
+Release Shift before the mouse to move or resize just the selection. Release the mouse with Shift down to review in **Stack**. Scroll over the world to fine-tune the number of copies or layers. **Esc** cancels the drag or returns from that review to the original selection. Confirm the Stack action to place the copies in one undoable edit. If Stack shows only outlines, check the reason above the controls. Move closer to load the source, or reduce the copies to see more detail.
 
-For a straight row of non-overlapping copies, choose **Keep copies editable…** before placing. This keeps the first destination, spacing and count. The new copies form one editable group and the original stays independent. Press **Esc** in the group preview to return to the independent copies at their original spacing. Use a single axis, skip air and entities, and turn off masks, symmetry and settling. Sections containing block entity data cannot become editable groups.
+For a straight row of non-overlapping copies, choose **Keep copies editable…** before placing. **Edit → Repeat selection…** uses the same preview when the row is eligible. Both keep the first destination, spacing and count. The new copies form one editable group and the original stays independent. Press **Esc** in the group preview to return to the independent copies at their original spacing. Use a single axis, skip air and entities, and turn off masks, symmetry and settling. Sections containing block entity data cannot become editable groups.
 
 For a ring, choose **Stack → Rotated copies** and pin the center. For a continuous sweep, choose **Revolve**. Use **Y** for a horizontal ring or **X** or **Z** for an upright wheel. Check the axis in the preview before applying.
 
@@ -129,13 +129,15 @@ For a ring, choose **Stack → Rotated copies** and pin the center. For a contin
 
 Select one finished section, such as a brick pier with a stone lintel. Choose **Edit → Repeat selection…**. Two copies appear beside the original. Drag the arrows to move them, adjust **Repeat**, direction and **Gap**, then choose **Place group**. The count excludes the original. Empty spaces in the section leave existing blocks untouched.
 
+Switch tools to pause an unfinished group. Choose **Resume** or return to **Shape & Path** to keep editing its placement, material names and palette history. Use **Cancel** to discard the preview.
+
 **Try another palette.** Under **Materials**, hover over a row or focus it with **Tab** to highlight that part of every linked copy. The count excludes the source, open bays and detached bays. Click the row and hover over blocks to preview a change. Choose a block to keep it in the draft or press **Esc** to leave that row alone. You can also drop a swatch onto a row.
 
 For example, try birch planks for both the brick piers and stone lintels. The original swatches stay separate. Use the curved arrow on the stone row to restore only the lintels, or **Reset all** to return to the captured palette. While editing the section, **Undo** and **Redo** step through draft material changes. Use **Edit → Undo world edit** for a placed build.
 
 Your clipboard stays intact. The group saves a snapshot, so later edits to the source won’t change the copies.
 
-**Revise in place.** Point at a block of a placed group and press **G**. The camera stays put. Choose **Leave opening** to skip the bay you pointed at. The red outline marks its position even when the original terrain was solid. Right-click a different bay to move the opening before applying. Clicking outside the group leaves it in place. You can also change materials and adjust the number of copies. If multiple builds overlap, choose one in **Edit → Saved builds… → Reopen**. The lookup only checks your own saved builds in the current dimension. Hold the comparison key to see the placed blocks before you apply the revision. Undo rolls back the whole revision.
+**Revise in place.** Point at a block of a placed group and press **G**, even with no selection. The camera stays put. Choose **Leave opening** to skip the bay you pointed at. The red outline marks its position even when the original terrain was solid. Right-click a different bay to move the opening before applying. Clicking outside the group leaves it in place. You can also change materials and adjust the number of copies. If multiple builds overlap, choose one in **Edit → Saved builds… → Reopen**. The lookup only checks your own saved builds in the current dimension. Hold the comparison key to see the placed blocks before you apply the revision. Undo rolls back the whole revision.
 
 Choose up to 8,192 ordinary blocks available in the palette. Complex sections can exceed the save limit. Remove entities and blocks with stored data first. Turn off masks, symmetry and settling. Sections keep their orientation.
 
@@ -161,7 +163,9 @@ Before pressing **Enter**, use **Ctrl+Z** and **Ctrl+Y** to undo and redo pins, 
 
 Switch tools to pause. Return to **Paste & Schematics** with the same clipboard to resume the preview and its undo steps. Replacing the clipboard or closing the workspace discards the paused draft. **Esc** during a handle drag cancels the drag. With the preview active and no other controls open, **Esc** discards the placement.
 
-**Stamp terrain.** With a floating paste and **Paste air** off, enable **Follow ground**. Right-click to place a detail on solid ground. **Turn 90°** rotates the next upright preview after each successful stamp. Esc stops stamping. Use up to 4,096 ordinary blocks without devices or entities. The preview warns if the destination is occupied, unloaded or partly outside the mask.
+**Paste air** can clear existing blocks. Pin the preview and wait for the removal highlights before confirming. If Forma cannot check the whole paste, load the destination chunks, reduce the selection or turn off **Paste air**.
+
+**Stamp terrain.** With a floating paste and **Paste air** off, enable **Follow ground**. Right-click to place a detail on solid ground. **Turn 90°** rotates the next upright preview after each successful stamp. Esc stops stamping. Use up to 4,096 ordinary blocks without devices or entities. If the detail would hit another block or cross a mask, Forma outlines the blocked position in red and skips the stamp.
 
 A successful paste clears its adjustment history. With **Keep placing** or **Stamp grid** enabled, the next preview starts with a fresh history. Otherwise placement ends and **Ctrl+Z** undoes the world edit.
 
@@ -172,6 +176,8 @@ Start with a short stretch of hillside. For brush strokes, **release to apply** 
 1. In **Sculpt & Raise**, use **Lower** for the valley floor and **Raise** along the banks. Try **Soft** falloff with **Taper** at 35% for a broad, level center. At 100% the strength fades across the whole radius. **Flat** uses full strength throughout. Use **Terrace** for stepped slopes or **Riverbed** for a channel.
 2. Run **Smooth Brush** across sharp transitions. **Erode** favors cutting back protrusions. **Build up** favors filling gaps. Check both sides of narrow ridges.
 3. Use **Paint** to break up uniform surfaces. In **Vegetation**, choose **Plants** for meadow or woodland patches. For custom trees, select the ground and the air above it, then use **Scatter** with a schematic or clipboard. Density controls how often a column is tried. Spacing sets the minimum distance between centers.
+
+**Gravity** treats protected cells as barriers. A block above a reserved corridor stops above it, even when the corridor is empty. If a mask changes during planning, check the area and try the stroke again.
 
 To scatter variations you built by hand, copy the first tree and choose **Vegetation → Scatter → Pin clipboard**. Copy another tree, then pin it too. You can mix up to eight sources, including schematics. Select the destination again and check the preview. The mask rejects an entire copy if any part is blocked. Apply keeps the seed, so undoing on unchanged terrain brings back the same layout. Choose **New layout** to roll another distribution.
 4. To reuse the landscape, **Schematics → Heightmap…** saves the top solid blocks as a PNG. East is right and south is down. Previewing an imported heightmap replaces the clipboard.
@@ -204,9 +210,11 @@ Copy a selection, then choose **Schematics → Save as schematic…**. Add notes
 
 **Plan a rebuild.** Hover over **Place** in schematic review or **Preview paste** in the clipboard to see source block counts. Right-click the button to copy a tab-separated report without placing anything. It lists registry names, metadata, known GregTech machine IDs, block entities to configure manually and excluded cells. Resolve missing mappings before building. The report counts source blocks before destination masks and existing terrain. Survival item costs may differ.
 
-**Compare two builds.** Copy the current workshop, then open the proposed schematic for review. Choose **Copy changes** to copy a table of additions and removals to the system clipboard. The proposed counts include repetitions and replacements in the preview. Moving a block without changing the quantity has no effect on the totals. Check the manual configuration and missing mappings separately. Your in-game clipboard and world stay unchanged.
+**Selections with gaps.** Forma preserves the spaces between selected boxes when you save, reload or repeat a schematic. Air inside the boxes still counts as copied air. For multipart files saved with an older version, copy the original again before using **Paste air**. The old file may have recorded the gaps as air.
 
-In **Paste & Schematics**, choose **Block only** for empty inventories and default settings. **With data** preserves inventories and settings. Check machine IDs and facing after rotating or changing packs. Replacing a material discards its old block entity data.
+**Compare material counts.** Copy the current workshop, then open the proposed schematic for review. Choose **Copy counts** to copy a table of additions and removals to the system clipboard. The proposed counts include repetitions and replacements in the preview. Moving a block without changing the quantity has no effect on the totals. Check the manual configuration and missing mappings separately. Your in-game clipboard and world stay unchanged.
+
+In **Paste & Schematics**, choose **Block only** for empty inventories and default settings. **With data** preserves inventories and settings. Check machine IDs and facing after rotating or changing packs. Replacing a material discards its old block entity data. The replacement picker omits GregTech machine targets because a block variant alone cannot identify the machine. Check devices that need manual setup in the report.
 
 If a file contains an unsupported block variant, hover over its entry to see the reason. A rejected import leaves your clipboard and pinned paste intact. Forma supports block metadata from 0 to 15. When saving an Alpha `.schematic`, block IDs must fit in 1–4095. If a block falls outside these ranges, Forma reports its position and leaves the existing file, notes and thumbnail alone. Missing registry names stay in the report when you save a schematic again. Their positions remain protected even if the missing mod becomes available later. Load the original file with the mod installed to recover the blocks.
 
@@ -224,8 +232,9 @@ If a file contains an unsupported block variant, hover over its entry to see the
 
 ## Undo and backups
 
-- **Wrong selection?** Use **Select → Undo selection**. For section materials, path pins and Recolor drafts, **Ctrl+Z** can undo a draft change. Choose **Edit → Undo world edit** to target the world explicitly.
+- **Wrong selection?** Use **Select → Undo selection**. For section materials, path pins, Recolor and Generate, **Ctrl+Z** and **Ctrl+Y** stay in the draft. This includes Generate sliders in **Controls only**, even after Apply. Choose **Edit → Undo world edit** to target the world explicitly.
 - **Unsure which edit to undo?** In **History**, use the frame button to look at an edit. Clicking the row itself can undo or redo several steps. Read the count first.
+- **Someone changed a block?** If Undo or Redo encounters a conflicting edit, it leaves that block alone and removes the saved versions that could overwrite it. Select the remaining structure to start a new group.
 - **Revision blocked?** Choose **Show block** to inspect the first changed or unloaded position. **Resume preview** returns to your draft. Cancel the revision to leave the world as it is.
 - **Job still running?** Use **Stop Job** when available. Completed writes remain in the world. Check History before starting another edit.
 - **Leaving the world?** Undo unwanted **Session only** edits first. History is per player and dimension. A save retains up to 64 steps within a size budget.

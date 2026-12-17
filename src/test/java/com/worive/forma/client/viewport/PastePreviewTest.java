@@ -311,8 +311,50 @@ public class PastePreviewTest {
     }
 
     @Test
+    public void largeAirPreviewYieldsAndStillReportsTheLastRemoval() {
+        BlockPos extent = new BlockPos(64, 63, 63);
+        BlockClipboard source = new BlockClipboard(extent, List.of(new BlockClipboard.Cell(x(0), STONE)));
+        PastePreview preview = new PastePreview(
+            new PastePreview.Key(source, ANCHOR, BlockTransform.NONE, true, null, false, 0),
+            source,
+            null);
+        BlockPos last = ANCHOR.add(extent);
+        preview.advance(p -> true, last::equals, cell -> false, 0);
+        assertTrue(preview.scanning());
+        assertTrue(preview.ghosts == null);
+        preview.advance(p -> true, last::equals, cell -> false, Long.MAX_VALUE);
+        assertEquals("", preview.problem());
+        assertEquals(Set.of(last), preview.clears);
+        assertSame(source, preview.ghosts);
+    }
+
+    @Test
+    public void incompleteReadWithholdsSolidsAndCanRecoverOnRefresh() {
+        for (boolean air : List.of(false, true)) {
+            var key = new PastePreview.Key(SOURCE, ANCHOR, BlockTransform.NONE, air, null, false, 1);
+            PastePreview partial = new PastePreview(key, SOURCE, null);
+            partial.advance(pos -> {
+                if (!air && pos.equals(ANCHOR.add(x(5)))) partial.unloaded();
+                return true;
+            }, pos -> {
+                if (pos.equals(ANCHOR.add(x(4)))) partial.unloaded();
+                return true;
+            }, cell -> false, Long.MAX_VALUE);
+            assertTrue(
+                partial.problem()
+                    .contains("chunks"));
+            assertTrue(partial.ghosts == null);
+            PastePreview ready = new PastePreview(key, SOURCE, partial);
+            ready.advance(pos -> true, pos -> true, cell -> false, Long.MAX_VALUE);
+            assertEquals("", ready.problem());
+            assertSame(SOURCE, ready.ghosts);
+            assertEquals(air ? Set.of(ANCHOR.add(x(1)), ANCHOR.add(x(4))) : Set.of(), ready.clears);
+        }
+    }
+
+    @Test
     public void oversizedSpanSkipsAirScan() {
-        BlockClipboard huge = new BlockClipboard(x(1 << 18), List.of());
+        BlockClipboard huge = new BlockClipboard(x(1 << 20), List.of());
         PastePreview preview = new PastePreview(
             new PastePreview.Key(huge, ANCHOR, BlockTransform.NONE, true, null, false, 0),
             huge,
@@ -321,5 +363,8 @@ public class PastePreviewTest {
             pos -> { throw new AssertionError("Unexpected scan"); },
             cell -> false);
         assertTrue(preview.clears.isEmpty());
+        assertTrue(
+            preview.problem()
+                .contains("too large"));
     }
 }

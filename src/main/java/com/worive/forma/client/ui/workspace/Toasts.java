@@ -78,7 +78,7 @@ final class Toasts extends Widget {
 
     private final List<Toast> toasts = new ArrayList<>();
     private Toast result;
-    private Toast path;
+    private Toast draft;
     boolean reducedMotion;
     private int right;
     private int bottom;
@@ -88,14 +88,14 @@ final class Toasts extends Widget {
         return Math.max(56, 22 + label.length() * 9);
     }
 
-    void path(String text, Runnable resume) {
-        dismissPath();
+    void draft(String text, Runnable resume) {
+        dismissDraft();
         push(Kind.INFO, text, "Resume", resume);
-        path = toasts.get(toasts.size() - 1);
+        draft = toasts.get(toasts.size() - 1);
     }
 
-    void dismissPath() {
-        if (path != null) dismiss(path);
+    void dismissDraft() {
+        if (draft != null) dismiss(draft);
     }
 
     void push(Kind kind, String text, String actionLabel, Runnable run) {
@@ -147,7 +147,7 @@ final class Toasts extends Widget {
     private void dismiss(Toast toast) {
         if (!toasts.remove(toast)) return;
         if (toast == result) result = null;
-        if (toast == path) path = null;
+        if (toast == draft) draft = null;
         remove(toast.close);
         if (toast.action != null) remove(toast.action);
         layout();

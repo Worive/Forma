@@ -51,10 +51,10 @@ final class FormulaOperations extends Widget {
         this.input = input;
         this.state = state;
         this.expression = expression;
-        back = icon(Icon.UNDO, "Undo formula edit", () -> restore(undo, redo));
-        forward = icon(Icon.REDO, "Redo formula edit", () -> restore(redo, undo));
-        back.enabled = () -> !undo.isEmpty();
-        forward.enabled = () -> !redo.isEmpty();
+        back = icon(Icon.UNDO, "Undo formula edit", () -> navigate(true));
+        forward = icon(Icon.REDO, "Redo formula edit", () -> navigate(false));
+        back.enabled = () -> canNavigate(true);
+        forward.enabled = () -> canNavigate(false);
         example = add(new Button("Example", null, () -> {
             if (selected < 0) exampleIndex = (exampleIndex + 1) % EXAMPLES.length;
             selected = -1;
@@ -222,7 +222,17 @@ final class FormulaOperations extends Widget {
         write(value);
     }
 
-    private void restore(Deque<String> from, Deque<String> to) {
+    boolean canNavigate(boolean backward) {
+        // Controls only hides this widget, so layout may not have synchronized a loaded preset.
+        sync();
+        return !(backward ? undo : redo).isEmpty();
+    }
+
+    void navigate(boolean backward) {
+        if (!canNavigate(backward)) return;
+        finishTyping();
+        Deque<String> from = backward ? undo : redo;
+        Deque<String> to = backward ? redo : undo;
         to.push(source);
         write(from.pop());
     }

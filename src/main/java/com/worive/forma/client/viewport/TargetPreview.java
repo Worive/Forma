@@ -1,5 +1,6 @@
 package com.worive.forma.client.viewport;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -10,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import net.minecraft.block.Block;
@@ -103,6 +105,12 @@ final class TargetPreview {
     private final BlockMask mask;
     private int visited;
     private FormulaScan formulaScan;
+    private Predicate<BlockPos> allowed;
+    private Iterator<Cuboid> fillBoxes;
+    private Iterator<BlockPos> fillCells = Collections.emptyIterator();
+    private Cuboid fillBox;
+    private long fillVolume;
+    private NearestScan nearest;
     // Never carry a cached chunk across frames.
     private Chunk chunk;
     private Block lastBlock;
@@ -120,6 +128,8 @@ final class TargetPreview {
 
     /** Resume the same edit while scanning. Never expose a prefix of a region as the result. */
     Changes read(BuildRequest edit) {
+        chunk = null;
+        if (mask != null) allowed = WorldMask.batch(world, mask, missingMaskColumn);
         sample(edit);
         if (scanning() || (fill || formulaScan != null) && (unloaded || limited)) return Changes.EMPTY;
         if (invalidPart != null) return Changes.EMPTY;
@@ -131,11 +141,14 @@ final class TargetPreview {
     }
 
     boolean scanning() {
-        return formulaScan != null && !limited && !unloaded && visited < formulaScan.volume;
+        return !limited && !unloaded
+            && (formulaScan != null && visited < formulaScan.volume || fillBoxes != null
+                && (fillCells.hasNext() || fillBoxes.hasNext() || nearest != null && !nearest.queue.isEmpty()));
     }
 
     String progress() {
-        return "Scanning selection · " + (100L * visited / formulaScan.volume) + "%";
+        return "Scanning selection · " + (100L * visited / (formulaScan == null ? fillVolume : formulaScan.volume))
+            + "%";
     }
 
     String formulaProblem() {
@@ -167,7 +180,7 @@ final class TargetPreview {
                     for (BlockPos pos : row.positions()) {
                         if (atLimit()) return;
                         if (row.parts()) {
-                            if (read(pos) != null && (mask == null || WorldMask.allows(world, mask, pos, missingMaskColumn)))
+                            if (read(pos) != null && (mask == null || allowed.test(pos)))
                                 substitutions.computeIfAbsent(pos, p -> new LinkedHashMap<>()).put(from, to);
                             continue;
                         }
@@ -222,31 +235,53 @@ final class TargetPreview {
     private void fill(BuildRequest.Fill request) {
         List<Cuboid> boxes = request.selection();
         if (tooLarge(boxes)) return;
-        if (request.mode() == BuildRequest.Fill.Mode.NEAREST) {
-            nearest(boxes);
-            return;
-        }
-        for (Cuboid box : boxes) {
-            Cuboid cells = switch (request.mode()) {
-                case CENTER -> SelectionBoundary.center(box);
-                case TOP -> box.withHeight(box.max.y, box.max.y);
-                case BOTTOM, OVERLAY -> box.withHeight(box.min.y, box.min.y);
-                default -> box;
-            };
-            for (BlockPos cell : cells) {
-                if (request.mode() == BuildRequest.Fill.Mode.OVERLAY) {
-                    if (read(cell) == null) continue;
-                    int y = SelectionBoundary.overlayY(box, cy -> !world.isAirBlock(cell.x, cy, cell.z));
-                    if (y >= 0) output(request, new BlockPos(cell.x, y, cell.z));
-                } else if (switch (request.mode()) {
-                    case WALLS, FACES -> SelectionBoundary
-                        .exposed(boxes, box, cell, request.mode() == BuildRequest.Fill.Mode.FACES);
-                    case TOP -> SelectionBoundary.exposedVertically(boxes, box, cell, 1);
-                    case BOTTOM -> SelectionBoundary.exposedVertically(boxes, box, cell, -1);
-                    default -> true;
-                }) output(request, cell);
+        if (fillBoxes == null) {
+            fillBoxes = boxes.iterator();
+            for (Cuboid box : boxes) fillVolume += fillBounds(request, box).volume();
+            if (request.mode() == BuildRequest.Fill.Mode.NEAREST) {
+                nearest = new NearestScan();
+                // One pass to find seeds, then at most one visit per cell to spread them.
+                fillVolume *= 2;
             }
         }
+        boolean sliced = nearest != null || mask != null && mask.proximity() != null;
+        long deadline = System.nanoTime() + 4_000_000L;
+        int steps = 0;
+        while (scanning()) {
+            if (sliced && (++steps > 4096 || (steps & 127) == 0 && System.nanoTime() >= deadline)) break;
+            visited++;
+            if (!fillCells.hasNext() && !fillBoxes.hasNext()) {
+                nearest.spread();
+                continue;
+            }
+            if (!fillCells.hasNext()) {
+                fillBox = fillBoxes.next();
+                fillCells = nearest == null ? fillBounds(request, fillBox).iterator() : fillBox.chunkOrder();
+            }
+            BlockPos cell = fillCells.next();
+            if (nearest != null) nearest.seed(cell);
+            else if (request.mode() == BuildRequest.Fill.Mode.OVERLAY) {
+                if (read(cell) != null) {
+                    int y = SelectionBoundary.overlayY(fillBox, cy -> !world.isAirBlock(cell.x, cy, cell.z));
+                    if (y >= 0) output(request, new BlockPos(cell.x, y, cell.z));
+                }
+            } else if (switch (request.mode()) {
+                case WALLS, FACES -> SelectionBoundary
+                    .exposed(boxes, fillBox, cell, request.mode() == BuildRequest.Fill.Mode.FACES);
+                case TOP -> SelectionBoundary.exposedVertically(boxes, fillBox, cell, 1);
+                case BOTTOM -> SelectionBoundary.exposedVertically(boxes, fillBox, cell, -1);
+                default -> true;
+            }) output(request, cell);
+        }
+    }
+
+    private static Cuboid fillBounds(BuildRequest.Fill request, Cuboid box) {
+        return switch (request.mode()) {
+            case CENTER -> SelectionBoundary.center(box);
+            case TOP -> box.withHeight(box.max.y, box.max.y);
+            case BOTTOM, OVERLAY -> box.withHeight(box.min.y, box.min.y);
+            default -> box;
+        };
     }
 
     private void output(BuildRequest.Fill request, BlockPos pos) {
@@ -267,26 +302,31 @@ final class TargetPreview {
     private static final BlockPos[] SIDES = { new BlockPos(-1, 0, 0), new BlockPos(1, 0, 0), new BlockPos(0, 0, -1),
         new BlockPos(0, 0, 1), new BlockPos(0, -1, 0), new BlockPos(0, 1, 0) };
 
-    private void nearest(List<Cuboid> boxes) {
-        Set<BlockPos> pending = new LinkedHashSet<>();
-        record Step(BlockPos pos, BlockVariant source) {}
-        java.util.ArrayDeque<Step> queue = new java.util.ArrayDeque<>();
-        for (Cuboid box : boxes) box.chunkOrder()
-            .forEachRemaining(pos -> {
-                if (read(pos) == null || !world.isAirBlock(pos.x, pos.y, pos.z)) return;
-                for (BlockPos offset : SIDES) {
-                    BlockPos n = pos.add(offset);
-                    if (!inWorld(n) || !world.blockExists(n.x, n.y, n.z) || world.isAirBlock(n.x, n.y, n.z)) continue;
-                    BlockVariant source = read(n);
-                    if (source != null && !world.getBlock(n.x, n.y, n.z)
+    private record Step(BlockPos pos, BlockVariant source) {}
+
+    /** Carry the breadth-first frontier across frames. Seed all boxes before spreading into the interior. */
+    private final class NearestScan {
+
+        final Set<BlockPos> pending = new HashSet<>();
+        final ArrayDeque<Step> queue = new ArrayDeque<>();
+
+        void seed(BlockPos pos) {
+            if (read(pos) == null || !world.isAirBlock(pos.x, pos.y, pos.z)) return;
+            for (BlockPos offset : SIDES) {
+                BlockPos n = pos.add(offset);
+                if (!inWorld(n)) continue;
+                BlockVariant source = read(n);
+                if (source != null && !world.isAirBlock(n.x, n.y, n.z)
+                    && !world.getBlock(n.x, n.y, n.z)
                         .hasTileEntity(source.metadata())) {
-                        queue.add(new Step(pos, source));
-                        return;
-                    }
+                    queue.add(new Step(pos, source));
+                    return;
                 }
-                pending.add(pos);
-            });
-        while (!queue.isEmpty()) {
+            }
+            pending.add(pos);
+        }
+
+        void spread() {
             Step step = queue.remove();
             add(step.pos(), AIR, step.source());
             for (BlockPos offset : SIDES) {
@@ -374,7 +414,6 @@ final class TargetPreview {
 
         void advance(BuildRequest.Formula request) {
             long deadline = System.nanoTime() + 4_000_000L;
-            chunk = null;
             while (scanning()) {
                 if (!cells.hasNext()) cells = boxes.next()
                     .iterator();
@@ -512,13 +551,7 @@ final class TargetPreview {
                     .replace("flowing_", ""),
                 after.metadata());
         if (before.equals(after)) return;
-        if (!fill && !uncertain
-            && mask != null
-            && (mask.surface() || mask.face() != BlockMask.Face.ANY
-                || !mask.touching()
-                    .isEmpty()))
-            uncertain = missingNeighbor(pos);
-        if (mask != null && !WorldMask.allows(world, mask, pos, missingMaskColumn)) {
+        if (mask != null && !allowed.test(pos)) {
             masked++;
             return;
         }
@@ -531,17 +564,5 @@ final class TargetPreview {
             incoming.put(pos, after);
             if (existing != null && !existing.isAir(world, pos.x, pos.y, pos.z)) replacements.add(pos);
         }
-    }
-
-    /** A surface or touching rule can depend on a chunk outside the sampled cells. */
-    private boolean missingNeighbor(BlockPos pos) {
-        return (pos.x & 15) == 0 && missing(pos.x - 1, pos.z) || (pos.x & 15) == 15 && missing(pos.x + 1, pos.z)
-            || (pos.z & 15) == 0 && missing(pos.x, pos.z - 1)
-            || (pos.z & 15) == 15 && missing(pos.x, pos.z + 1);
-    }
-
-    private boolean missing(int x, int z) {
-        return !world.blockExists(x, 0, z) || world.getChunkFromBlockCoords(x, z)
-            .isEmpty();
     }
 }

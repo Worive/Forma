@@ -54,7 +54,11 @@ final class RegionErasePreview {
         if (mask == null) return 0;
         if (mask.proximity() != null) return mask.proximity()
             .radius();
-        return mask.slope() == BlockMask.Slope.ANY ? 0 : 1;
+        return mask.slope() != BlockMask.Slope.ANY || mask.surface()
+            || mask.face() == BlockMask.Face.SIDE
+            || mask.face() == BlockMask.Face.RIM
+            || !mask.touching()
+                .isEmpty() ? 1 : 0;
     }
 
     static int verticalReach(BlockMask mask) {
@@ -123,6 +127,10 @@ final class RegionErasePreview {
             if (reach > 0) {
                 for (int x = (box.min.x - reach) & ~15; x <= box.max.x + reach; x += 16)
                     for (int z = (box.min.z - reach) & ~15; z <= box.max.z + reach; z += 16) {
+                        // A sphere (or four horizontal faces) never depends on a square corner outside its radius.
+                        int dx = Math.max(0, Math.max(box.min.x - x - 15, x - box.max.x));
+                        int dz = Math.max(0, Math.max(box.min.z - z - 15, z - box.max.z));
+                        if (dx * dx + dz * dz > reach * reach) continue;
                         BlockPos neighbor = new BlockPos(x, 0, z);
                         if (columns.add(neighbor) && !loaded(neighbor)) {
                             missing = neighbor;

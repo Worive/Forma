@@ -70,6 +70,11 @@ public class BuildActionsTest {
         var masked = (BuildRequest.Masked) backend.request;
         var request = (BuildRequest.PlaceShape) masked.edit();
         assertEquals(List.copyOf(preview.keySet()), request.blocks());
+
+        state.path = state.path.withSurface(new PathSurface(2, 3));
+        backend.finish(new BuildResult("Placed", BuildTimeline.EMPTY, null, true));
+        assertEquals(4, state.pathPoints.size());
+        assertEquals(new PathSurface(2, 3), state.path.surface());
     }
 
     @Test
@@ -271,6 +276,53 @@ public class BuildActionsTest {
                 .get(brick.block()));
         actions.placeShape();
         assertEquals(rename.shapeId(), ((BuildRequest.PlaceShape) backend.request).revisionOf());
+    }
+
+    @Test
+    public void repeatUsesTheStackSpacingAndPausesWithoutReleasingTheSource() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        BlockPos step = new BlockPos(0, 0, 4);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        var source = new BlockClipboard(zero, List.of(new BlockClipboard.Cell(zero, brick.block())));
+        state.tool(Tool.STACK);
+        state.selection.commit(new Cuboid(zero, zero), false);
+        state.setStackStep(step);
+        state.setStackCopies(3);
+        actions.repeatSelection(
+            List.of(brick),
+            () -> true,
+            () -> state.tool(Tool.SHAPE),
+            bounds -> { throw new AssertionError("Stack already frames this view"); });
+        backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+        state.renameSectionRole(brick.block(), "Post");
+        state.tool(Tool.STACK);
+        assertFalse(state.editingSection());
+        assertTrue(state.pausedBuild());
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.tool(Tool.BOX);
+        state.tool(Tool.SHAPE);
+        assertTrue(state.canReturnToStack());
+        assertEquals(new ShapeRepeat(3, Direction.SOUTH, 3), state.shapeRepeat);
+        assertEquals(step, state.shapePin);
+        assertEquals(
+            "Post",
+            state.section()
+                .roles()
+                .get(brick.block()));
+        state.navigateMaterials(true);
+        assertTrue(
+            state.section()
+                .roles()
+                .isEmpty());
+        state.shapePin = zero;
+        assertFalse(actions.canPlaceShape());
+        state.discardShapePreview();
+        state.tool(Tool.BOX);
+        state.tool(Tool.SHAPE);
+        assertFalse(state.editingSection());
+        assertFalse(state.pausedBuild());
     }
 
     @Test
@@ -1333,6 +1385,73 @@ public class BuildActionsTest {
         actions.placeShape();
         backend.finish(placed);
         assertTrue(state.pathPoints.isEmpty());
+    }
+
+    @Test
+    public void latePlacementClearsOnlyAnUnchangedPausedSection() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        var source = new BlockClipboard(zero, List.of(new BlockClipboard.Cell(zero, brick.block())));
+        state.selection.commit(new Cuboid(zero, zero), false);
+        actions.repeatSelection(List.of(brick), () -> true, () -> state.tool(Tool.SHAPE), bounds -> {});
+        backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+        actions.placeShape();
+        state.renameSectionRole(brick.block(), "Post");
+        state.tool(Tool.BOX);
+        var placed = new BuildResult("Placed", BuildTimeline.EMPTY, null, true);
+        backend.finish(placed);
+        state.tool(Tool.SHAPE);
+        assertEquals(
+            "Post",
+            state.section()
+                .roles()
+                .get(brick.block()));
+        actions.placeShape();
+        state.tool(Tool.BOX);
+        backend.finish(placed);
+        assertFalse(state.pausedBuild());
+        state.tool(Tool.SHAPE);
+        assertFalse(state.editingSection());
+    }
+
+    @Test
+    public void latePlacementKeepsNewSurfaceSplitAndPausedThicknessEdit() {
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.addPathPoint(new BlockPos(0, 1, 0));
+        state.addPathPoint(new BlockPos(5, 1, 0));
+        state.addPathPoint(new BlockPos(0, 1, 4));
+        state.addPathPoint(new BlockPos(5, 1, 4));
+        state.addPathPoint(new BlockPos(6, 1, 4));
+        var placed = new BuildResult("Placed", BuildTimeline.EMPTY, null, true);
+        actions.placeShape();
+        state.setSurfaceSplit(3);
+        backend.finish(placed);
+        assertEquals(5, state.pathPoints.size());
+        state.navigatePins(true);
+        assertEquals(new PathSurface(2, 1), state.path.surface());
+
+        actions.placeShape();
+        state.path = state.path.withSurface(new PathSurface(2, 2));
+        state.setPathMode(false);
+        backend.finish(placed);
+        state.setPathMode(true);
+        assertEquals(5, state.pathPoints.size());
+        assertEquals(new PathSurface(2, 2), state.path.surface());
+    }
+
+    @Test
+    public void latePlacementKeepsShapeRotatedAtTheSamePin() {
+        state.tool(Tool.SHAPE);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        var pin = new BlockPos(3, 0, 3);
+        state.shapePin = pin;
+        actions.placeShape();
+        state.shapeTurn = BlockTransform.NONE.rotated(1, -1);
+        backend.finish(new BuildResult("Placed", BuildTimeline.EMPTY, null, true));
+        assertSame(pin, state.shapePin);
+        assertEquals(BlockTransform.NONE.rotated(1, -1), state.shapeTurn);
     }
 
     @Test

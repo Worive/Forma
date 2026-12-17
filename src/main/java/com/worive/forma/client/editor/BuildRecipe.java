@@ -229,9 +229,12 @@ final class BuildRecipe {
                     return null;
                 List<PathPin> points = new ArrayList<>();
                 List<BlockPos> coords = new ArrayList<>();
+                var surface = state.path.surface();
                 for (int i = 0; i < count; i++) {
                     BlockPos point = read(in);
-                    if (!BlockPath.canAppend(coords, point)) return null;
+                    // Profiles may share an endpoint. accepts below still checks the full length across the join.
+                    int start = surface != null && i >= surface.split() ? surface.split() : 0;
+                    if (!BlockPath.canAppend(coords.subList(start, i), point)) return null;
                     coords.add(point);
                     BlockPath.Pin geometry = new BlockPath.Pin(point, in.readInt(), in.readInt(), in.readInt());
                     Material local = in.readBoolean()

@@ -31,9 +31,9 @@ record GroundStamp(EditorState state, int height, Navigation.Space ground, Predi
         BlockPos landed = anchor.add(new BlockPos(0, snap.shift(), 0));
         Cuboid span = source.span(landed);
         Cuboid bounds = state.pasteTransform.apply(span, span);
-        if (bounds.min.y < 0 || bounds.max.y >= height) return new Target(null, "Outside world height");
+        if (bounds.min.y < 0 || bounds.max.y >= height) return new Target(landed, "Outside world height");
         String problem = problem(source, landed, state.pasteMask());
-        return new Target(problem.isEmpty() ? landed : null, problem);
+        return new Target(landed, problem);
     }
 
     /** Grid stamps fall back to confirmation. Ground stamps skip the whole detail on any conflict. */

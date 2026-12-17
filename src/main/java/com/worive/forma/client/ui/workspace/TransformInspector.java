@@ -407,6 +407,7 @@ final class TransformInspector extends Widget {
     String stackStatus(boolean guided) {
         String problem = builds.stackProblem();
         if (!problem.isEmpty()) return problem;
+        if (!state.stackPreviewProblem.isEmpty()) return state.stackPreviewProblem;
         if (state.distributionEnd() != null) {
             int count = stackTotal();
             return count < state.stackCopies * (state.stackBothSides ? 2 : 1)
@@ -415,7 +416,6 @@ final class TransformInspector extends Widget {
         }
         if (state.reviewingCopies()) return "Esc to return to selection";
         if (!state.stackAround()) return guided ? "" : "Right-click to distribute copies";
-        if (!state.stackPreviewProblem.isEmpty()) return state.stackPreviewProblem;
         BlockPos pivot = state.stackPivot;
         return "Axis · " + switch (state.stackAxis) {
             case X -> "Y " + pivot.y + "  Z " + pivot.z;

@@ -114,6 +114,12 @@ public class ViewportToolsTest {
     public void invalidGroundNeverPinsOrSubmits() {
         state.pasteAnchor = null;
         state.groundMode(true);
+        GroundStamp.Target blocked = terrain(2, false, true, false).land(builds.clipboard(), PIN);
+        assertEquals("Destination occupied", blocked.problem());
+        assertEquals(
+            terrain(2, false, true, true).land(builds.clipboard(), PIN)
+                .anchor(),
+            blocked.anchor());
         for (GroundStamp terrain : List.of(
             terrain(-1, false, true, true),
             terrain(255, false, true, true),

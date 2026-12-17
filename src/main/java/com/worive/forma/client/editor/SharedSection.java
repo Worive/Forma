@@ -35,7 +35,7 @@ public final class SharedSection {
         String text = code.trim();
         SectionRecipe recipe = text.startsWith(PREFIX) ? SectionRecipe.decode(text.substring(PREFIX.length())) : null;
         if (recipe == null || !ZERO.equals(recipe.pin())) throw new IllegalArgumentException("Invalid section code");
-        if (at == null || state.shapePinned() || state.pausedPath())
+        if (at == null || state.shapePinned() || state.pausedBuild())
             throw new IllegalArgumentException("Finish the current draft and select a destination");
         BuildSection section = new BuildSection(recipe.source()).withMaterials(recipe.substitutions())
             .withRoles(recipe.roles());

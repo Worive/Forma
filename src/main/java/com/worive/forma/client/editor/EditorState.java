@@ -414,6 +414,8 @@ public final class EditorState {
             .split()) return;
         Pins previous = currentPins();
         resizeProfile(split);
+        // Keep the pin snapshot distinct for history and callers tracking the submitted list.
+        pathPoints = List.copyOf(new ArrayList<>(pathPoints));
         pathLimited = false;
         if (beforePinDrag == null) rememberPins(previous);
     }
@@ -443,15 +445,89 @@ public final class EditorState {
     private final ArrayDeque<Pins> nextPins = new ArrayDeque<>();
     private Pins beforePinDrag;
 
-    private record PausedPath(Pins pins, Material material, boolean revision, Set<BlockPos> air) {}
+    /** Keep the original pin list for identity checks since ShapeDraft copies it. Include non-recipe settings. */
+    record Placement(ShapeDraft draft, List<PathPin> pins, PathStyle copyStyle, int spacing, boolean follow,
+        BlockClipboard source, BlockMask mask, boolean settle, boolean revision) {}
+
+    Placement placement() {
+        return new Placement(
+            new ShapeDraft(this, Set.of()),
+            pathPoints,
+            copyStyle,
+            arraySpacing,
+            followPath,
+            pathSource,
+            mask(),
+            settleEdits,
+            revisingShape);
+    }
+
+    private record PausedPath(Pins pins, Placement placement, Set<BlockPos> air) {}
 
     private PausedPath paused;
+
+    private record PausedSection(Placement placement, ShapeDraft original, Set<BlockPos> air, Set<BlockPos> source,
+        BlockPos picked, BlockPos conflict, int detach, List<BuildSection> undo, List<BuildSection> redo,
+        long stackRevision, CopyReview review) {}
+
+    private PausedSection pausedSection;
+
+    public boolean pausedBuild() {
+        return pausedSection != null || pausedPath();
+    }
+
+    private void pauseSection() {
+        pausedSection = new PausedSection(
+            placement(),
+            reopened,
+            revisionAir,
+            copiedGroup,
+            pickedBuildCell,
+            shapeConflict,
+            detachBay,
+            List.copyOf(previousMaterials),
+            List.copyOf(nextMaterials),
+            stackReturnRevision,
+            copyReview);
+        copyReview = null;
+    }
+
+    private void resumeSection() {
+        PausedSection saved = pausedSection;
+        // Symmetry belongs to the workspace. A change made elsewhere must still prevent unsafe placement.
+        Symmetry current = symmetry;
+        saved.placement.draft.restore(this);
+        symmetry = current;
+        revisingShape = saved.placement.revision;
+        revisionAir = saved.air;
+        reopened = saved.original;
+        copiedGroup = saved.source;
+        pickedBuildCell = saved.picked;
+        shapeConflict = saved.conflict;
+        detachBay = saved.detach;
+        previousMaterials.addAll(saved.undo);
+        nextMaterials.addAll(saved.redo);
+        if (selection.revision() == saved.stackRevision) {
+            stackReturnRevision = saved.stackRevision;
+            copyReview = saved.review;
+        }
+    }
 
     public boolean pausedPath() {
         return paused != null && !paused.pins.points.isEmpty();
     }
 
     /** The submitted preview may have been parked, edited or replaced while awaiting the server. */
+    void finishPlacement(Placement submitted) {
+        if (pausedSection != null && submitted.equals(pausedSection.placement)) {
+            pausedSection = null;
+            return;
+        }
+        ShapeDraft draft = submitted.draft;
+        Placement current = draft.pathMode() && paused != null ? paused.placement : placement();
+        if (submitted.equals(current)) finishPlacement(draft.pin(), submitted.pins);
+    }
+
     void finishPlacement(BlockPos pin, List<PathPin> submitted) {
         if (!submitted.isEmpty() && paused != null && paused.pins.points == submitted) discardPausedPath();
         else if (shapePin == pin && pathPoints == submitted) clearVisibleShape();
@@ -464,7 +540,8 @@ public final class EditorState {
     }
 
     void cancelRevision() {
-        if (paused != null && paused.revision) discardPausedPath();
+        if (pausedSection != null && pausedSection.placement.revision) pausedSection = null;
+        if (paused != null && paused.placement.revision) discardPausedPath();
         if (revisingShape) clearVisibleShape();
     }
 
@@ -799,6 +876,7 @@ public final class EditorState {
     /** The pending paste's turn and mirror about the middle of the clipboard, client-only until confirmed. */
     public BlockTransform pasteTransform = BlockTransform.NONE;
     public boolean pasteAir;
+    public String pastePreviewProblem = "";
     /** Resume aiming with the same transform after each completed paste. */
     public boolean keepPlacing;
     /** Stamp mode is scoped to this placement. Only the first successful paste establishes the grid. */
@@ -1166,7 +1244,8 @@ public final class EditorState {
             buildingOperation = null;
         }
         if (tool != next) {
-            if (next != Tool.STACK || tool != Tool.BOX && !canReturnToStack()) finishCopyReview(false);
+            if (editingSection()) pauseSection();
+            if (next != Tool.STACK || tool != Tool.BOX && tool != Tool.SHAPE) finishCopyReview(false);
             wand = null;
             if (tool == Tool.RECOLOR && recolor.task() == RecolorSession.Task.ISOLATE) {
                 recolor.restore(selection);
@@ -1178,7 +1257,8 @@ public final class EditorState {
             solidCenter = null;
             if (editingPins()) pausePath();
             else clearVisibleShape();
-            if (next == Tool.SHAPE && pathMode) resumePath();
+            if (next == Tool.SHAPE && pausedSection != null) resumeSection();
+            else if (next == Tool.SHAPE && pathMode) resumePath();
             symmetryPicking = false;
             gradientPicking = 0;
             editPin = null;
@@ -1300,7 +1380,7 @@ public final class EditorState {
 
     private void pausePath() {
         finishPinDrag(false);
-        paused = new PausedPath(currentPins(), material, revisingShape, revisionAir);
+        paused = new PausedPath(currentPins(), placement(), revisionAir);
         revisingShape = false;
         revisionAir = Set.of();
         restorePins(new Pins(List.of(), -1, 0, false));
@@ -1308,8 +1388,8 @@ public final class EditorState {
 
     private void resumePath() {
         if (paused == null) return;
-        material = paused.material;
-        revisingShape = paused.revision;
+        material = paused.placement.draft.material();
+        revisingShape = paused.placement.revision;
         revisionAir = paused.air;
         restorePins(paused.pins);
         paused = null;
@@ -1324,6 +1404,7 @@ public final class EditorState {
     }
 
     public void clearShape() {
+        pausedSection = null;
         paused = null;
         clearVisibleShape();
     }

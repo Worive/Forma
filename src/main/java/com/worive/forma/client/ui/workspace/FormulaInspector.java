@@ -241,6 +241,15 @@ final class FormulaInspector extends Widget {
             || distortStrength.editing();
     }
 
+    boolean canNavigate(boolean back) {
+        return operations.canNavigate(back);
+    }
+
+    void navigate(boolean back) {
+        adjustingParameter = false;
+        operations.navigate(back);
+    }
+
     boolean apply() {
         return apply.press();
     }

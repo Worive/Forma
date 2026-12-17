@@ -48,6 +48,7 @@ public final class ViewportTools {
     private int paintY;
     private boolean placing;
     private String groundProblem = "";
+    private Cuboid invalidStamp;
     private long placementRevision;
 
     public ViewportTools(Minecraft game, EditorState state, WorldViewport scene, BuildActions builds) {
@@ -343,6 +344,7 @@ public final class ViewportTools {
         }
         boolean measuring = !placing && state.tool == Tool.INSPECT && state.measuring;
         scene.inspectMeasure(measuring ? shownPins(x, y, popupOpen) : List.of());
+        invalidStamp = null;
         BlockPos anchor = !placing ? null
             : state.pasteAnchor == null ? anchorAt(adjacent, state.followGround ? scene.terrain() : null)
                 : transform.pasteAnchor(x, y);
@@ -394,6 +396,7 @@ public final class ViewportTools {
         scene.drawOverlays(
             anchor == null ? null : builds.clipboard(),
             anchor,
+            invalidStamp,
             copies == null ? resized : null,
             copies,
             transform.moveOffset(x, y),
@@ -520,6 +523,8 @@ public final class ViewportTools {
                 if (groundProblem.isEmpty()) groundProblem = "Snap to ground or aim again";
                 return;
             }
+            if (!state.pastePreviewProblem.isEmpty()) return;
+            if (state.pasteAir && scene != null && !scene.reviewedAir(builds.clipboard(), state.pasteAnchor)) return;
             paste(state.followGround);
         }
     }
@@ -566,13 +571,21 @@ public final class ViewportTools {
 
     private BlockPos anchorAt(BlockPos corner, GroundStamp terrain) {
         BlockPos anchor = state.pasteAnchorAt(builds.clipboard(), corner);
-        return state.followGround && anchor != null ? land(anchor, terrain) : anchor;
+        if (state.followGround && anchor != null) return land(anchor, terrain);
+        groundProblem = "";
+        return anchor;
     }
 
     private BlockPos land(BlockPos anchor, GroundStamp terrain) {
         GroundStamp.Target target = terrain.land(builds.clipboard(), anchor);
         groundProblem = target.problem();
-        return target.anchor();
+        if (groundProblem.isEmpty()) return target.anchor();
+        if (target.anchor() != null) {
+            Cuboid span = builds.clipboard()
+                .span(target.anchor());
+            invalidStamp = state.pasteTransform.apply(span, span);
+        }
+        return null;
     }
 
     public void leaveWorkspace() {
@@ -590,6 +603,7 @@ public final class ViewportTools {
         if (!placing) return false;
         state.frame.center();
         placing = false;
+        state.pastePreviewProblem = "";
         state.stampMode(false);
         state.pasteAnchor = null;
         return true;
@@ -601,6 +615,7 @@ public final class ViewportTools {
             if (!groundProblem.isEmpty()) return "Skipped · " + groundProblem;
             return "Right-click to stamp on ground · Esc stops";
         }
+        if (!state.pastePreviewProblem.isEmpty()) return state.pastePreviewProblem;
         if (state.stamping()) return "Right-click to stamp in air · Esc stops";
         if (state.stampGrid && state.stampOrigin != null && state.pasteAnchor == null)
             return "Right-click to pin · Confirm each paste";

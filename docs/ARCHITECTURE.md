@@ -27,8 +27,14 @@
 
 [BuildActions](../src/main/java/com/worive/forma/client/editor/BuildActions.java) turns a confirmed preview into a `BuildRequest`. The [backend](../src/main/java/com/worive/forma/common/api/BuildBackend.java) returns a result, timeline and any updated clipboard. Remote requests go through [server validation](../src/main/java/com/worive/forma/server/RemoteEdits.java) on the server tick.
 
-[BlockEdits](../src/main/java/com/worive/forma/server/BlockEdits.java) records actual changes. [BuildJournal](../src/main/java/com/worive/forma/server/BuildJournal.java) persists history per player and dimension within the save budget. Path, Recolor and paste drafts have separate client-side undo stacks.
+[BlockEdits](../src/main/java/com/worive/forma/server/BlockEdits.java) records actual changes. [BuildJournal](../src/main/java/com/worive/forma/server/BuildJournal.java) persists history per player and dimension within the save budget. Path, section materials, Recolor, Generate and paste drafts have separate client-side undo stacks. `Workspace` uses one history owner for shortcuts, availability and labels.
+
+When history replay encounters a conflicting world edit, `BuildHistory` discards the disputed transition and invalidates every saved version that owns that coordinate. A later revision cannot infer ownership from a matching block. `BuildJournal` also applies this check once when reading older histories with discarded transitions.
 
 During placement, `Workspace` routes Undo and Redo to `PasteHistory` even when a stack is empty. Explicit world commands still use the backend. Each completed gesture records one change to the anchor, transform or pivot. A null anchor means the preview follows the cursor.
 
 `EditorState` keeps the paused pose and history with the source clipboard while another tool owns the transform frame. Resume requires the same clipboard instance. `ViewportTools` checks the submitted placement and revision before clearing adjustments on success so a late reply cannot erase a newer preview. Repeated placements start with empty stacks.
+
+A section can pause while another tool is active. Its placement, material history and source footprint travel together. A server reply clears only the submitted draft. An edited profile split counts as a new draft even if the pin list still has the same identity.
+
+`PastePreview` keeps the turned source geometry across frames. Fill and paste scans publish only complete results. `WorldMask.batch` shares proximity samples within one synchronous batch and checks for unloaded mask neighbors. The next frame gets fresh samples. A destructive air paste requires a completed preview matching the pinned placement.

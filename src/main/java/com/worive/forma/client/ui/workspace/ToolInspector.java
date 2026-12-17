@@ -94,7 +94,7 @@ final class ToolInspector extends Widget {
     private final BlockOperationInspector blockOperation;
     private final SelectionToolInspector selectionTool;
     private final SolidSelectionInspector solidSelection;
-    private final FormulaInspector formula;
+    final FormulaInspector formula;
     private final BiomeInspector biome;
     private final VegetationInspector vegetation;
     private final LightingInspector lighting;
@@ -198,22 +198,27 @@ final class ToolInspector extends Widget {
                     : new ClipboardReport.Snapshot(
                         builds.clipboardCounts(),
                         builds.clipboard(),
-                        builds.unresolvedBlocks()),
+                        builds.unresolvedBlocks(),
+                        host::ordinaryBlock),
                 numbers,
                 notice,
                 host::machineId));
         paste.primary = true;
         paste.centerLabel = true;
         paste.label = () -> placing() ? "Paste blocks" : "Preview paste";
-        paste.enabled = () -> builds.canPaste() && (!placing() || pastePinned.getAsBoolean());
-        paste.disabledHelp = () -> placing() && !pastePinned.getAsBoolean() && builds.canPaste()
-            ? state.stamping() ? "Right-click to stamp" : "Right-click a face to pin the preview first"
-            : pasteProblem();
+        paste.enabled = () -> builds.canPaste()
+            && (!placing() || pastePinned.getAsBoolean() && state.pastePreviewProblem.isEmpty());
+        paste.disabledHelp = () -> placing() && !state.pastePreviewProblem.isEmpty() ? state.pastePreviewProblem
+            : placing() && !pastePinned.getAsBoolean() && builds.canPaste()
+                ? state.stamping() ? "Right-click to stamp" : "Right-click a face to pin the preview first"
+                : pasteProblem();
         discard = actions.add(new Button("Discard preview", null, () -> {
             if (placing()) discardPaste.run();
             else if (state.tool == Tool.SHAPE) {
-                if (state.canReturnToStack() && !builds.busy()) selectTool.accept(Tool.STACK);
-                else if (state.detaching()) state.detachBay(0);
+                if (state.canReturnToStack() && !builds.busy()) {
+                    state.discardShapePreview();
+                    selectTool.accept(Tool.STACK);
+                } else if (state.detaching()) state.detachBay(0);
                 else if (state.restorablePinCount() > 0) state.navigatePins(true);
                 else state.discardShapePreview();
             } else if (state.tool == Tool.INSPECT && state.measuring) state.clearMeasurePins();

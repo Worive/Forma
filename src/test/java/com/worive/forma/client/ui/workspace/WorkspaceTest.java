@@ -198,6 +198,14 @@ public class WorkspaceTest {
         BuildRequest copy = backend.last;
         state.changeSectionMaterial(material.block(), bricks.block());
         state.changeSectionMaterial(material.block(), bricks.block());
+        workspace.selectTool(Tool.BOX);
+        assertTrue(
+            workspace.toastTexts()
+                .contains("Section paused"));
+        workspace.selectTool(Tool.SHAPE);
+        assertFalse(
+            workspace.toastTexts()
+                .contains("Section paused"));
         workspace.undo();
         assertTrue(
             state.section()
@@ -1935,6 +1943,55 @@ public class WorkspaceTest {
                 .rows()
                 .get(0)
                 .getKey());
+    }
+
+    @Test
+    public void generateKeepsDraftHistoryAcrossControlsOnlyAndApply() {
+        BlockPos at = new BlockPos(0, 60, 0);
+        state.selection.commit(new Cuboid(at, at), false);
+        state.material = bricks;
+        workspace.selectTool(Tool.DEFORM);
+        state.formulaBrush = false;
+        String base = state.generateExpression = "radius=1; x<radius";
+        workspace.layout(1280, 1000);
+        clickControl(workspace, label("Union"), 0);
+        String union = state.generateExpression;
+        assertFalse(base.equals(union));
+        workspace.undo();
+        assertEquals(base, state.generateExpression);
+        workspace.redo();
+        assertEquals(union, state.generateExpression);
+        clickControl(workspace, label("Controls only"), 0);
+        workspace.layout(1280, 1000);
+        clickControl(workspace, w -> w instanceof Slider slider && slider.help.startsWith("radius "), 0);
+        String adjusted = state.generateExpression;
+        assertFalse(union.equals(adjusted));
+        backend.result = new BuildResult(
+            "Generated",
+            new BuildTimeline(List.of(new BuildTimeline.Entry("Generate", 1)), 1, -1),
+            null,
+            true);
+        builds.formula();
+        assertTrue(backend.last instanceof BuildRequest.Formula);
+        workspace.layout(1280, 1000);
+        clickControl(workspace, help("Undo formula edit"), 0);
+        assertEquals(union, state.generateExpression);
+        workspace.redo();
+        assertEquals(adjusted, state.generateExpression);
+        workspace.undo();
+        workspace.undo();
+        workspace.undo();
+        assertEquals(base, state.generateExpression);
+        assertTrue(backend.last instanceof BuildRequest.Formula);
+        state.generateExpression = "radius=3; z<radius";
+        workspace.redo();
+        assertEquals("radius=3; z<radius", state.generateExpression);
+        assertTrue(backend.last instanceof BuildRequest.Formula);
+        clickControl(workspace, label("Edit"), 0);
+        workspace.layout(1280, 1000);
+        assertFalse(controls(workspace, label("Redo formula edit")).isEmpty());
+        clickControl(workspace, label("Undo world edit"), 0);
+        assertTrue(backend.last instanceof BuildRequest.Navigate);
     }
 
     @Test

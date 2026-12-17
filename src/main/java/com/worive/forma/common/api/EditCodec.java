@@ -29,7 +29,8 @@ public final class EditCodec {
 
     /** Maximum length of a single wire list, including clipboard cells or omitted positions. */
     public static final int MAX_ITEMS = 262_144;
-    private static final long MAX_VOLUME = 1_048_576;
+    /** Largest selection or clipboard volume that can be sent in one edit. */
+    public static final long MAX_VOLUME = 1_048_576;
     private static final int MAX_DATA = 262_144;
 
     private EditCodec() {}

@@ -1524,6 +1524,16 @@ public final class WorkspaceTests {
                 if (!status.equals("25 blocks in preview")) throw new AssertionError(status);
             })
             .capture("formula-union")
+            .client("undo only the new operation", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("keyboard undo restores the circle", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
+            })
+            .client("restore the union", c -> transformChord(c, Keyboard.KEY_Y, 'y'))
+            .awaitClient("keyboard redo restores the plane", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("25 blocks in preview")) throw new AssertionError(status);
+            })
             .click(FormaUi.label("Nodes"))
             .capture("formula-nodes")
             .click(FormaUi.label("On"))
@@ -1531,7 +1541,7 @@ public final class WorkspaceTests {
                 String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
                 if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
             })
-            .click(FormaUi.help("restore union", "Undo formula edit"))
+            .click(FormaUi.button("restore union", b -> "Undo formula edit".equals(b.help)))
             .click(FormaUi.label("1  Union"))
             .click(
                 FormaUi
@@ -1548,10 +1558,10 @@ public final class WorkspaceTests {
                     throw new AssertionError(s.generateExpression + " " + s.targetPreviewStatus);
             })
             .capture("reuse-result")
-            .click(FormaUi.help("undo cut", "Undo formula edit"))
-            .click(FormaUi.help("undo name", "Undo formula edit"))
+            .click(FormaUi.button("undo cut", b -> "Undo formula edit".equals(b.help)))
+            .click(FormaUi.button("undo name", b -> "Undo formula edit".equals(b.help)))
             .click(FormaUi.label("Nodes"))
-            .click(FormaUi.help("undo union", "Undo formula edit"))
+            .click(FormaUi.button("undo union", b -> "Undo formula edit".equals(b.help)))
             .awaitClient("undo restores the circle", c -> {
                 String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
                 if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
@@ -2804,12 +2814,28 @@ public final class WorkspaceTests {
         Platform platform = platform(helper, Blocks.stone);
         Cuboid local = new Cuboid(platform.first, platform.last);
         BlockPos distant = platform.first.add(new BlockPos(10000, 0, 0));
-        selectPlatform(lookingDownAtPlatform(helper), platform).client("include an unloaded chunk", c -> {
-            armChips(c);
-            EditorState state = state((EditorScreen) c.screen());
-            state.replacing = false;
-            state.selection.commit(new Cuboid(distant, distant), true);
-        })
+        selectPlatform(lookingDownAtPlatform(helper), platform)
+            .client("spread the floor up through 4,150 air cells", c -> {
+                armChips(c);
+                EditorState state = state((EditorScreen) c.screen());
+                state.replacing = false;
+                state.fillMode = Fill.Mode.NEAREST;
+                state.selection
+                    .commit(new Cuboid(platform.at(0, 0), platform.last.add(new BlockPos(0, 166, 0))), false);
+            })
+            .awaitClient("the multi-frame nearest fill reaches the last layer", c -> {
+                var impact = c.screen(EditorScreen.class)
+                    .builds()
+                    .impact();
+                if (impact == null || !impact.complete() || impact.changes() != 4150)
+                    throw new AssertionError("Nearest preview " + impact);
+            })
+            .client("include an unloaded chunk", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.fillMode = Fill.Mode.VOLUME;
+                state.selection.commit(local, false);
+                state.selection.commit(new Cuboid(distant, distant), true);
+            })
             .awaitClient("no partial result for unloaded chunks", c -> {
                 EditorState.Impact impact = ((EditorScreen) c.screen()).builds()
                     .impact();
@@ -6127,6 +6153,18 @@ public final class WorkspaceTests {
                     throw new AssertionError("Beam name missing");
             })
             .capture("named-section")
+            .click(FormaUi.catalogRow(Tool.BOX))
+            .click(FormaUi.catalogRow(Tool.SHAPE))
+            .awaitClient("switching tools preserves the group and its local history", c -> {
+                var s = state(c.screen(EditorScreen.class));
+                if (!s.editingSection() || !s.canNavigateMaterials(true)
+                    || s.shapeRepeat.count() != 3
+                    || !"beam".equals(
+                        s.section()
+                            .roles()
+                            .get(stone)))
+                    throw new AssertionError("Lost section draft");
+            })
             .click(FormaUi.label("Place group"))
             .awaitClient("placement confirmed", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
@@ -6148,9 +6186,14 @@ public final class WorkspaceTests {
                         throw new AssertionError("Variant mismatch");
                 }
             })
-            .click(FormaUi.label("Edit"))
-            .click(FormaUi.label("Saved builds…"))
-            .click(FormaUi.label("Reopen"))
+            .awaitClient("point at a saved beam with no selection", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (state(screen).selection.count() != 0) throw new AssertionError("Expected no selection");
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, pin.add(new BlockPos(9, 5, 0)));
+                if (point == null) throw new AssertionError("Beam is out of view");
+                LwjglInput.move(screen, point.x, point.y);
+            })
+            .key(Keyboard.KEY_G, 'g')
             .awaitClient("reopen the merged palette", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
                 if (!state(screen).revisingShape || state(screen).section()
@@ -6164,6 +6207,11 @@ public final class WorkspaceTests {
                 camera(screen).frame(List.of(region), null);
             })
             .click(FormaUi.label("Detach bay…"))
+            .awaitClient(
+                "target the pointed middle bay",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).detachBay() != 2) throw new AssertionError("Wrong bay");
+                })
             .click(FormaUi.label("Detach bay"))
             .awaitClient(
                 "release middle bay",
