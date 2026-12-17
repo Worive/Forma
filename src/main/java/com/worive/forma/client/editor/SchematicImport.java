@@ -1,6 +1,7 @@
 package com.worive.forma.client.editor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -87,6 +88,10 @@ public record SchematicImport(BlockClipboard clipboard, List<Missing> missing, S
                 omitted.remove(offset);
             }
         }
-        return BlockClipboard.restored(clipboard.extent, cells, clipboard.region, omitted, clipboard.entities);
+        Map<String, List<BlockPos>> remaining = new HashMap<>(clipboard.missing);
+        remaining.keySet()
+            .removeAll(replacements.keySet());
+        return BlockClipboard.restored(clipboard.extent, cells, clipboard.region, omitted, clipboard.entities)
+            .withMissing(remaining);
     }
 }

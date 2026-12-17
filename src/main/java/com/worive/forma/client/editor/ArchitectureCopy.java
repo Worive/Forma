@@ -29,6 +29,7 @@ public final class ArchitectureCopy {
                 kept.add(cell);
             }
         }
-        return BlockClipboard.restored(source.extent, kept, source.region, omitted, List.of());
+        return BlockClipboard.restored(source.extent, kept, source.region, omitted, List.of())
+            .withMissing(source.missing);
     }
 }

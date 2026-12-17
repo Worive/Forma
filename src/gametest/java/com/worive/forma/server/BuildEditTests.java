@@ -1270,6 +1270,7 @@ public final class BuildEditTests {
             BuildRequest.Entities.SKIP);
         edits.run(() -> new BuildRequest.Masked(paste, skipDevices()))
             .thenExecute("only ordinary destinations change", () -> {
+                helper.assertEquals(BuildResult.Outcome.COMPLETED, edits.result.outcome(), edits.result.message());
                 helper.assertBlockPresent(Blocks.chest, 0, 1, 1);
                 helper.assertBlockPresent(Blocks.stone, 1, 1, 1);
                 helper.assertBlockPresent(Blocks.chest, 2, 1, 1);

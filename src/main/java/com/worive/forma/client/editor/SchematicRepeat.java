@@ -1,8 +1,10 @@
 package com.worive.forma.client.editor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.worive.forma.common.core.BlockClipboard;
@@ -64,6 +66,7 @@ public final class SchematicRepeat {
         BlockPos extent = size.add(new BlockPos(step.x * end.x, step.y * end.y, step.z * end.z));
         List<BlockClipboard.Cell> cells = new ArrayList<>(source.cells.size() * grid.copies());
         Set<BlockPos> omitted = new HashSet<>();
+        Map<String, List<BlockPos>> missing = new HashMap<>();
         BlockPos origin = new BlockPos(0, 0, 0);
         for (BlockPos copy : new Cuboid(origin, end)) {
             BlockPos by = new BlockPos(step.x * copy.x, step.y * copy.y, step.z * copy.z);
@@ -71,6 +74,10 @@ public final class SchematicRepeat {
                 cells.add(new BlockClipboard.Cell(cell.offset.add(by), cell.block, cell.data));
             }
             for (BlockPos hole : source.omitted) omitted.add(hole.add(by));
+            source.missing.forEach((name, offsets) -> {
+                List<BlockPos> repeated = missing.computeIfAbsent(name, key -> new ArrayList<>());
+                for (BlockPos offset : offsets) repeated.add(offset.add(by));
+            });
         }
         // Paste air can clear cells inside each copy. Gaps between copies always stay untouched.
         if (grid.gap > 0) {
@@ -78,6 +85,7 @@ public final class SchematicRepeat {
                 if (pos.x % step.x > size.x || pos.y % step.y > size.y || pos.z % step.z > size.z) omitted.add(pos);
             }
         }
-        return BlockClipboard.imported(extent, cells, omitted, List.of());
+        return BlockClipboard.imported(extent, cells, omitted, List.of())
+            .withMissing(missing);
     }
 }

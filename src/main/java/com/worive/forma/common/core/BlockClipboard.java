@@ -2,9 +2,11 @@ package com.worive.forma.common.core;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -19,6 +21,8 @@ public final class BlockClipboard {
     public final List<Cuboid> region;
     /** Cells missing from an imported schematic. Paste air preserves the destination at these offsets. */
     public final Set<BlockPos> omitted;
+    /** Source names for the subset of holes that can be explicitly remapped on schematic review. */
+    public final Map<String, List<BlockPos>> missing;
     /** How many cells carry block entity data. */
     public final int blockEntities;
     /** Copied entities, never players. */
@@ -63,10 +67,28 @@ public final class BlockClipboard {
         this.cells = cells;
         this.region = Collections.unmodifiableList(new ArrayList<>(region));
         this.omitted = omitted;
+        this.missing = Map.of();
         this.entities = List.copyOf(entities);
         int count = 0;
         for (Cell cell : cells) if (cell.data != null) count++;
         blockEntities = count;
+    }
+
+    public BlockClipboard withMissing(Map<String, List<BlockPos>> names) {
+        if (names.isEmpty() && missing.isEmpty()) return this;
+        return new BlockClipboard(this, names);
+    }
+
+    private BlockClipboard(BlockClipboard source, Map<String, List<BlockPos>> names) {
+        extent = source.extent;
+        cells = source.cells;
+        region = source.region;
+        omitted = source.omitted;
+        entities = source.entities;
+        blockEntities = source.blockEntities;
+        Map<String, List<BlockPos>> snapshot = new HashMap<>();
+        names.forEach((name, offsets) -> snapshot.put(name, List.copyOf(offsets)));
+        missing = Map.copyOf(snapshot);
     }
 
     /** The box the clipboard covers with its minimum corner at {@code anchor}, before any turn or mirror. */

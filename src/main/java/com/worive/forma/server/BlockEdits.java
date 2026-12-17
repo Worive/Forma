@@ -2228,7 +2228,9 @@ public final class BlockEdits {
             }
             State before = read(world, pos);
             if (keepBlockEntities && hasTile(before)) {
-                protectedBlocks++;
+                // A device explicitly excluded by the destination mask was never part of the preview.
+                if (job.mask != null && job.mask.skipDevices()) masked++;
+                else protectedBlocks++;
             } else if (!before.same(after) || hasTile(after)) {
                 planned.add(new Change(pos, before, after));
             }

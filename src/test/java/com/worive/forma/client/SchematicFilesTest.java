@@ -345,7 +345,55 @@ public class SchematicFilesTest {
         files(other).save("partial", loaded.clipboard());
         SchematicImport resaved = files(other).load("partial");
         assertEquals(loaded.clipboard().omitted, resaved.clipboard().omitted);
-        assertEquals("1 omitted cell preserved", resaved.report());
+        assertEquals(loaded.report(), resaved.report());
+        assertEquals(loaded.missing(), resaved.missing());
+        files(other).save("again", resaved.clipboard());
+        SchematicImport returned = files(IDS).load("again");
+        assertEquals(loaded.missing(), returned.missing());
+        assertEquals(loaded.clipboard().omitted, returned.clipboard().omitted);
+        assertEquals(2, returned.clipboard().cells.size());
+    }
+
+    @Test
+    public void repeatedMissingNamesStaySeparateFromGapsAndArchitectureHoles() throws IOException {
+        SchematicFiles partial = files(Map.of("minecraft:stone", 1));
+        SchematicImport loaded = partial.decode(files(IDS).encode(sample()));
+        BlockClipboard mapped = loaded.replace(Map.of("minecraft:chest", new BlockVariant("minecraft:stone", 0)));
+        BlockClipboard shell = ArchitectureCopy.filter(mapped, block -> block.metadata() == 0);
+        BlockClipboard repeated = SchematicRepeat.repeat(shell, new SchematicRepeat.Grid(2, 1, 1, 1));
+        partial.save("row", repeated);
+        SchematicImport row = files(IDS).load("row");
+        assertEquals(repeated.omitted, row.clipboard().omitted);
+        assertEquals(
+            List.of(
+                new SchematicImport.Missing(
+                    SchematicImport.GT_MACHINES,
+                    List.of(new BlockPos(1, 0, 0), new BlockPos(5, 0, 0)))),
+            row.missing());
+        assertEquals("1 block type missing (gregtech: 1) · 10 omitted cells preserved", row.report());
+        BlockClipboard filled = row
+            .replace(Map.of(SchematicImport.GT_MACHINES, new BlockVariant("minecraft:stone", 1)));
+        partial.save("filled", filled);
+        SchematicImport result = partial.load("filled");
+        assertTrue(
+            result.missing()
+                .isEmpty());
+        assertEquals(10, result.clipboard().omitted.size());
+        assertEquals(4, result.clipboard().cells.size());
+    }
+
+    @Test
+    public void savedNamesCannotClaimOrdinaryAirBlocksOrAnotherNamesHole() throws IOException {
+        SchematicFiles files = files(IDS);
+        NBTTagCompound root = files.encode(sample());
+        root.setIntArray("FormaOmitted", new int[] { 2 });
+        NBTTagCompound names = new NBTTagCompound();
+        root.setTag("FormaMissing", names);
+        names.setIntArray("absent:a", new int[] { 2 });
+        for (int index : new int[] { -1, 0, 2, 3, 24 }) {
+            names.setIntArray("absent:b", new int[] { index });
+            assertThrows(IOException.class, () -> files.decode(root));
+        }
     }
 
     @Test
@@ -719,6 +767,10 @@ public class SchematicFilesTest {
         assertEquals(Map.of(at, (int) Short.MAX_VALUE), loaded.machineIds());
         BlockClipboard.Cell cell = loaded.clipboard().cells.get(0);
         assertEquals(block, cell.block);
+        files(Map.of(SchematicImport.GT_MACHINES, 99)).save("exchange", loaded.clipboard());
+        SchematicImport returned = files.load("exchange");
+        assertEquals(loaded.machineIds(), returned.machineIds());
+        assertEquals(Short.MAX_VALUE, SchematicFiles.clipboardMachineId(returned.clipboard().cells.get(0)));
         NBTTagCompound saved = CompressedStreamTools.func_152457_a(cell.data, NBTSizeTracker.field_152451_a);
         assertTrue(saved.hasKey("mID", 2));
         assertArrayEquals(tile.getByteArray("covers"), saved.getByteArray("covers"));
@@ -1161,6 +1213,12 @@ public class SchematicFilesTest {
             files.load("tower.schem")
                 .clipboard().cells.size());
         assertThrows(IOException.class, () -> files.save("tower.schem", sample()));
+        SchematicImport tower = files.load("tower.schem");
+        files.save("converted", tower.clipboard());
+        assertEquals(
+            tower.missing(),
+            files.load("converted")
+                .missing());
     }
 
     @Test

@@ -19,6 +19,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -75,6 +76,7 @@ final class SchematicFiles {
     private static final int INT_ARRAY = 11;
     private static final int MAX_ALPHA_ID = 0xFFF;
     private static final String OMITTED = "FormaOmitted";
+    private static final String MISSING = "FormaMissing";
     static final String NOTES = ".forma.json";
     private static final String FAVORITE = ".forma.favorite";
     static final String THUMBNAIL = ".forma.png";
@@ -311,7 +313,7 @@ final class SchematicFiles {
         try (StagedFile main = new StagedFile(target, schematic.toByteArray());
             StagedFile json = new StagedFile(sidecar(name, NOTES).toPath(), metadata);
             StagedFile png = new StagedFile(sidecar(name, THUMBNAIL).toPath(), thumbnail)) {
-            if (clipboard.blockEntities > 0 || !clipboard.entities.isEmpty()) {
+            if (clipboard.blockEntities > 0 || !clipboard.entities.isEmpty() || !clipboard.missing.isEmpty()) {
                 // Check the completed file under the reader's NBT limit before replacing an older version.
                 try {
                     read(main.temporary.toFile());
@@ -711,6 +713,25 @@ final class SchematicFiles {
             java.util.Arrays.sort(indices);
             root.setIntArray(OMITTED, indices);
         }
+        if (!clipboard.missing.isEmpty()) {
+            NBTTagCompound names = new NBTTagCompound();
+            BitSet claimed = new BitSet();
+            for (Map.Entry<String, List<BlockPos>> entry : clipboard.missing.entrySet()) {
+                int[] indices = new int[entry.getValue()
+                    .size()];
+                int i = 0;
+                for (BlockPos at : entry.getValue()) {
+                    int index = index(at, width, height, length);
+                    if (!clipboard.omitted.contains(at) || claimed.get(index))
+                        throw new InvalidData("Invalid missing block at " + at);
+                    claimed.set(index);
+                    indices[i++] = index;
+                }
+                java.util.Arrays.sort(indices);
+                names.setIntArray(entry.getKey(), indices);
+            }
+            root.setTag(MISSING, names);
+        }
         return root;
     }
 
@@ -745,6 +766,25 @@ final class SchematicFiles {
         int savedOmissions = omitted.size();
         Map<Integer, String> resolved = new HashMap<>();
         Map<String, List<BlockPos>> missing = new TreeMap<>();
+        // These are labels for protected holes, even if this pack now has a matching registry entry.
+        if (root.hasKey(MISSING)) {
+            if (!root.hasKey(MISSING, COMPOUND)) throw new InvalidData("Invalid missing block names");
+            NBTTagCompound labels = root.getCompoundTag(MISSING);
+            BitSet claimed = new BitSet();
+            for (String name : labels.func_150296_c()) {
+                if (!labels.hasKey(name, INT_ARRAY)) throw new InvalidData("Invalid missing block offsets");
+                for (int index : labels.getIntArray(name)) {
+                    if (index < 0 || index >= blocks.length || claimed.get(index))
+                        throw new InvalidData("Invalid missing block index " + index);
+                    BlockPos at = offset(index, width, length);
+                    if (!omitted.contains(at)) throw new InvalidData("Missing block outside omitted cells at " + at);
+                    claimed.set(index);
+                    missing.computeIfAbsent(name, key -> new ArrayList<>())
+                        .add(at);
+                    savedOmissions--;
+                }
+            }
+        }
         Map<Integer, BlockClipboard.Cell> cells = new HashMap<>();
         for (int index = 0; index < blocks.length; index++) {
             int id = id(blocks, add, index, !worldEdit);
@@ -800,7 +840,8 @@ final class SchematicFiles {
             if (entity != null) entities.add(entity);
         }
         BlockClipboard clipboard = BlockClipboard
-            .imported(new BlockPos(width - 1, height - 1, length - 1), ordered, omitted, entities);
+            .imported(new BlockPos(width - 1, height - 1, length - 1), ordered, omitted, entities)
+            .withMissing(missing);
         List<SchematicImport.Missing> missingTypes = new ArrayList<>(missing.size());
         missing.forEach((registry, offsets) -> missingTypes.add(new SchematicImport.Missing(registry, offsets)));
         return new SchematicImport(
@@ -858,7 +899,8 @@ final class SchematicFiles {
             ? blocks.getTagList("TileEntities", COMPOUND)
             : blocks.getTagList("BlockEntities", COMPOUND)).tagCount();
         BlockClipboard clipboard = BlockClipboard
-            .imported(new BlockPos(width - 1, height - 1, length - 1), cells, omitted, List.of());
+            .imported(new BlockPos(width - 1, height - 1, length - 1), cells, omitted, List.of())
+            .withMissing(missing);
         List<SchematicImport.Missing> missingTypes = new ArrayList<>(missing.size());
         missing.forEach((state, offsets) -> missingTypes.add(new SchematicImport.Missing(state, offsets)));
         String report = report(
