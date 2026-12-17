@@ -524,7 +524,6 @@ public final class ViewportTools {
                 return;
             }
             if (!state.pastePreviewProblem.isEmpty()) return;
-            if (state.pasteAir && scene != null && !scene.reviewedAir(builds.clipboard(), state.pasteAnchor)) return;
             paste(state.followGround);
         }
     }
@@ -534,10 +533,12 @@ public final class ViewportTools {
         if (pin == null) return;
         BlockTransform turn = state.pasteTransform;
         BlockClipboard source = builds.clipboard();
+        var review = !emptyOnly && state.pasteAir && scene != null ? scene.reviewedAir(source, pin) : null;
+        if (!emptyOnly && state.pasteAir && scene != null && review == null) return;
         long revision = ++placementRevision;
         PasteHistory submitted = state.pasteHistory;
         long adjustment = submitted.revision();
-        builds.paste(pin, emptyOnly, () -> {
+        builds.paste(pin, emptyOnly, review, () -> {
             // A new pin at even the same coordinates belongs to the user's next placement.
             if (revision != placementRevision || builds.clipboard() != source) return;
             if (!placing) {

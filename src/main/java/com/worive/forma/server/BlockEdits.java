@@ -1338,6 +1338,7 @@ public final class BlockEdits {
         }
 
         Placement placement = new Placement(job, world, "Paste", "Paste", "Pasted");
+        placement.reviewedClears = request.reviewedClears();
         placement.keepBlockEntities = request.blockEntities() == BlockEntities.SKIP;
         if (request.entities() == Entities.INCLUDE) {
             for (BlockClipboard.Entity entity : clipboard.entities) {
@@ -2183,6 +2184,8 @@ public final class BlockEdits {
         BuildHistory.ShapeLayer previousLayer;
         Map<BlockPos, Change> footprint;
         long footprintCost;
+        /** Only removals that survive device and mask filtering need to match the pinned preview. */
+        Map<BlockPos, BlockVariant> reviewedClears;
         /** Moving a source and overwriting its destination are one operation. */
         boolean requiresCompletePlan;
         /** Masked sites were already excluded when planning. Losing another cell would split a move or copy. */
@@ -2330,6 +2333,15 @@ public final class BlockEdits {
                     job.blockedAt(action + " destination changed at " + change.pos + " · retry", change.pos);
                 else masked++;
                 return null;
+            }
+            if (reviewedClears != null && after.block == Blocks.air) {
+                BlockVariant expected = reviewedClears.get(change.pos);
+                if (expected == null || expected.metadata() != change.before.metadata
+                    || !expected.registry()
+                        .equals(Block.blockRegistry.getNameForObject(change.before.block))) {
+                    job.blockedAt("Paste destination changed · Review the pinned paste", change.pos);
+                    return null;
+                }
             }
             if (requiresCompletePlan && hasTile(change.before) && !snapshot(world, change.pos).recoverable) {
                 protectedBlocks++;

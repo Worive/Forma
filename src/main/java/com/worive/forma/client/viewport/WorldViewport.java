@@ -1874,7 +1874,11 @@ public final class WorldViewport {
                     .equals(Block.blockRegistry.getNameForObject(current))
                     && mc.theWorld.getBlockMetadata(pos.x, pos.y, pos.z) == cell.block.metadata()
                     && !current.hasTileEntity(cell.block.metadata());
-            }, System.nanoTime() + 3_000_000L);
+            },
+                pos -> new BlockVariant(
+                    Block.blockRegistry.getNameForObject(mc.theWorld.getBlock(pos.x, pos.y, pos.z)),
+                    mc.theWorld.getBlockMetadata(pos.x, pos.y, pos.z)),
+                System.nanoTime() + 3_000_000L);
             if (!paste.scanning()) pasteRefresh = worldTick + 10;
         }
         state.pastePreviewProblem = paste.problem();
@@ -1890,7 +1894,7 @@ public final class WorldViewport {
         } else addBounds(new Cuboid(paste.from, paste.from.add(paste.ghosts.extent)));
     }
 
-    boolean reviewedAir(BlockClipboard source, BlockPos anchor) {
+    Map<BlockPos, BlockVariant> reviewedAir(BlockClipboard source, BlockPos anchor) {
         return paste != null && paste.ghosts != null
             && paste.key.equals(
                 new PastePreview.Key(
@@ -1900,7 +1904,7 @@ public final class WorldViewport {
                     true,
                     state.pasteMask(),
                     state.pasteBlockEntities() == BlockEntities.SKIP,
-                    paste.key.tick()));
+                    paste.key.tick())) ? paste.reviewedClears : null;
     }
 
     private static boolean hasTile(BlockVariant variant) {

@@ -163,7 +163,7 @@ Before pressing **Enter**, use **Ctrl+Z** and **Ctrl+Y** to undo and redo pins, 
 
 Switch tools to pause. Return to **Paste & Schematics** with the same clipboard to resume the preview and its undo steps. Replacing the clipboard or closing the workspace discards the paused draft. **Esc** during a handle drag cancels the drag. With the preview active and no other controls open, **Esc** discards the placement.
 
-**Paste air** can clear existing blocks. Pin the preview and wait for the removal highlights before confirming. If Forma cannot check the whole paste, load the destination chunks, reduce the selection or turn off **Paste air**.
+**Paste air** can clear existing blocks. Pin the preview and wait for the removal highlights before confirming. If a new block would be cleared or a highlighted block changes type or metadata, Forma blocks the paste. Review the refreshed highlights and confirm again. If Forma cannot check the whole paste, load the destination chunks, reduce the selection or turn off **Paste air**.
 
 **Stamp terrain.** With a floating paste and **Paste air** off, enable **Follow ground**. Right-click to place a detail on solid ground. **Turn 90°** rotates the next upright preview after each successful stamp. Esc stops stamping. Use up to 4,096 ordinary blocks without devices or entities. If the detail would hit another block or cross a mask, Forma outlines the blocked position in red and skips the stamp.
 

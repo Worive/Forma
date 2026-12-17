@@ -1345,6 +1345,38 @@ public final class BuildEditTests {
     }
 
     @GameTest(timeoutTicks = 300)
+    public static void pasteRejectsUnreviewedRemovalsBeforeWriting(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        var target = edits.pos(2, 1, 1);
+        var stone = new BlockVariant("minecraft:stone", 0);
+        var source = new BlockClipboard(
+            new BlockPos(1, 0, 0),
+            List.of(new BlockClipboard.Cell(new BlockPos(0, 0, 0), stone)));
+        helper.setBlock(2, 1, 1, Blocks.gold_block);
+        for (var review : List.of(
+            Map.<BlockPos, BlockVariant>of(),
+            Map.of(target, stone),
+            Map.of(target, new BlockVariant("minecraft:gold_block", 1)))) {
+            edits.start(
+                new BuildRequest.Paste(
+                    source,
+                    edits.pos(1, 1, 1),
+                    BlockTransform.NONE,
+                    true,
+                    BuildRequest.BlockEntities.SKIP,
+                    BuildRequest.Entities.SKIP,
+                    false,
+                    review));
+            edits.finishNow();
+            if (edits.result.outcome() != BuildResult.Outcome.BLOCKED || !edits.result.timeline().entries.isEmpty())
+                throw new AssertionError(edits.result.message());
+            helper.assertBlockPresent(Blocks.air, 1, 1, 1);
+            helper.assertBlockPresent(Blocks.gold_block, 2, 1, 1);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
     public static void stampRefusesOccupiedDestination(GameTestHelper helper) {
         Edits edits = new Edits(helper);
         helper.setBlock(2, 1, 1, Blocks.gold_block);

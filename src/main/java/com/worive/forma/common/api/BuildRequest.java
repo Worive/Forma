@@ -563,7 +563,14 @@ public sealed interface BuildRequest {
      * cells of the copied region clear the destination only when {@code pasteAir} is set.
      */
     record Paste(BlockClipboard clipboard, BlockPos anchor, BlockTransform transform, boolean pasteAir,
-        BlockEntities blockEntities, Entities entities, boolean emptyOnly) implements BuildRequest {
+        BlockEntities blockEntities, Entities entities, boolean emptyOnly, Map<BlockPos, BlockVariant> reviewedClears)
+        implements BuildRequest {
+
+        /** A null review denotes a direct API paste. An empty review authorizes no removals. */
+        public Paste(BlockClipboard clipboard, BlockPos anchor, BlockTransform transform, boolean pasteAir,
+            BlockEntities blockEntities, Entities entities, boolean emptyOnly) {
+            this(clipboard, anchor, transform, pasteAir, blockEntities, entities, emptyOnly, null);
+        }
 
         public Paste(BlockClipboard clipboard, BlockPos anchor, BlockTransform transform, boolean pasteAir,
             BlockEntities blockEntities, Entities entities) {
@@ -575,6 +582,10 @@ public sealed interface BuildRequest {
         }
 
         public Paste {
+            if (reviewedClears != null) {
+                if (!pasteAir) throw new IllegalArgumentException("Only Paste air reviews removals");
+                reviewedClears = Map.copyOf(reviewedClears);
+            }
             if (emptyOnly && (pasteAir || blockEntities != BlockEntities.SKIP || entities != Entities.SKIP))
                 throw new IllegalArgumentException("Automatic stamps require blocks only");
             Objects.requireNonNull(transform);

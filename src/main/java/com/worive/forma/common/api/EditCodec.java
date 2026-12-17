@@ -205,13 +205,14 @@ public final class EditCodec {
                     material(value.material());
                 }
                 case BuildRequest.Paste value -> {
-                    out.writeByte(value.emptyOnly() ? 47 : 19);
+                    out.writeByte(value.reviewedClears() != null ? 61 : value.emptyOnly() ? 47 : 19);
                     clipboard(value.clipboard());
                     pos(value.anchor());
                     transform(value.transform());
                     out.writeBoolean(value.pasteAir());
                     ordinal(value.blockEntities());
                     ordinal(value.entities());
+                    if (value.reviewedClears() != null) map(value.reviewedClears(), this::pos, this::variant);
                 }
                 case BuildRequest.Stack value -> {
                     out.writeByte(value.distributed() ? 34 : 20);
@@ -677,14 +678,15 @@ public final class EditCodec {
                     case 16, 46, 52, 53, 60 -> new BuildRequest.Masked(request(), mask(tag));
                     case 17 -> new BuildRequest.Copy(list(this::box));
                     case 18 -> new BuildRequest.Hollow(list(this::box), in.readInt(), material());
-                    case 19, 47 -> new BuildRequest.Paste(
+                    case 19, 47, 61 -> new BuildRequest.Paste(
                         clipboard(),
                         pos(),
                         transform(),
                         in.readBoolean(),
                         ordinal(BuildRequest.BlockEntities.values()),
                         ordinal(BuildRequest.Entities.values()),
-                        tag == 47);
+                        tag == 47,
+                        tag == 61 ? map(this::pos, this::variant) : null);
                     case 20, 34 -> new BuildRequest.Stack(
                         list(this::box),
                         pos(),

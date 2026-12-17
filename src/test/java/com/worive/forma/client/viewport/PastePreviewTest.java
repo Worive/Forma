@@ -47,8 +47,10 @@ public class PastePreviewTest {
             pos -> true,
             cell -> false,
             cell -> cell.offset.equals(x(5)),
+            pos -> SOURCE.cells.get(0).block,
             Long.MAX_VALUE);
         assertEquals("1 place · 1 clear · 1 device", preview.totals());
+        assertEquals(java.util.Map.of(ANCHOR.add(x(4)), SOURCE.cells.get(0).block), preview.reviewedClears);
     }
 
     @Test

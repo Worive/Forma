@@ -2,10 +2,12 @@ package com.worive.forma.client.viewport;
 
 import java.util.ArrayList;
 import java.util.BitSet;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import com.worive.forma.common.api.EditCodec;
@@ -13,6 +15,7 @@ import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockMask;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
+import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.Cuboid;
 
 /** One placement's rendered blocks and removal shells. The mesh and copied air share turned local coordinates. */
@@ -24,7 +27,8 @@ final class PastePreview {
     final Key key;
     final BlockPos from;
     BlockClipboard ghosts;
-    final Set<BlockPos> clears = new HashSet<>();
+    final Map<BlockPos, BlockVariant> reviewedClears = new HashMap<>();
+    final Set<BlockPos> clears = reviewedClears.keySet();
     private final BlockClipboard turned;
     private final Air air;
     private final BlockClipboard baseline;
@@ -99,11 +103,11 @@ final class PastePreview {
     /** Never publish the prefix of a scan as the placement. Predicates live for this frame only. */
     void advance(Predicate<BlockPos> allows, Predicate<BlockPos> occupied, Predicate<BlockClipboard.Cell> hasTile,
         long deadline) {
-        advance(allows, occupied, hasTile, cell -> false, deadline);
+        advance(allows, occupied, hasTile, cell -> false, pos -> null, deadline);
     }
 
     void advance(Predicate<BlockPos> allows, Predicate<BlockPos> occupied, Predicate<BlockClipboard.Cell> hasTile,
-        Predicate<BlockClipboard.Cell> same, long deadline) {
+        Predicate<BlockClipboard.Cell> same, Function<BlockPos, BlockVariant> variant, long deadline) {
         int work = 0;
         while (solids.hasNext() && problem.isEmpty()) {
             BlockClipboard.Cell cell = solids.next();
@@ -127,7 +131,7 @@ final class PastePreview {
                     problem = "Too many removals · Turn off Paste air";
                     return;
                 }
-                clears.add(pos);
+                reviewedClears.put(pos, variant.apply(pos));
             }
             nextAir = air.bits.nextSetBit(nextAir + 1);
             if ((++work & 255) == 0 && System.nanoTime() >= deadline) return;

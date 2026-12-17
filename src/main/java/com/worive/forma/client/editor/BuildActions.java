@@ -318,6 +318,11 @@ public final class BuildActions {
     }
 
     public boolean paste(BlockPos anchor, boolean emptyOnly, Runnable onPasted) {
+        return paste(anchor, emptyOnly, null, onPasted);
+    }
+
+    public boolean paste(BlockPos anchor, boolean emptyOnly, Map<BlockPos, BlockVariant> reviewedClears,
+        Runnable onPasted) {
         if (!canPaste()) return false;
         BuildRequest.Paste request = new BuildRequest.Paste(
             clipboard,
@@ -326,7 +331,8 @@ public final class BuildActions {
             !emptyOnly && state.pasteAir,
             emptyOnly ? BuildRequest.BlockEntities.SKIP : state.pasteBlockEntities(),
             emptyOnly ? BuildRequest.Entities.SKIP : state.pasteEntities(),
-            emptyOnly);
+            emptyOnly,
+            reviewedClears);
         boolean selectResult = state.pasteSelectResult;
         long revision = state.selection.revision();
         return submit(physics(request), state.pasteMask(), result -> {

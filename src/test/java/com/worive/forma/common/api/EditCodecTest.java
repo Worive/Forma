@@ -151,6 +151,25 @@ public class EditCodecTest {
     }
 
     @Test
+    public void reviewedPasteDistinguishesNoRemovalsFromAnUnreviewedPaste() throws IOException {
+        var origin = new BlockPos(0, 0, 0);
+        var source = new BlockClipboard(origin, List.of());
+        for (var review : List
+            .of(Map.<BlockPos, BlockVariant>of(), Map.of(origin, new BlockVariant("minecraft:wool", 3)))) {
+            var paste = new BuildRequest.Paste(
+                source,
+                origin,
+                BlockTransform.NONE,
+                true,
+                BuildRequest.BlockEntities.SKIP,
+                BuildRequest.Entities.SKIP,
+                false,
+                review);
+            assertEquals(review, ((BuildRequest.Paste) new EditCodec.Reader(input(paste)).request()).reviewedClears());
+        }
+    }
+
+    @Test
     public void quickStampKeepsEmptyOnlyAcrossTheWire() throws IOException {
         var origin = new BlockPos(0, 0, 0);
         var source = new BlockClipboard(
