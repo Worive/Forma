@@ -703,20 +703,26 @@ public sealed interface BuildRequest {
     }
 
     /**
-     * Stacks a disjoint selection around a vertical axis through the middle of {@code pivot}: rotated copies, or with
+     * Stacks a disjoint selection around an axis through the middle of {@code pivot}: rotated copies, or with
      * {@code sweep} a revolve through {@code degrees}. {@link Revolve} places the cells.
      */
     record StackAround(List<Cuboid> selection, BlockPos pivot, boolean sweep, int copies, int rise, int degrees,
-        boolean skipAir, BlockEntities blockEntities) implements BuildRequest {
+        boolean skipAir, BlockEntities blockEntities, Revolve.Axis axis) implements BuildRequest {
+
+        public StackAround(List<Cuboid> selection, BlockPos pivot, boolean sweep, int copies, int rise, int degrees,
+            boolean skipAir, BlockEntities blockEntities) {
+            this(selection, pivot, sweep, copies, rise, degrees, skipAir, blockEntities, Revolve.Axis.Y);
+        }
 
         public StackAround {
+            Objects.requireNonNull(axis);
             selection = List.copyOf(selection);
             Objects.requireNonNull(pivot);
             Objects.requireNonNull(blockEntities);
         }
 
         public Map<BlockPos, Revolve.Landing> landings(Set<BlockPos> source) {
-            return sweep ? Revolve.sweep(source, pivot, degrees) : Revolve.copies(source, pivot, copies, rise);
+            return axis.landings(source, pivot, sweep, copies, rise, degrees);
         }
 
         public String problem(int height) {

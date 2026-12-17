@@ -2,25 +2,61 @@ package com.worive.forma.common.core;
 
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Rotated copies and revolves of a set of cells around a vertical axis through the middle of a pivot block. Angles
- * turn clockwise seen from above, like Ctrl+R. Each copy places source cells at the nearest rotated grid positions.
- * Cells of
- * the source itself are never destinations.
+ * Rotated copies and revolves of a set of cells around an axis through the middle of a pivot block. Angles
+ * follow the editor’s Turn X, Y and Z controls. Each copy places source cells at the nearest rotated grid positions.
+ * Cells of the source itself are never destinations.
  */
 public final class Revolve {
 
     public static final int MAX_RISE = 64;
     public static final int MAX_CELLS = 1 << 17;
     public static final String TOO_LARGE = "Stack axis edit is too large";
-    private static final BlockTransform[] TURNS = new BlockTransform[4];
 
-    static {
-        TURNS[0] = BlockTransform.NONE;
-        for (int i = 1; i < TURNS.length; i++) TURNS[i] = TURNS[i - 1].rotated(1, -1);
+    public enum Axis {
+
+        X(1),
+        Y(-1),
+        Z(1);
+
+        private final BlockTransform[] turns = new BlockTransform[4];
+
+        Axis(int sign) {
+            turns[0] = BlockTransform.NONE;
+            for (int i = 1; i < turns.length; i++) turns[i] = turns[i - 1].rotated(ordinal(), sign);
+        }
+
+        public BlockTransform transform(int count) {
+            return turns[Math.floorMod(count, turns.length)];
+        }
+
+        // Swap the chosen axis with Y. This reverses the turn for X and Z and is its own inverse.
+        private BlockPos swapY(BlockPos p) {
+            return switch (this) {
+                case X -> new BlockPos(p.y, p.x, p.z);
+                case Y -> p;
+                case Z -> new BlockPos(p.x, p.z, p.y);
+            };
+        }
+
+        public Map<BlockPos, Landing> landings(Set<BlockPos> source, BlockPos pivot, boolean sweep, int copies,
+            int rise, int degrees) {
+            Set<BlockPos> cells = source;
+            if (this != Y) {
+                cells = new HashSet<>();
+                for (BlockPos pos : source) cells.add(swapY(pos));
+            }
+            Map<BlockPos, Landing> rotated = sweep ? Revolve.sweep(cells, swapY(pivot), degrees)
+                : Revolve.copies(cells, swapY(pivot), copies, rise);
+            if (this == Y) return rotated;
+            Map<BlockPos, Landing> result = new HashMap<>();
+            rotated.forEach((to, landing) -> result.put(swapY(to), new Landing(swapY(landing.from), landing.turns)));
+            return result;
+        }
     }
 
     /** The source cell a destination copies, and the quarter turns clockwise its block's facing takes. */
@@ -40,7 +76,7 @@ public final class Revolve {
 
     /** A turn of {@code turns} quarter turns clockwise seen from above, for turning block metadata. */
     public static BlockTransform transform(int turns) {
-        return TURNS[Math.floorMod(turns, TURNS.length)];
+        return Axis.Y.transform(turns);
     }
 
     /**

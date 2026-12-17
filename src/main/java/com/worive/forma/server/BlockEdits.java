@@ -1193,7 +1193,12 @@ public final class BlockEdits {
             BlockPos pos = entry.getKey();
             Revolve.Landing landing = entry.getValue();
             if (!inBounds(world, pos)) job.finish("Result would extend outside the world");
-            else placement.plan(pos, turned(source.get(landing.from()), Revolve.transform(landing.turns())));
+            else placement.plan(
+                pos,
+                turned(
+                    source.get(landing.from()),
+                    request.axis()
+                        .transform(landing.turns())));
         });
         placement.apply("Destinations already match the selection", false);
     }

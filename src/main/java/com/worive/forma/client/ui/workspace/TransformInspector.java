@@ -59,6 +59,7 @@ final class TransformInspector extends Widget {
     private final Slider sweep;
     private final SweepDial dial;
     private final TextField copiesField;
+    private final Button[] stackAxes = new Button[3];
     private final Button[] stackModes = new Button[StackMode.values().length];
     private final TextField riseField;
     private final TextField sweepField;
@@ -109,10 +110,17 @@ final class TransformInspector extends Widget {
             button.help = switch (mode) {
                 case LINE -> "Right-click to distribute copies from the minimum corner to a face. "
                     + "Change the count to refit. Drag the first copy to release the end.";
-                case ROTATE -> "Space copies around a vertical axis. The source occupies the first position.";
-                case REVOLVE -> "Sweep the selection around a vertical axis to make a continuous arc";
+                case ROTATE -> "Space copies around the pinned axis. The source occupies the first position.";
+                case REVOLVE -> "Sweep the selection around the pinned axis to make a continuous arc";
             };
             stackModes[mode.ordinal()] = button;
+        }
+        for (Revolve.Axis axis : Revolve.Axis.values()) {
+            Button button = add(new Button(axis.name(), null, () -> state.stackAxis = axis));
+            button.centerLabel = true;
+            button.active = () -> state.stackAxis == axis;
+            button.help = axis == Revolve.Axis.Y ? "Horizontal ring around Y" : "Upright wheel around " + axis;
+            stackAxes[axis.ordinal()] = button;
         }
         riseField = add(
             numberField(
@@ -121,7 +129,7 @@ final class TransformInspector extends Widget {
                 () -> state.stackRise,
                 rise -> state.stackRise = rise,
                 clipboard,
-                "Blocks to rise after each rotated copy. Use a negative value to descend."));
+                "Step along the rotation axis in blocks per copy. Negative values reverse the step."));
         sweepField = add(
             numberField(
                 1,
@@ -395,7 +403,12 @@ final class TransformInspector extends Widget {
         if (state.reviewingCopies()) return "Esc to return to selection";
         if (!state.stackAround()) return guided ? "" : "Right-click to distribute copies";
         if (!state.stackPreviewProblem.isEmpty()) return state.stackPreviewProblem;
-        return "Axis · X " + state.stackPivot.x + "  Z " + state.stackPivot.z + " · Drag to move";
+        BlockPos pivot = state.stackPivot;
+        return "Axis · " + switch (state.stackAxis) {
+            case X -> "Y " + pivot.y + "  Z " + pivot.z;
+            case Y -> "X " + pivot.x + "  Z " + pivot.z;
+            case Z -> "X " + pivot.x + "  Y " + pivot.y;
+        } + " · Drag to move";
     }
 
     /** Linear Stack counts source cells per copy. Only the axis preview tests destination blocks and masks. */
@@ -554,7 +567,7 @@ final class TransformInspector extends Widget {
     }
 
     private int axisOptionsHeight() {
-        return state.stackMode == StackMode.REVOLVE ? 46 : 93;
+        return state.stackMode == StackMode.REVOLVE ? 76 : 123;
     }
 
     void layout(int x, int y, int width, boolean shown, boolean active, Rect actions) {
@@ -631,6 +644,7 @@ final class TransformInspector extends Widget {
         reset.bounds = new Rect(bounds.right() - 46, y - 4, 46, 18);
         row(turns, x, y + 63, width, moving);
         row(mirrors, x, y + 111, width, moving);
+        row(stackAxes, x + 44, y + axisOptionsHeight() - 30, width - 44, rotating || revolving);
         skipAir.visible = !empty && !pasting;
         int skipY = moving ? 144 : linear ? 198 : axisOptionsHeight();
         skipAir.bounds = new Rect(x, y + skipY, width, 26);
@@ -709,6 +723,7 @@ final class TransformInspector extends Widget {
             Face.SMALL,
             Align.LEFT);
         y += ESTIMATE_HEIGHT;
+        if (state.stackAround()) paint.smallText("Axis", x, stackAxes[0].bounds.y + 7, Theme.MUTED);
         if (state.stackMode == StackMode.REVOLVE) {
             paint.smallText("Clockwise sweep (°)", x, y, Theme.MUTED);
         } else {
@@ -720,7 +735,7 @@ final class TransformInspector extends Widget {
             if (state.stackAround()) {
                 String spacing = String.format(Locale.ROOT, "%.1f° apart", Revolve.spacing(state.stackCopies));
                 paint.monoText(spacing, bounds.right() - paint.monoWidth(spacing), y, Theme.MUTED);
-                paint.smallText("Y per copy (blocks)", x, riseField.bounds.y + 7, Theme.MUTED);
+                paint.smallText(state.stackAxis + " per copy (blocks)", x, riseField.bounds.y + 7, Theme.MUTED);
                 if (snapNote()) paint.label(
                     "Block data turns only at 90° intervals",
                     new Rect(x, y + 74, bounds.width, 16),

@@ -1285,8 +1285,8 @@ public final class WorldViewport {
         return stackChanges;
     }
 
-    private record StackPreviewKey(BlockPos pivot, StackMode mode, long revision, int copies, int rise, int degrees,
-        boolean skipAir, BlockEntities blockEntities, BlockMask mask, long tick) {}
+    private record StackPreviewKey(BlockPos pivot, StackMode mode, int axis, long revision, int copies, int rise,
+        int degrees, boolean skipAir, BlockEntities blockEntities, BlockMask mask, long tick) {}
 
     private void drawStackAround(BlockPos pivot, float breath, boolean editing) {
         if (pivot == null) {
@@ -1298,6 +1298,7 @@ public final class WorldViewport {
         StackPreviewKey key = new StackPreviewKey(
             pivot,
             state.stackMode,
+            state.stackAxis.ordinal(),
             state.selection.revision(),
             state.stackCopies,
             state.stackRise,
@@ -1338,7 +1339,7 @@ public final class WorldViewport {
         drawAxisGuide(
             new AxisGuide(
                 Vec3.createVectorHelper(pivot.x + 0.5, pivot.y + 0.5, pivot.z + 0.5),
-                1,
+                state.stackAxis.ordinal(),
                 PENDING_EDGE,
                 0.68f));
     }

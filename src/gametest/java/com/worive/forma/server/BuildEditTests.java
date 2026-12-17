@@ -39,6 +39,7 @@ import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Distort;
 import com.worive.forma.common.core.Expression;
+import com.worive.forma.common.core.Revolve;
 import com.worive.forma.common.core.Scatter;
 import com.worive.forma.common.core.StepBlocks;
 import com.worive.forma.common.core.Symmetry;
@@ -630,6 +631,32 @@ public final class BuildEditTests {
                 for (int z = 0; z < CELL; z++) {
                     helper.assertBlockPresent(z % 2 == 0 ? Blocks.gold_block : Blocks.air, 2, 1, z);
                 }
+            })
+            .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 300)
+    public static void stackUprightWheelTurnsLogs(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        helper.setBlock(2, 4, 2, Blocks.log, 0);
+        Cuboid source = edits.box(2, 4, 2, 2, 4, 2);
+        edits
+            .run(
+                () -> new BuildRequest.StackAround(
+                    List.of(source),
+                    edits.pos(2, 2, 2),
+                    false,
+                    3,
+                    0,
+                    360,
+                    true,
+                    BlockEntities.SKIP,
+                    Revolve.Axis.X))
+            .thenExecute("logs follow the spokes around X", () -> {
+                helper.assertBlockPresent(Blocks.log, 0, 2, 4, 2);
+                helper.assertBlockPresent(Blocks.log, 8, 2, 2, 4);
+                helper.assertBlockPresent(Blocks.log, 0, 2, 0, 2);
+                helper.assertBlockPresent(Blocks.log, 8, 2, 2, 0);
             })
             .thenSucceed();
     }

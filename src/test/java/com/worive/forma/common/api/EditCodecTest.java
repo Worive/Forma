@@ -23,10 +23,28 @@ import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Cuboid;
+import com.worive.forma.common.core.Revolve;
 import com.worive.forma.common.core.Symmetry;
 import com.worive.forma.common.core.Terrain;
 
 public class EditCodecTest {
+
+    @Test
+    public void stackAxisRoundTripsAndVerticalKeepsOriginalTag() throws IOException {
+        var pivot = new BlockPos(10, 64, 12);
+        for (var axis : Revolve.Axis.values()) {
+            var request = new BuildRequest.StackAround(
+                List.of(new Cuboid(pivot, pivot)), pivot, false, 3, -1, 360, true, BuildRequest.BlockEntities.SKIP, axis);
+            assertEquals(axis == Revolve.Axis.Y ? 21 : 55, input(request).readUnsignedByte());
+            var decoded = (BuildRequest.StackAround) new EditCodec.Reader(input(request)).request();
+            assertEquals(axis, decoded.axis());
+            assertEquals(pivot, decoded.pivot());
+            assertEquals(pivot, decoded.selection().get(0).min);
+            assertEquals(pivot, decoded.selection().get(0).max);
+            assertEquals(-1, decoded.rise());
+            assertEquals(request.blockEntities(), decoded.blockEntities());
+        }
+    }
 
     @Test
     public void savedBuildLookupPreservesIdFormat() throws IOException {

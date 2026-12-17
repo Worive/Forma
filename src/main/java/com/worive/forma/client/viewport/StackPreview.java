@@ -61,7 +61,11 @@ record StackPreview(Map<BlockPos, BlockVariant> changes, String problem) {
             Source copied = source.get(landing.from());
             Block after = copied.block == Blocks.flowing_water ? Blocks.water
                 : copied.block == Blocks.flowing_lava ? Blocks.lava : copied.block;
-            int afterMeta = BlockOrientation.transform(after, copied.metadata, Revolve.transform(landing.turns()));
+            int afterMeta = BlockOrientation.transform(
+                after,
+                copied.metadata,
+                request.axis()
+                    .transform(landing.turns()));
             if ((before != after || beforeMeta != afterMeta || after.hasTileEntity(afterMeta))
                 && WorldMask.allows(mask, world, pos, before, beforeMeta)) {
                 changes.put(pos, new BlockVariant(Block.blockRegistry.getNameForObject(after), afterMeta));

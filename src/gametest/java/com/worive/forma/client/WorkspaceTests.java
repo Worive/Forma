@@ -7931,6 +7931,22 @@ public final class WorkspaceTests {
             })
             .resizeWindow(680, 410)
             .capture("compact-revolve")
+            .click(FormaUi.help("wheel axis", "Upright wheel around Z"))
+            .awaitClient(
+                "wheel orientation",
+                c -> {
+                    if (!state(c.screen(EditorScreen.class)).stackAxis.name()
+                        .equals("Z")) throw new AssertionError("Expected Z");
+                })
+            .capture("upright-revolve")
+            .click(FormaUi.help("horizontal axis", "Horizontal ring around Y"))
+            .awaitClient(
+                "original sweep restored",
+                c -> assertStackCells(
+                    swept,
+                    c.screen(EditorScreen.class)
+                        .viewport()
+                        .stackPreview()))
             .resizeWindow(1920, 1080)
             .server("snapshot before revolving", () -> before.set(stackCells(helper)))
             .key(Keyboard.KEY_RETURN, '\r')

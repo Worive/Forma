@@ -29,6 +29,38 @@ public class RevolveTest {
     }
 
     @Test
+    public void uprightCopiesStepAlongTheAxleAndTurnWithTheEditor() {
+        BlockPos top = at(0, 68, 0);
+        var x = Revolve.Axis.X.landings(cells(top), PIVOT, false, 3, 1, 360);
+        var z = Revolve.Axis.Z.landings(cells(top), PIVOT, false, 3, -1, 360);
+        assertEquals(new Landing(top, 1), x.get(at(1, 64, 4)));
+        assertEquals(new Landing(top, 2), x.get(at(2, 60, 0)));
+        assertEquals(new Landing(top, 1), z.get(at(-4, 64, -1)));
+        assertEquals(new Landing(top, 3), z.get(at(4, 64, -3)));
+        assertEquals(BlockTransform.NONE.rotated(0, 1), Revolve.Axis.X.transform(1));
+        assertEquals(BlockTransform.NONE.rotated(2, 1), Revolve.Axis.Z.transform(1));
+    }
+
+    @Test
+    public void uprightSweepsRespectPivotArcAndSourceExclusion() {
+        BlockPos top = at(2, 68, 0);
+        var arc = Revolve.Axis.X.landings(cells(top), PIVOT, true, 1, 0, 90);
+        assertEquals(new Landing(top, 1), arc.get(at(2, 64, 4)));
+        assertFalse(arc.containsKey(at(2, 60, 0)));
+        assertFalse(arc.containsKey(top));
+        var wheel = Revolve.Axis.Z.landings(cells(at(0, 68, 2)), PIVOT, true, 1, 0, 360);
+        assertTrue(wheel.containsKey(at(-4, 64, 2)));
+        assertTrue(wheel.containsKey(at(0, 60, 2)));
+        assertTrue(
+            wheel.keySet()
+                .stream()
+                .allMatch(pos -> pos.z == PIVOT.z + 2));
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> Revolve.Axis.Z.landings(cells(at(0, 500, 0)), PIVOT, true, 1, 0, 360));
+    }
+
+    @Test
     public void quarterTurnCopiesLandClockwiseSeenFromAbove() {
         Map<BlockPos, Landing> landed = Revolve.copies(cells(at(3, 64, 0)), PIVOT, 3, 0);
         // East, then south, west, and north.

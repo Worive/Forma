@@ -19,6 +19,7 @@ import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Distort;
 import com.worive.forma.common.core.Expression;
+import com.worive.forma.common.core.Revolve;
 import com.worive.forma.common.core.Scatter;
 import com.worive.forma.common.core.Symmetry;
 import com.worive.forma.common.core.Terrain;
@@ -214,7 +215,7 @@ public final class EditCodec {
                     ordinal(value.entities());
                 }
                 case BuildRequest.StackAround value -> {
-                    out.writeByte(21);
+                    out.writeByte(value.axis() == Revolve.Axis.Y ? 21 : 55);
                     list(value.selection(), this::box);
                     pos(value.pivot());
                     out.writeBoolean(value.sweep());
@@ -223,6 +224,7 @@ public final class EditCodec {
                     out.writeInt(value.degrees());
                     out.writeBoolean(value.skipAir());
                     ordinal(value.blockEntities());
+                    if (value.axis() != Revolve.Axis.Y) ordinal(value.axis());
                 }
                 case BuildRequest.Move value -> {
                     out.writeByte(22);
@@ -675,7 +677,7 @@ public final class EditCodec {
                         ordinal(BuildRequest.BlockEntities.values()),
                         ordinal(BuildRequest.Entities.values()),
                         tag == 34);
-                    case 21 -> new BuildRequest.StackAround(
+                    case 21, 55 -> new BuildRequest.StackAround(
                         list(this::box),
                         pos(),
                         in.readBoolean(),
@@ -683,7 +685,8 @@ public final class EditCodec {
                         in.readInt(),
                         in.readInt(),
                         in.readBoolean(),
-                        ordinal(BuildRequest.BlockEntities.values()));
+                        ordinal(BuildRequest.BlockEntities.values()),
+                        tag == 21 ? Revolve.Axis.Y : ordinal(Revolve.Axis.values()));
                     case 22 -> new BuildRequest.Move(
                         list(this::box),
                         pos(),

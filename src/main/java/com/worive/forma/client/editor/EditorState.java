@@ -39,6 +39,7 @@ import com.worive.forma.common.core.Expression;
 import com.worive.forma.common.core.PathCopies;
 import com.worive.forma.common.core.PathDeck;
 import com.worive.forma.common.core.PathSurface;
+import com.worive.forma.common.core.Revolve;
 import com.worive.forma.common.core.Selection;
 import com.worive.forma.common.core.SelectionShapes;
 import com.worive.forma.common.core.Shape;
@@ -634,6 +635,7 @@ public final class EditorState {
     public StackMode stackMode = StackMode.LINE;
     /** The block the axis of rotated copies and revolves runs through, client-only until the stack is applied. */
     public BlockPos stackPivot;
+    public Revolve.Axis stackAxis = Revolve.Axis.Y;
     public int stackRise;
     public int revolveDegrees = 360;
     public String stackPreviewProblem = "";
@@ -1916,7 +1918,8 @@ public final class EditorState {
             stackRise,
             revolveDegrees,
             stackSkipAir,
-            blockEntities);
+            blockEntities,
+            stackAxis);
     }
 
     /** Preserve the final copy's minimum corner when the copy count changes. */
