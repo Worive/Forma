@@ -30,6 +30,37 @@ public class SharedSectionTest {
     }
 
     @Test
+    public void shareAndResizeAThreeFloorModuleWithItsOwnRoof() {
+        List<BlockClipboard.Cell> cells = new java.util.ArrayList<>();
+        for (int y = 0; y <= 4; y++)
+            cells.add(new BlockClipboard.Cell(new BlockPos(0, y, 0), y == 0 || y == 4 ? wool.block() : glass.block()));
+        cells.add(new BlockClipboard.Cell(new BlockPos(1, 3, 0), wool.block()));
+        source.setSection(
+            new BuildSection(new BlockClipboard(new BlockPos(1, 4, 0), cells)).withRole(glass.block(), "Windows"));
+        source.shapeRepeat = new ShapeRepeat(3, ShapeRepeat.Direction.UP, 0).ends(1, 1);
+        String code = SharedSection.copy(source);
+        SharedSection.preview(code, zero, List.of(glass, wool), 256, recipient, () -> recipient.tool(Tool.SHAPE));
+        assertEquals(source.shapeRepeat, recipient.shapeRepeat);
+        assertEquals(
+            "Windows",
+            recipient.section()
+                .roles()
+                .get(glass.block()));
+        recipient.shapeRepeat = recipient.shapeRepeat.resized(2);
+        var placed = recipient.sectionCells(zero, 256);
+        assertEquals(10, placed.size());
+        for (int y : new int[] { 3, 6 }) assertEquals(wool.block(), placed.get(new BlockPos(1, y, 0)));
+        assertEquals(wool.block(), placed.get(new BlockPos(0, 7, 0)));
+        assertEquals(3, source.shapeRepeat.count());
+        assertTrue(
+            recipient.shapeRepeat.directed(ShapeRepeat.Direction.DOWN)
+                .fixedEnds());
+        assertFalse(
+            recipient.shapeRepeat.directed(ShapeRepeat.Direction.EAST)
+                .fixedEnds());
+    }
+
+    @Test
     public void transfersAnIndependentGroupAtTheRecipientsAnchor() {
         String code = SharedSection.copy(source);
         source.shapePin = zero;

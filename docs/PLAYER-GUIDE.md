@@ -137,6 +137,10 @@ Your clipboard stays intact. The group saves a snapshot, so later edits to the s
 
 Choose up to 8,192 ordinary blocks available in the palette. Complex sections can exceed the save limit. Remove entities and blocks with stored data first. Turn off masks, symmetry and settling. Sections keep their orientation.
 
+**Repeat floors under one roof.** Select a foundation, three floors with a balcony on the third, and a roof. Choose **Edit → Repeat selection…**, set the direction to **Up** and choose **Keep ends**. Set **Bottom** and **Top** to the thickness of the foundation and roof in blocks. With **Repeat** at 3, you get nine floors, three balconies and one roof. Set either thickness to zero to repeat that end too. A gap separates the repeated parts only.
+
+The same technique works horizontally for a wall between two pillars. Keep ends appears on sections at least three blocks long along the chosen axis. Changing to a different axis clears the fixed ends. **Leave opening** and **Detach bay** apply to whole repeated sections. To return to those controls, turn off **Keep ends**.
+
 Choose **Names** and label each original material, for example Frame or Glass. Choose **Done** to return to replacements. If you give two roles the same block, you can still change them separately later. Apply a rename to save it even when the blocks stay the same. Undo restores the previous names.
 
 To share an open section, choose **Schematics → Copy section code** and send the text. The other builder selects the destination and chooses **Schematics → Preview section code**. The preview starts at the minimum corner of the active box. It includes names, replacements and spacing. The copy has no link to the original build.

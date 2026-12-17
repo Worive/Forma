@@ -44,6 +44,7 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
 
     static final String PREFIX = "S1:";
     private static final String SUBSTITUTED = "S2:";
+    private static final String ENDS = "S4:";
     private static final String NAMED = "S3:";
     private static final int MAX_CELLS = BuildSection.MAX_BLOCKS;
     private static final int MAX_BYTES = 256 * 1024;
@@ -67,6 +68,7 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
             || source.region.isEmpty()
             || source.region.size() > MAX_CELLS) return false;
         BlockPos extent = source.extent;
+        if ((long) repeat.low() + repeat.high() > repeat.coordinate(extent)) return false;
         if (!inside(extent, new BlockPos(59999999, 4095, 59999999))) return false;
         for (Cuboid box : source.region) {
             if (box == null || !inside(box.min, extent) || !inside(box.max, extent)) return false;
@@ -92,7 +94,9 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
     }
 
     static boolean matches(String text) {
-        return text != null && (text.startsWith(PREFIX) || text.startsWith(SUBSTITUTED) || text.startsWith(NAMED));
+        return text != null && (text.startsWith(PREFIX) || text.startsWith(SUBSTITUTED)
+            || text.startsWith(NAMED)
+            || text.startsWith(ENDS));
     }
 
     private static boolean inside(BlockPos pos, BlockPos extent) {
@@ -116,6 +120,10 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
                     .name());
             out.writeInt(repeat.gap());
             out.writeInt(repeat.opening());
+            if (repeat.fixedEnds()) {
+                out.writeInt(repeat.low());
+                out.writeInt(repeat.high());
+            }
             out.writeShort(source.region.size());
             for (Cuboid box : source.region) {
                 write(out, box.cornerA);
@@ -136,7 +144,7 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
                 } else out.writeShort(index);
                 if (out.size() > MAX_BYTES || bytes.size() > BuildRequest.PlaceShape.MAX_RECIPE) return "";
             }
-            if (!substitutions.isEmpty() || !roles.isEmpty()) {
+            if (repeat.fixedEnds() || !substitutions.isEmpty() || !roles.isEmpty()) {
                 // S2 appends replacements in original palette order, keeping merges and swaps reversible.
                 if (!palette.keySet()
                     .containsAll(substitutions.keySet())) return "";
@@ -149,7 +157,7 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
                     if (out.size() > MAX_BYTES) return "";
                 }
             }
-            if (!roles.isEmpty()) {
+            if (repeat.fixedEnds() || !roles.isEmpty()) {
                 // S3 retains the S2 table (possibly empty), then names original palette entries.
                 if (!palette.keySet()
                     .containsAll(roles.keySet())) return "";
@@ -165,7 +173,8 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
         } catch (IOException invalid) {
             return "";
         }
-        String prefix = !roles.isEmpty() ? NAMED : substitutions.isEmpty() ? PREFIX : SUBSTITUTED;
+        String prefix = repeat.fixedEnds() ? ENDS
+            : !roles.isEmpty() ? NAMED : substitutions.isEmpty() ? PREFIX : SUBSTITUTED;
         String text = prefix + Base64.getEncoder()
             .encodeToString(bytes.toByteArray());
         return text.length() <= BuildRequest.PlaceShape.MAX_RECIPE ? text : "";
@@ -192,6 +201,11 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
                 ShapeRepeat.Direction.valueOf(in.readUTF()),
                 in.readInt(),
                 in.readInt());
+            boolean ends = text.startsWith(ENDS);
+            if (ends) {
+                repeat = repeat.ends(in.readInt(), in.readInt());
+                if (!repeat.fixedEnds()) return null;
+            }
             int boxes = in.readUnsignedShort();
             if (boxes == 0 || boxes > MAX_CELLS) return null;
             List<Cuboid> region = new ArrayList<>(boxes);
@@ -209,7 +223,7 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
                 cells.add(new BlockClipboard.Cell(offset, palette.get(index)));
             }
             Map<BlockVariant, BlockVariant> substitutions = new LinkedHashMap<>();
-            boolean named = text.startsWith(NAMED);
+            boolean named = ends || text.startsWith(NAMED);
             if (named || text.startsWith(SUBSTITUTED)) {
                 int size = in.readUnsignedShort();
                 if (!named && size == 0 || size > palette.size() || new HashSet<>(palette).size() != palette.size())
@@ -225,7 +239,7 @@ record SectionRecipe(BlockClipboard source, BlockPos pin, ShapeRepeat repeat,
             Map<BlockVariant, String> roles = new LinkedHashMap<>();
             if (named) {
                 int size = in.readUnsignedShort();
-                if (size == 0 || size > palette.size()) return null;
+                if (!ends && size == 0 || size > palette.size()) return null;
                 int previous = -1;
                 for (int i = 0; i < size; i++) {
                     int index = in.readUnsignedShort();

@@ -2673,14 +2673,13 @@ public final class WorldViewport {
 
     private void drawSectionHighlight() {
         if (highlighted != shapeGhost || !state.sectionHighlight.equals(highlightedSource)) {
-            // BuildSection.cells retains clipboard order in every occupied bay, including after a merge.
-            var template = previewSection.source().cells;
             Map<BlockPos, BlockVariant> cells = new HashMap<>();
-            int index = 0;
-            for (var entry : shapeGhost.entrySet()) {
-                if (template.get(index++ % template.size()).block.equals(state.sectionHighlight))
-                    cells.put(entry.getKey(), entry.getValue());
-            }
+            previewSection.visit(
+                shapePoint,
+                previewRepeat,
+                (pos, original) -> {
+                    if (original.equals(state.sectionHighlight)) cells.put(pos, shapeGhost.get(pos));
+                });
             roleHighlight.invalidate();
             roleHighlight.prepare(new TargetPreview.Changes(cells, Set.of(), cells.keySet()), null, false);
             highlighted = shapeGhost;

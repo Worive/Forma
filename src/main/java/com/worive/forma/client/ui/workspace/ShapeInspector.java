@@ -87,7 +87,8 @@ final class ShapeInspector extends Widget {
     private final NumberSlider repeat;
     private final Choice<Direction> direction;
     private final NumberSlider gap;
-    private final Button leaveOpening;
+    private final Button leaveOpening, keepEnds;
+    private final NumberSlider lowEnd, highEnd;
     private final Button detach;
     private final NumberSlider detachNumber;
     private final NumberSlider bay;
@@ -335,11 +336,7 @@ final class ShapeInspector extends Widget {
         direction = new Choice<>(
             Direction.values(),
             () -> state.shapeRepeat.direction(),
-            value -> state.shapeRepeat = new ShapeRepeat(
-                state.shapeRepeat.count(),
-                value,
-                state.shapeRepeat.gap(),
-                state.shapeRepeat.opening()),
+            value -> { state.shapeRepeat = state.shapeRepeat.directed(value); },
             "Build from the pin along this world axis");
         gap = add(
             new NumberSlider(
@@ -350,8 +347,32 @@ final class ShapeInspector extends Widget {
                     state.shapeRepeat.count(),
                     state.shapeRepeat.direction(),
                     value,
-                    state.shapeRepeat.opening()),
+                    state.shapeRepeat.opening(),
+                    state.shapeRepeat.low(),
+                    state.shapeRepeat.high()),
                 false));
+        keepEnds = add(new Button("Keep ends", null, () -> {
+            ShapeRepeat group = state.shapeRepeat;
+            state.shapeRepeat = group.fixedEnds() ? group.ends(0, 0) : group.ends(1, 1);
+        }));
+        keepEnds.active = () -> state.shapeRepeat.fixedEnds();
+        keepEnds.centerLabel = true;
+        keepEnds.help = "Repeat only the middle. Keep the outside layers once, like a foundation and roof.";
+        lowEnd = add(
+            new NumberSlider(
+                0,
+                1,
+                () -> state.shapeRepeat.low(),
+                n -> state.shapeRepeat = state.shapeRepeat.ends(n, state.shapeRepeat.high()),
+                false));
+        highEnd = add(
+            new NumberSlider(
+                0,
+                1,
+                () -> state.shapeRepeat.high(),
+                n -> state.shapeRepeat = state.shapeRepeat.ends(state.shapeRepeat.low(), n),
+                false));
+        lowEnd.help = highEnd.help = "Layers to keep once, in blocks. Set zero to repeat this end too.";
         detach = add(new Button("Detach bay…", null, () -> state.detachBay(state.suggestedBay())));
         detach.centerLabel = true;
         detach.help = "Keep one bay in place so you can edit its blocks independently.";
@@ -554,10 +575,18 @@ final class ShapeInspector extends Widget {
             .arched() ? "Arch ring" : state.shape.type() == Type.DOOR_WALL ? "Lintel" : "Sill & lintel";
     }
 
+    private int endLimit() {
+        return state.shapeRepeat.coordinate(
+            state.section()
+                .source().extent);
+    }
+
     private int sectionHeight() {
         return sectionMaterials.height() + SECTION
             + STEP
-            + ((state.shapeRepeat.active() ? 3 : 1) + (state.detachable() ? 1 : 0)) * STEP;
+            + ((state.shapeRepeat.active() ? 3 : 1)
+                + (state.shapeRepeat.active() && state.shapeRepeat.fixedEnds() ? 2 : 0)
+                + (state.detachable() ? 1 : 0)) * STEP;
     }
 
     int contentHeight() {
@@ -584,6 +613,7 @@ final class ShapeInspector extends Widget {
             return;
         }
 
+        keepEnds.visible = lowEnd.visible = highEnd.visible = false;
         sectionMaterials.visible = false;
         trim.visible = resetTrim.visible = state.supportsTrim();
         detach.visible = detachNumber.visible = false;
@@ -778,7 +808,14 @@ final class ShapeInspector extends Widget {
         leaveOpening.help = section ? "Skip one section. Turn off to fill that bay again."
             : "Skip one shape for a doorway or custom detail. Turn off to fill that bay again.";
         direction.button.visible = gap.visible = state.shapeRepeat.active();
-        leaveOpening.visible = gap.visible;
+        ShapeRepeat group = state.shapeRepeat;
+        keepEnds.visible = section && state.editingSection()
+            && gap.visible
+            && group.opening() == 0
+            && state.detachedBounds() == null
+            && (group.fixedEnds() || endLimit() >= 2);
+        lowEnd.visible = highEnd.visible = keepEnds.visible && group.fixedEnds();
+        leaveOpening.visible = gap.visible && !group.fixedEnds();
         bay.visible = gap.visible && state.shapeRepeat.opening() != 0;
         if (bay.visible) bay.rangeTo(state.shapeRepeat.count());
         if (!gap.visible) direction.menu.visible = false;
@@ -789,9 +826,25 @@ final class ShapeInspector extends Widget {
             direction.layout(new Rect(x, next, width - 120, ROW), viewport, null);
             next += step;
             int buttonWidth = bay.visible ? Math.min(125, width - 90) : width;
+            if (keepEnds.visible) {
+                buttonWidth = (width - 4) / 2;
+                int left = lowEnd.visible ? 0 : buttonWidth + 4;
+                keepEnds.bounds = new Rect(x + left, next, width - left, ROW);
+            }
             leaveOpening.bounds = new Rect(x, next, buttonWidth, ROW);
             bay.bounds = new Rect(x + buttonWidth + 4, next, width - buttonWidth - 4, ROW);
             next += step;
+            if (lowEnd.visible) {
+                int maxLow = endLimit() - group.high(), maxHigh = endLimit() - group.low();
+                lowEnd.rangeTo(Math.max(1, maxLow));
+                highEnd.rangeTo(Math.max(1, maxHigh));
+                lowEnd.enabled = () -> maxLow > 0;
+                highEnd.enabled = () -> maxHigh > 0;
+                lowEnd.bounds = new Rect(x + LABEL_WIDTH, next, width - LABEL_WIDTH, ROW);
+                next += step;
+                highEnd.bounds = new Rect(x + LABEL_WIDTH, next, width - LABEL_WIDTH, ROW);
+                next += step;
+            }
         }
         detach.visible = state.detachable();
         if (detach.visible) {
@@ -909,6 +962,19 @@ final class ShapeInspector extends Widget {
 
     private void drawRepeat(Paint paint) {
         label(paint, "Repeat", bounds.x, repeat.bounds);
+        if (lowEnd.visible) {
+            Direction axis = state.shapeRepeat.direction();
+            label(paint, switch (axis) {
+                case UP, DOWN -> "Bottom";
+                case WEST, EAST -> "West";
+                default -> "North";
+            }, bounds.x, lowEnd.bounds);
+            label(paint, switch (axis) {
+                case UP, DOWN -> "Top";
+                case WEST, EAST -> "East";
+                default -> "South";
+            }, bounds.x, highEnd.bounds);
+        }
         if (gap.visible) paint
             .label("Gap", new Rect(gap.bounds.x - 42, gap.bounds.y, 42, ROW), Theme.MUTED, Face.BODY, Align.CENTER);
     }

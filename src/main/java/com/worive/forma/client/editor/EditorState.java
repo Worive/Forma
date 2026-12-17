@@ -1388,7 +1388,7 @@ public final class EditorState {
     }
 
     public int bayAt(BlockPos point) {
-        if (point == null || pathMode || shapePin == null || !shapeRepeat.active()) return 0;
+        if (point == null || pathMode || shapePin == null || !shapeRepeat.active() || shapeRepeat.fixedEnds()) return 0;
         return shapeRepeat.bayAt(firstBay(), point);
     }
 
@@ -1399,6 +1399,9 @@ public final class EditorState {
 
     public boolean detachable() {
         return revisingShape && reopened != null
+            && !shapeRepeat.fixedEnds()
+            && !reopened.repeat()
+                .fixedEnds()
             && detached == null
             && !pathMode
             && reopened.repeat()
@@ -1605,7 +1608,8 @@ public final class EditorState {
         if (detaching() && !detachProblem().isEmpty()) return detachProblem();
         if (editingSection()) {
             if (!shapeTurn.identity()) return "Custom sections cannot rotate";
-            if (section.source().cells.size() > BuildRequest.PlaceShape.MAX_REVISION_CELLS / shapeRepeat.occupied())
+            if (!section.validEnds(shapeRepeat)) return "Leave at least one block in the repeating middle";
+            if (section.total(shapeRepeat, null) > BuildRequest.PlaceShape.MAX_REVISION_CELLS)
                 return "Reduce group to 131,072 blocks";
             if (pin != null && groupCells(pin, height) == null)
                 return groupGeometry.variants == null ? "Group outside world · Move or shorten"

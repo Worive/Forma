@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import com.worive.forma.common.core.BlockClipboard.Cell;
 
@@ -134,9 +135,30 @@ public final class BuildSection {
         return this.substitutions.equals(next) ? this : new BuildSection(this, next, roles);
     }
 
+    private boolean middle(Cell cell, ShapeRepeat repeat) {
+        int n = repeat.coordinate(cell.offset);
+        return n >= repeat.low() && n <= repeat.coordinate(source.extent) - repeat.high();
+    }
+
+    public boolean validEnds(ShapeRepeat repeat) {
+        return !repeat.fixedEnds()
+            || (long) repeat.low() + repeat.high() <= repeat.coordinate(source.extent) && source.cells.stream()
+                .anyMatch(cell -> middle(cell, repeat));
+    }
+
+    /** Null counts all materials. Each end contributes once, even when both use the same material. */
+    public long total(ShapeRepeat repeat, BlockVariant variant) {
+        int base = variant == null ? source.cells.size() : counts.getOrDefault(variant, 0);
+        if (!repeat.fixedEnds()) return (long) base * repeat.occupied();
+        int copies = 0;
+        for (Cell cell : source.cells)
+            if ((variant == null || variant.equals(cell.block)) && middle(cell, repeat)) copies++;
+        return base + (long) copies * (repeat.count() - 1);
+    }
+
     private BlockPos origin(BlockPos pin, ShapeRepeat repeat, int index) {
         BlockPos e = source.extent;
-        long spacing = 1L + repeat.gap();
+        long spacing = 1L + repeat.gap() - repeat.low() - repeat.high();
         long x = pin.x, y = pin.y, z = pin.z;
         switch (repeat.direction()) {
             case EAST -> x += index * (e.x + spacing);
@@ -164,9 +186,35 @@ public final class BuildSection {
         }
     }
 
-    /** Returns the complete row in bay and clipboard order, or null if it exceeds world or edit limits. */
+    /** Visit a validated preview in source order. Keep the two outside faces on the ends of the run. */
+    public void visit(BlockPos pin, ShapeRepeat repeat, BiConsumer<BlockPos, BlockVariant> action) {
+        List<Cell> body = source.cells;
+        if (repeat.fixedEnds()) {
+            boolean forward = switch (repeat.direction()) {
+                case EAST, UP, SOUTH -> true;
+                default -> false;
+            };
+            BlockPos far = origin(pin, repeat, repeat.count() - 1);
+            body = new ArrayList<>();
+            for (Cell cell : source.cells) {
+                if (middle(cell, repeat)) body.add(cell);
+                else {
+                    boolean low = repeat.coordinate(cell.offset) < repeat.low();
+                    action.accept((low == forward ? pin : far).add(cell.offset), cell.block);
+                }
+            }
+        }
+        for (int i = 0; i < repeat.count(); i++) {
+            if (i + 1 == repeat.opening()) continue;
+            BlockPos base = origin(pin, repeat, i);
+            for (Cell cell : body) action.accept(base.add(cell.offset), cell.block);
+        }
+    }
+
+    /** Returns the complete group with fixed ends first, or null if it exceeds world or edit limits. */
     public Map<BlockPos, BlockVariant> cells(BlockPos pin, ShapeRepeat repeat, int height, int limit) {
-        if (source.cells.size() > limit / repeat.occupied() || pin.x < -EDGE
+        if (!validEnds(repeat) || total(repeat, null) > limit
+            || pin.x < -EDGE
             || pin.x >= EDGE
             || pin.z < -EDGE
             || pin.z >= EDGE
@@ -181,11 +229,7 @@ public final class BuildSection {
             || box.max.y >= height) return null;
 
         Map<BlockPos, BlockVariant> result = new LinkedHashMap<>();
-        for (int i = 0; i < repeat.count(); i++) {
-            if (i + 1 == repeat.opening()) continue;
-            BlockPos base = origin(pin, repeat, i);
-            for (Cell cell : source.cells) result.put(base.add(cell.offset), output(cell.block));
-        }
+        visit(pin, repeat, (pos, block) -> result.put(pos, output(block)));
         return Collections.unmodifiableMap(result);
     }
 }

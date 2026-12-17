@@ -19,6 +19,7 @@ import com.worive.forma.client.ui.widget.TextField;
 import com.worive.forma.client.ui.widget.Theme;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.BuildSection;
+import com.worive.forma.common.core.ShapeRepeat;
 
 /** One row per original variant, even after two outputs become identical. */
 final class SectionMaterials extends Widget {
@@ -31,7 +32,8 @@ final class SectionMaterials extends Widget {
     private final Row[] rows = new Row[PAGE];
     private List<BlockVariant> sources = List.of();
     private BuildSection shown;
-    private int page, occupied;
+    private int page;
+    private ShapeRepeat shownRepeat;
 
     SectionMaterials(EditorState state, MaterialPalette palette, TextEdit.Clipboard clipboard) {
         this.state = state;
@@ -68,7 +70,7 @@ final class SectionMaterials extends Widget {
         if (!visible) return;
         bounds = new Rect(x, y, width, height());
         BuildSection section = state.section();
-        boolean changed = shown != section || occupied != state.shapeRepeat.occupied();
+        boolean changed = shown != section || !state.shapeRepeat.equals(shownRepeat);
         if (shown == null || shown.source() != section.source()) {
             page = 0;
             naming = false;
@@ -83,7 +85,7 @@ final class SectionMaterials extends Widget {
                         .get(a)));
         }
         shown = section;
-        occupied = state.shapeRepeat.occupied();
+        shownRepeat = state.shapeRepeat;
         reset.visible = !naming && !section.substitutions()
             .isEmpty();
         names.bounds = new Rect(x + width - 64, y, 64, 25);
@@ -192,8 +194,7 @@ final class SectionMaterials extends Widget {
                 shown.roles()
                     .getOrDefault(key, ""));
             name.help = "Name " + block + " · Leave blank to use the block name";
-            count = "×" + ((long) shown.counts()
-                .get(key) * occupied);
+            count = "×" + shown.total(shownRepeat, key);
             pick.help = "Change " + block + " across the group · " + key.registry() + " · " + key.metadata();
             if (shown.roles()
                 .containsKey(key)) pick.help += " · " + name.value() + " → " + output.name;

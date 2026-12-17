@@ -19,7 +19,7 @@ Hold right-click with **Magic Wand** to preview connected blocks. Drag to includ
 
 Point at one of your saved builds and press **G** to reopen it in place. The picked bay becomes the starting point for **Leave opening** and **Detach bay…**.
 
-Use **Schematics → Copy section code** to share a section with named materials and spacing. Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) and reopen the group later. Under **Materials**, point at a source block to highlight its copies and choose a replacement for the whole group. Detached bays keep their own blocks.
+Use **Keep ends** to repeat the middle of a section between two fixed ends. Use **Schematics → Copy section code** to share a section with named materials and spacing. Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) and reopen the group later. Under **Materials**, point at a source block to highlight its copies and choose a replacement for the whole group. Detached bays keep their own blocks.
 
 Reopen a complete group and choose **Detach bay…** to [keep a bay in place for independent editing](PLAYER-GUIDE.md#detach-a-bay-for-custom-work).
 

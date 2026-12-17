@@ -6,7 +6,33 @@ import java.util.List;
 import java.util.Set;
 
 /** A row of identical shapes. The pin belongs to the first shape and direction is in world space. */
-public record ShapeRepeat(int count, Direction direction, int gap, int opening) {
+public record ShapeRepeat(int count, Direction direction, int gap, int opening, int low, int high) {
+
+    public ShapeRepeat(int count, Direction direction, int gap, int opening) {
+        this(count, direction, gap, opening, 0, 0);
+    }
+
+    /** Fixed layers on the low and high sides of a hand-built section along the selected axis. */
+    public boolean fixedEnds() {
+        return low != 0 || high != 0;
+    }
+
+    public ShapeRepeat directed(Direction next) {
+        boolean sameAxis = next == direction || next.unit.equals(direction.unit.times(-1));
+        return new ShapeRepeat(count, next, gap, opening, sameAxis ? low : 0, sameAxis ? high : 0);
+    }
+
+    public int coordinate(BlockPos p) {
+        return switch (direction) {
+            case EAST, WEST -> p.x;
+            case UP, DOWN -> p.y;
+            case NORTH, SOUTH -> p.z;
+        };
+    }
+
+    public ShapeRepeat ends(int low, int high) {
+        return new ShapeRepeat(count, direction, gap, opening, low, high);
+    }
 
     public static final ShapeRepeat SINGLE = new ShapeRepeat(1, Direction.EAST, 0);
     public static final int MAX_GAP = Shape.MAX_SIZE;
@@ -37,6 +63,9 @@ public record ShapeRepeat(int count, Direction direction, int gap, int opening) 
             || direction == null
             || gap < 0
             || gap > MAX_GAP
+            || low < 0
+            || high < 0
+            || (low != 0 || high != 0) && opening != 0
             || opening < 0
             || opening > count
             || count == 1 && opening != 0) throw new IllegalArgumentException("Invalid shape repetition");
@@ -48,7 +77,7 @@ public record ShapeRepeat(int count, Direction direction, int gap, int opening) 
     }
 
     public ShapeRepeat resized(int slots) {
-        return new ShapeRepeat(slots, direction, gap, slots > 1 && opening <= slots ? opening : 0);
+        return new ShapeRepeat(slots, direction, gap, slots > 1 && opening <= slots ? opening : 0, low, high);
     }
 
     public int occupied() {

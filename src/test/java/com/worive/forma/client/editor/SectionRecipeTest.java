@@ -42,6 +42,25 @@ public class SectionRecipeTest {
         List.of(new Cell(ZERO, WOOL), new Cell(EXTENT, WHITE)));
 
     @Test
+    public void fixedEndsSurviveSharingWithOrWithoutNamedMaterials() {
+        var run = new ShapeRepeat(3, ShapeRepeat.Direction.UP, 1).ends(2, 3);
+        for (var names : List.of(Map.<BlockVariant, String>of(), Map.of(WOOL, "Window"))) {
+            var recipe = new SectionRecipe(PAIR, PIN, run, Map.of(WOOL, WHITE), names);
+            String code = recipe.encode();
+            assertTrue(code.startsWith("S4:"));
+            var loaded = SectionRecipe.decode(code);
+            assertEquals(run, loaded.repeat());
+            assertEquals(names, loaded.roles());
+            assertEquals(
+                WHITE,
+                loaded.substitutions()
+                    .get(WOOL));
+            assertEquals(code, loaded.encode());
+            assertNull(SectionRecipe.decode(code.replace("S4:", "S3:")));
+        }
+    }
+
+    @Test
     public void mergesAndSwapsKeepOriginalVariantsAndEncodeInPaletteOrder() {
         String plain = encode(PAIR);
         assertTrue(SectionRecipe.matches(plain));

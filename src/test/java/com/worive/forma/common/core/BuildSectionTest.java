@@ -29,6 +29,53 @@ public class BuildSectionTest {
         new BlockClipboard(EXTENT, List.of(STONE, AIR, ACCENT)));
 
     @Test
+    public void fixedEndsFrameTheRepeatedMiddleAlongAllSixDirections() {
+        for (Direction direction : Direction.values()) {
+            ShapeRepeat group = new ShapeRepeat(3, direction, 1).ends(1, 1);
+            BlockPos axis = switch (direction) {
+                case UP, DOWN -> new BlockPos(0, 1, 0);
+                case WEST, EAST -> new BlockPos(1, 0, 0);
+                case NORTH, SOUTH -> new BlockPos(0, 0, 1);
+            };
+            var span = axis.times(3);
+            BuildSection part = new BuildSection(
+                new BlockClipboard(
+                    span,
+                    List.of(STONE, new Cell(axis, WOOL), new Cell(axis.times(2), WOOL), new Cell(span, STONE.block))));
+            var placed = part.cells(PIN, group, 256, 8);
+            boolean backwards = direction == Direction.WEST || direction == Direction.DOWN
+                || direction == Direction.NORTH;
+            BlockPos first = backwards ? PIN.add(axis.times(-6)) : PIN;
+            assertEquals(8, placed.size());
+            assertEquals(2, part.total(group, STONE.block));
+            assertEquals(6, part.total(group, WOOL));
+            assertEquals(first, part.bounds(PIN, group).min);
+            assertEquals(first.add(axis.times(9)), part.bounds(PIN, group).max);
+            for (int j = 0; j <= 9; j++) {
+                BlockVariant expected = j == 0 || j == 9 ? STONE.block : j == 3 || j == 6 ? null : WOOL;
+                assertEquals(expected, placed.get(first.add(axis.times(j))));
+            }
+            assertNull(part.cells(PIN, group, 256, 7));
+            assertEquals(
+                4,
+                part.cells(PIN, group.resized(1), 256, 4)
+                    .size());
+            assertNull(part.cells(PIN, group.ends(3, 1), 256, 8));
+        }
+    }
+
+    @Test
+    public void emptyMiddleIsRejectedAndAnOpeningCannotConsumeTheEnds() {
+        ShapeRepeat repeat = new ShapeRepeat(3, Direction.UP, 0);
+        assertNull(SECTION.cells(PIN, repeat.ends(1, 1), 256, 100));
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> repeat.withOpening(2)
+                .ends(1, 1));
+        assertThrows(IllegalArgumentException.class, () -> repeat.ends(-1, 0));
+    }
+
+    @Test
     public void countsOriginalVariantsOncePerBayInClipboardOrder() {
         BlockVariant white = new BlockVariant("minecraft:wool", 0);
         BuildSection section = new BuildSection(

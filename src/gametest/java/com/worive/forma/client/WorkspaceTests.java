@@ -6229,6 +6229,98 @@ public final class WorkspaceTests {
             .succeed();
     }
 
+    @GameTest(timeoutTicks = 1500)
+    public static void repeatMiddle(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        BlockPos start = platform.at(0, 2);
+        Cuboid region = new Cuboid(start, start.add(new BlockPos(5, 10, 1)));
+        helper.afterTest(
+            () -> {
+                for (BlockPos pos : region) helper.getWorld()
+                    .setBlockToAir(pos.x, pos.y, pos.z);
+            });
+        for (int x = 0; x < 3; x++) {
+            helper.setBlock(x, 1, 2, Blocks.stonebrick);
+            for (int y = 2; y <= 4; y++) helper.setBlock(x, y, 2, x == 1 ? Blocks.glass : Blocks.brick_block);
+            helper.setBlock(x, 4, 3, Blocks.planks);
+            helper.setBlock(x, 5, 2, Blocks.gold_block);
+        }
+        lookingDownAtPlatform(helper).client("select the whole facade", c -> {
+            var screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.BOX);
+            var state = state(screen);
+            state.selection.commit(new Cuboid(start, start.add(new BlockPos(2, 4, 1))), false);
+            c.afterTest(() -> {
+                state.clearShape();
+                state.selection.clear();
+            });
+        })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Repeat selection…"))
+            .awaitClient("repeat three floors vertically", c -> {
+                var screen = c.screen(EditorScreen.class);
+                var state = state(screen);
+                if (!state.editingSection()) throw new AssertionError("Waiting for capture");
+                state.shapeRepeat = new ShapeRepeat(3, ShapeRepeat.Direction.UP, 0);
+                camera(screen).lookAlong(154, 12);
+                camera(screen).frame(List.of(region), null);
+            })
+            .click(FormaUi.label("Keep ends"))
+            .awaitClient("one base and one cap", c -> {
+                var state = state(c.screen(EditorScreen.class));
+                if (state.affected != 42 || !state.shapeRepeat.fixedEnds())
+                    throw new AssertionError("Preview " + state.affected);
+            })
+            .capture("tower-middle")
+            .click(FormaUi.label("Place group"))
+            .awaitServer("three balconies, one roof", () -> {
+                helper.assertBlockPresent(Blocks.stonebrick, 4, 1, 2);
+                for (int y = 2; y <= 10; y++) {
+                    helper.assertBlockPresent(Blocks.glass, 4, y, 2);
+                    helper.assertBlockPresent(y % 3 == 1 ? Blocks.planks : Blocks.air, 4, y, 3);
+                }
+                helper.assertBlockPresent(Blocks.gold_block, 4, 11, 2);
+            })
+            .awaitClient("placement confirmed", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (state(screen).editingSection() || screen.builds()
+                    .busy()) throw new AssertionError("Waiting for placement");
+                workspace(screen).selectTool(Tool.BOX);
+                state(screen).selection.clear();
+            })
+            .click(FormaUi.label("Edit"))
+            .click(FormaUi.label("Saved builds…"))
+            .click(FormaUi.label("Reopen"))
+            .awaitClient("shorten the saved tower", c -> {
+                var state = state(c.screen(EditorScreen.class));
+                if (!state.revisingShape || !state.shapeRepeat.fixedEnds()) throw new AssertionError("Lost ends");
+                state.shapeRepeat = state.shapeRepeat.resized(2);
+            })
+            .awaitClient(
+                "two modules",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).affected != 30)
+                        throw new AssertionError("Waiting for preview");
+                })
+            .awaitClient(
+                "old roof hidden in the settled preview",
+                c -> assertHidden(start.add(new BlockPos(4, 10, 0)), true))
+            .capture("tower-shorter")
+            .click(FormaUi.label("Apply revision"))
+            .awaitServer("roof moves down", () -> {
+                helper.assertBlockPresent(Blocks.gold_block, 4, 8, 2);
+                helper.assertBlockPresent(Blocks.air, 4, 11, 2);
+                helper.assertBlockPresent(Blocks.air, 4, 10, 3);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo restores the taller tower", () -> {
+                helper.assertBlockPresent(Blocks.gold_block, 4, 11, 2);
+                helper.assertBlockPresent(Blocks.glass, 4, 8, 2);
+                helper.assertBlockPresent(Blocks.planks, 4, 10, 3);
+            })
+            .succeed();
+    }
+
     @GameTest(timeoutTicks = 1200)
     public static void repeatSelection(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);
