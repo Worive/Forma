@@ -1,0 +1,261 @@
+package com.worive.forma.client.ui.workspace;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+
+import com.worive.forma.client.editor.EditorState;
+import com.worive.forma.client.ui.core.Input;
+import com.worive.forma.client.ui.core.Paint;
+import com.worive.forma.client.ui.core.Paint.Align;
+import com.worive.forma.client.ui.core.Paint.Face;
+import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.TextEdit;
+import com.worive.forma.client.ui.core.Widget;
+import com.worive.forma.client.ui.widget.Button;
+import com.worive.forma.client.ui.widget.Icon;
+import com.worive.forma.client.ui.widget.TextField;
+import com.worive.forma.client.ui.widget.Theme;
+import com.worive.forma.client.ui.workspace.FormulaStack.Operation;
+import com.worive.forma.client.ui.workspace.FormulaStack.Step;
+import com.worive.forma.common.core.Expression;
+
+/** Generate-only edits. The expression remains the single source for preview, placement and presets. */
+final class FormulaOperations extends Widget {
+
+    private static final String[] EXAMPLES = { "y>=0", "x^2+z^2<0.16", "abs(y)<0.2", "sin(x*12)>0", "x>z" };
+    private final EditorState state;
+    private final TextField expression;
+    private final Deque<String> undo = new ArrayDeque<>();
+    private final Deque<String> redo = new ArrayDeque<>();
+    private final Button back;
+    private final Button forward;
+    private final Button example;
+    private final TextField test;
+    private final Button[] actions = new Button[Operation.values().length];
+    private final List<Row> rows = new ArrayList<>();
+    private int selected = -1;
+    private int exampleIndex;
+    private String source;
+    private FormulaStack stack;
+    private boolean typing;
+
+    FormulaOperations(EditorState state, TextField expression, Input input, TextEdit.Clipboard clipboard) {
+        this.state = state;
+        this.expression = expression;
+        back = icon(Icon.UNDO, "Undo formula edit", () -> restore(undo, redo));
+        forward = icon(Icon.REDO, "Redo formula edit", () -> restore(redo, undo));
+        back.enabled = () -> !undo.isEmpty();
+        forward.enabled = () -> !redo.isEmpty();
+        example = add(new Button("Example", null, () -> {
+            if (selected < 0) exampleIndex = (exampleIndex + 1) % EXAMPLES.length;
+            selected = -1;
+            testExample();
+        }));
+        example.label = () -> selected < 0 ? "Example" : "Cancel";
+        example.centerLabel = true;
+        example.face = Face.SMALL;
+        test = add(
+            new TextField(
+                new TextEdit(EXAMPLES[0], Expression.MAX_LENGTH, s -> true, clipboard),
+                "New test",
+                null,
+                value -> validate(),
+                () -> {},
+                value -> validTest()));
+        test.enter = () -> input.focus(null);
+        test.help = "Test positions using x, y, z or your parameters · Choose Union, Cut or Keep to apply";
+        for (Operation op : Operation.values()) {
+            Button button = add(new Button(op.label, null, () -> change(stack.edit(selected, candidate(op)), false)));
+            button.centerLabel = true;
+            button.help = op.help;
+            button.active = () -> selected >= 0 && stack.steps()
+                .get(selected)
+                .operation() == op;
+            actions[op.ordinal()] = button;
+        }
+        sync();
+    }
+
+    private Button icon(Icon icon, String help, Runnable action) {
+        Button button = add(new Button("", icon, action));
+        button.help = help;
+        return button;
+    }
+
+    private void testExample() {
+        test.set(EXAMPLES[exampleIndex]);
+        validate();
+    }
+
+    private Step candidate(Operation op) {
+        return new Step(
+            op,
+            test.value(),
+            selected < 0 || stack.steps()
+                .get(selected)
+                .enabled());
+    }
+
+    private boolean validTest() {
+        for (Button action : actions) if (action.enabled.getAsBoolean()) return true;
+        return false;
+    }
+
+    private void validate() {
+        for (Operation op : Operation.values()) {
+            String problem = stack.problem(selected, candidate(op));
+            Button button = actions[op.ordinal()];
+            button.enabled = problem::isEmpty;
+            button.disabledHelp = () -> problem;
+        }
+    }
+
+    private void sync() {
+        if (state.generateExpression.equals(source)) return;
+        // A preset loaded outside the inspector starts its own history.
+        undo.clear();
+        redo.clear();
+        typing = false;
+        read(state.generateExpression);
+    }
+
+    private void read(String value) {
+        source = value;
+        stack = FormulaStack.read(value);
+        selected = -1;
+        validate();
+        for (Row row : rows) row.refresh();
+    }
+
+    void typed(String value) {
+        change(value, typing);
+        typing = true;
+    }
+
+    void finishTyping() {
+        typing = false;
+    }
+
+    void change(String value, boolean continuing) {
+        sync();
+        if (source.equals(value)) return;
+        if (!continuing || undo.isEmpty()) {
+            if (undo.size() == 64) undo.removeLast();
+            undo.push(source);
+        }
+        redo.clear();
+        write(value);
+    }
+
+    private void restore(Deque<String> from, Deque<String> to) {
+        to.push(source);
+        write(from.pop());
+    }
+
+    private void write(String value) {
+        state.generateExpression = value;
+        if (!expression.value()
+            .equals(value)) expression.set(value);
+        read(value);
+    }
+
+    boolean editing(Input input) {
+        return visible && input.focused(test);
+    }
+
+    int height() {
+        sync();
+        return 90 + 30 * stack.steps()
+            .size();
+    }
+
+    void layout(int x, int y, int width) {
+        bounds = new Rect(x, y, width, height());
+        back.bounds = new Rect(x + width - 58, y, 27, 25);
+        forward.bounds = new Rect(x + width - 28, y, 27, 25);
+        example.bounds = new Rect(x, y + 30, 66, 25);
+        example.help = selected < 0 ? "Cycle through example tests for normalized coordinates"
+            : "Return to adding a new operation";
+        test.bounds = new Rect(x + 70, y + 30, width - 70, 25);
+        for (int i = 0; i < actions.length; i++) {
+            int left = (width + 3) * i / actions.length;
+            int right = (width + 3) * (i + 1) / actions.length;
+            actions[i].bounds = new Rect(x + left, y + 60, right - left - 3, 25);
+        }
+        while (rows.size() < stack.steps()
+            .size()) rows.add(new Row(rows.size()));
+        for (int i = 0; i < rows.size(); i++) rows.get(i)
+            .layout(x, y + 90 + 30 * i, width);
+    }
+
+    @Override
+    protected void draw(Paint paint, Input input) {
+        String title = selected < 0 ? "Add operation" : "Edit operation " + (selected + 1);
+        paint.label(title, new Rect(bounds.x, bounds.y, bounds.width - 60, 25), Theme.MUTED, Face.SMALL, Align.LEFT);
+    }
+
+    private final class Row {
+
+        final int index;
+        final Button toggle;
+        final Button edit;
+        final Button up;
+        final Button down;
+        final Button remove;
+
+        Row(int index) {
+            this.index = index;
+            toggle = icon(
+                Icon.PREVIEW,
+                "Pause or resume this operation",
+                () -> change(stack.edit(index, step().toggle()), false));
+            toggle.active = () -> step().enabled();
+            toggle.disabledHelp = () -> "Shorten the formula to pause this operation";
+            edit = add(new Button("", null, () -> {
+                selected = index;
+                test.set(step().test());
+                validate();
+            }));
+            edit.label = () -> (index + 1) + "  "
+                + (step().enabled() ? "" : "Off · ")
+                + step().operation().label
+                + " · "
+                + step().test();
+            edit.help = "Edit this test or change its operation · Applied from top to bottom";
+            edit.face = Face.SMALL;
+            edit.active = () -> selected == index;
+            up = icon(Icon.UP, "Move operation up", () -> change(stack.move(index, -1), false));
+            up.enabled = () -> index > 0;
+            down = icon(Icon.DOWN, "Move operation down", () -> change(stack.move(index, 1), false));
+            down.enabled = () -> index + 1 < stack.steps()
+                .size();
+            remove = icon(Icon.CLOSE, "Remove operation", () -> change(stack.edit(index, null), false));
+            refresh();
+        }
+
+        void refresh() {
+            toggle.visible = edit.visible = up.visible = down.visible = remove.visible = index < stack.steps()
+                .size();
+            if (!toggle.visible) return;
+            boolean fits = stack.edit(index, step().toggle())
+                .length() <= Expression.MAX_LENGTH;
+            toggle.enabled = () -> fits;
+            toggle.help = step().enabled() ? "Pause this operation" : "Resume this operation";
+        }
+
+        Step step() {
+            return stack.steps()
+                .get(index);
+        }
+
+        void layout(int x, int y, int width) {
+            toggle.bounds = new Rect(x, y, 25, 25);
+            edit.bounds = new Rect(x + 28, y, width - 112, 25);
+            up.bounds = new Rect(x + width - 81, y, 25, 25);
+            down.bounds = new Rect(x + width - 53, y, 25, 25);
+            remove.bounds = new Rect(x + width - 25, y, 25, 25);
+        }
+    }
+}

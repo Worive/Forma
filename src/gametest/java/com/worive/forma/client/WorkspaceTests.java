@@ -1399,6 +1399,17 @@ public final class WorkspaceTests {
                 if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
             })
             .capture("generate")
+            .click(FormaUi.label("Union"))
+            .awaitClient("union adds the rest of the plane", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("25 blocks in preview")) throw new AssertionError(status);
+            })
+            .capture("formula-union")
+            .click(FormaUi.help("undo union", "Undo formula edit"))
+            .awaitClient("undo restores the circle", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
+            })
             .client(
                 "leave an incomplete expression",
                 c -> state(c.screen(EditorScreen.class)).generateExpression = "x +")

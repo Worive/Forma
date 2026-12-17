@@ -33,11 +33,13 @@ final class FormulaInspector extends Widget {
     private final Button[] modes = new Button[Formula.Mode.values().length];
     private final Button[] coordinates = new Button[Coordinates.values().length];
     private final TextField expression;
+    private final FormulaOperations operations;
     private final Button locateError;
     private final Button hollow;
     private final Button[] targets = new Button[2];
     private final FormulaControls controls = new FormulaControls();
     private final NumberSlider[] parameters = new NumberSlider[FormulaControls.LIMIT];
+    private boolean adjustingParameter;
     private final NumberSlider distortScale;
     private final NumberSlider distortStrength;
     private final TextField distortSeed;
@@ -52,10 +54,8 @@ final class FormulaInspector extends Widget {
         this.numbers = numbers;
         this.input = input;
         TextEdit edit = new TextEdit(state.expression(), Expression.MAX_LENGTH, value -> true, clipboard);
-        expression = add(new TextField(edit, "", null, value -> {
-            if (state.generating()) state.generateExpression = value;
-            else state.deformExpression = value;
-        }, () -> {}, value -> builds.formulaError() == null));
+        expression = add(
+            new TextField(edit, "", null, this::typed, this::finishTyping, value -> builds.formulaError() == null));
         expression.enter = () -> input.focus(null);
         locateError = add(new Button("Go to error", null, () -> {
             Expression.SyntaxError error = builds.formulaError();
@@ -112,15 +112,10 @@ final class FormulaInspector extends Widget {
                     256,
                     () -> controls.get(index)
                         .value(),
-                    value -> {
-                        if (index >= controlCount()) return;
-                        String source = controls.change(index, value);
-                        if (state.generating()) state.generateExpression = source;
-                        else state.deformExpression = source;
-                        expression.set(source);
-                    },
+                    value -> adjust(index, value),
                     false));
         }
+        operations = add(new FormulaOperations(state, expression, input, clipboard));
         distortScale = add(new NumberSlider(Distort.MAX_SCALE, () -> state.distortScale, v -> state.distortScale = v));
         distortScale.help = "Distance between noise samples in blocks";
         distortStrength = add(
@@ -157,6 +152,28 @@ final class FormulaInspector extends Widget {
             .isEmpty();
     }
 
+    private void adjust(int index, int value) {
+        if (index >= controlCount()) return;
+        String source = controls.change(index, value);
+        if (state.generating()) {
+            // A press on the knob can start capture before the first change arrives.
+            operations.change(source, adjustingParameter && input.hasCapture());
+            adjustingParameter = true;
+        } else {
+            state.deformExpression = source;
+            expression.set(source);
+        }
+    }
+
+    private void typed(String value) {
+        if (state.generating()) operations.typed(value);
+        else state.deformExpression = value;
+    }
+
+    private void finishTyping() {
+        operations.finishTyping();
+    }
+
     private void setSeed(int seed) {
         displayedSeed = state.distortSeed = seed;
         state.invalidDistortSeed = false;
@@ -177,12 +194,13 @@ final class FormulaInspector extends Widget {
     }
 
     int contentHeight() {
-        return 184 + 30 * controlCount();
+        return 184 + 30 * controlCount() + (state.generating() ? operations.height() + 4 : 0);
     }
 
     boolean editingText() {
         for (NumberSlider slider : parameters) if (slider.visible && slider.editing()) return true;
-        return input.focused(expression) || input.focused(distortSeed)
+        return input.focused(expression) || operations.editing(input)
+            || input.focused(distortSeed)
             || distortScale.editing()
             || distortStrength.editing();
     }
@@ -193,6 +211,7 @@ final class FormulaInspector extends Widget {
 
     void layout(int x, int y, int width, boolean shown, boolean active, Rect action) {
         visible = shown;
+        if (!input.hasCapture()) adjustingParameter = false;
         bounds = new Rect(x, y, width, contentHeight());
         row(modes, y);
         row(targets, y + 30);
@@ -230,6 +249,8 @@ final class FormulaInspector extends Widget {
                     .name() + " · Drag or enter an exact value";
             }
         }
+        operations.visible = state.generating();
+        if (operations.visible) operations.layout(x, y + 188 + 30 * count, width);
         apply.bounds = action;
         apply.visible = active && !state.formulaBrush;
     }
