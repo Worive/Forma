@@ -214,6 +214,8 @@ public class ClipboardReportTest {
         assertTrue(changes.contains("\n0\t1" + machine + "1\t0\t0\tGT machine #6"));
         assertTrue(changes.contains("\n\t" + machine + "1\t1\t1\tUnresolved GT machine ID"));
         assertFalse(changes.contains("mod:block"));
+        assertTrue(changes.contains("Clipboard at 0, 0, 0 (local XYZ) · GT machine #6"));
+        assertTrue(changes.contains("Preview at 0, 0, 0 (local XYZ) · GT machine #9"));
     }
 
     @Test
@@ -241,6 +243,32 @@ public class ClipboardReportTest {
         assertTrue(changes.contains("\n\t\t\t\t\t1\t\tOmitted"));
         assertFalse(changes.contains("minecraft:air"));
         for (String line : changes.split("\n")) assertEquals(8, line.split("\t", -1).length);
+    }
+
+    @Test
+    public void movedRowShowsLocalOffsetsWithoutInventingMaterialCosts() {
+        var old = new BlockClipboard(end, List.of(new Cell(origin, block), new Cell(second, block)));
+        var next = new BlockClipboard(end, List.of(new Cell(second, block), new Cell(end, block)));
+        var current = ClipboardReport.Snapshot.preview(old, old, 1, List.of(), Set.of(), Map.of(), variant -> true);
+        var target = ClipboardReport.Snapshot.preview(next, next, 1, List.of(), Set.of(), Map.of(), variant -> true);
+        String changes = target.changesFrom(current, cell -> 0);
+        assertTrue(changes, changes.contains("Clipboard only at 0, 0, 0"));
+        assertTrue(changes, changes.contains("Preview only at 2, 0, 0"));
+        assertFalse(changes.contains("at 1, 0, 0"));
+        assertTrue(changes.contains("No block count changes"));
+        for (String line : changes.split("\n")) assertEquals(8, line.split("\t", -1).length);
+    }
+
+    @Test
+    public void largeLayoutReportsTheFullDifferenceCountAndLimitsDetail() {
+        var old = new BlockClipboard(origin, List.of());
+        var single = new BlockClipboard(origin, List.of(new Cell(origin, block)));
+        var repeated = SchematicRepeat.repeat(single, new SchematicRepeat.Grid(6, 6, 4, 0));
+        var target = ClipboardReport.Snapshot.preview(single, repeated, 144, List.of(), Set.of(), Map.of(), v -> true);
+        var current = ClipboardReport.Snapshot.preview(old, old, 1, List.of(), Set.of(), Map.of(), v -> true);
+        String changes = target.changesFrom(current, cell -> 0);
+        assertTrue(changes.contains("Showing first 128 of 144 differing block positions"));
+        assertEquals(128, changes.split("Preview only at", -1).length - 1);
     }
 
     @Test

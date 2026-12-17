@@ -848,7 +848,7 @@ final class SchematicBrowser extends Widget {
             back.centerLabel = true;
             changes = add(new Button("vs Clipboard", Icon.CLIPBOARD, this::copyChanges));
             changes.enabled = () -> result != null && builds.clipboard() != null && !builds.busy();
-            changes.help = "Copy preview counts compared with the current clipboard. Add and Remove show differences. "
+            changes.help = "Compare counts and up to 128 changed block positions relative to each minimum corner. "
                 + "Right-click Place for the full build list. World edits and item costs excluded.";
             place = add(
                 new ClipboardReport(
@@ -990,7 +990,7 @@ final class SchematicBrowser extends Widget {
                 builds.unresolvedBlocks(),
                 host::ordinaryBlock);
             if (ClipboardReport.copy(input, report().changesFrom(current, host::machineId)))
-                toasts.push(Toasts.Kind.INFO, "Copied block count differences", null, null);
+                toasts.push(Toasts.Kind.INFO, "Copied counts and layout differences", null, null);
             else toasts.push(Toasts.Kind.WARNING, "Clipboard unavailable · Counts not copied", null, null);
         }
 

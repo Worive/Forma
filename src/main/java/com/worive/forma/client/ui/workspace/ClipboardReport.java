@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -87,14 +88,16 @@ final class ClipboardReport extends Button {
         }
     }
 
-    record Snapshot(String heading, BlockCounts counts, BlockClipboard single, int copies, int omitted, int spacing,
-        Map<String, Integer> unresolved, Map<BlockPos, Integer> machineIds, Predicate<BlockVariant> ordinary) {
+    record Snapshot(String heading, BlockCounts counts, BlockClipboard single, BlockClipboard layout, int copies,
+        int omitted, int spacing, Map<String, Integer> unresolved, Map<BlockPos, Integer> machineIds,
+        Predicate<BlockVariant> ordinary) {
 
         Snapshot(BlockCounts counts, BlockClipboard clipboard, Map<String, Integer> missing,
             Predicate<BlockVariant> ordinary) {
             this(
                 "Clipboard blocks · source",
                 counts,
+                clipboard,
                 clipboard,
                 1,
                 clipboard.omittedCells(),
@@ -114,6 +117,7 @@ final class ClipboardReport extends Button {
                 "Preview blocks",
                 counts,
                 single,
+                result,
                 copies,
                 result.omittedCells(),
                 result.spacingCells,
@@ -184,8 +188,7 @@ final class ClipboardReport extends Button {
             Map<BlockVariant, Integer> stored = new HashMap<>();
             for (BlockClipboard.Cell cell : single.cells) {
                 if (SchematicImport.GT_MACHINES.equals(cell.block.registry())) {
-                    int id = cell.data == null ? 0 : machineIds.getOrDefault(cell.offset, 0);
-                    if (id == 0 && cell.data != null) id = readMachine.applyAsInt(cell);
+                    int id = machineId(cell, readMachine);
                     machines.computeIfAbsent(cell.block, key -> new TreeMap<>())
                         .merge(id, copies, Integer::sum);
                 } else if (cell.data != null) stored.merge(cell.block, copies, Integer::sum);
@@ -204,6 +207,12 @@ final class ClipboardReport extends Button {
                     }
                 });
             return rows;
+        }
+
+        private int machineId(BlockClipboard.Cell cell, ToIntFunction<BlockClipboard.Cell> readMachine) {
+            if (cell.data == null || !SchematicImport.GT_MACHINES.equals(cell.block.registry())) return 0;
+            Integer id = machineIds.get(cell.offset);
+            return id == null || id == 0 ? readMachine.applyAsInt(cell) : id;
         }
 
         private static boolean unknownMachine(MaterialKey key) {
@@ -262,10 +271,68 @@ final class ClipboardReport extends Button {
                     .append('\t')
                     .append(status(key, target.count == 0 ? source : target));
             });
+            if (text.indexOf("\n") < 0) text.append("\n\t\t\t\t\t\t\tNo block count changes");
+            appendLayout(text, clipboard, readMachine);
             clipboard.exclusions(text, true);
             exclusions(text, false);
-            if (text.indexOf("\n") < 0) text.append("\n\t\t\t\t\t\t\tNo block count changes");
             return text.toString();
+        }
+
+        /** Compare placed states relative to each copy's minimum corner. Missing cells do not imply a world clear. */
+        private void appendLayout(StringBuilder text, Snapshot clipboard,
+            ToIntFunction<BlockClipboard.Cell> readMachine) {
+            Map<BlockPos, MaterialKey> remaining = new LinkedHashMap<>();
+            clipboard.positions(readMachine, remaining::put);
+            int[] changed = { 0 };
+            positions(readMachine, (pos, key) -> {
+                MaterialKey old = remaining.remove(pos);
+                if (key.equals(old)) return;
+                if (++changed[0] <= MAX_OFFSETS) {
+                    if (old != null) location(text, old, "Clipboard", pos);
+                    location(text, key, old == null ? "Preview only" : "Preview", pos);
+                }
+            });
+            int differences = changed[0];
+            for (var entry : remaining.entrySet()) {
+                if (++differences <= MAX_OFFSETS) location(text, entry.getValue(), "Clipboard only", entry.getKey());
+            }
+            if (differences > MAX_OFFSETS) text.append("\n\t\t\t\t\t\t\tShowing first ")
+                .append(MAX_OFFSETS)
+                .append(" of ")
+                .append(differences)
+                .append(" differing block positions");
+        }
+
+        private static final int MAX_OFFSETS = 128;
+
+        private void positions(ToIntFunction<BlockClipboard.Cell> readMachine,
+            BiConsumer<BlockPos, MaterialKey> visit) {
+            // SchematicRepeat emits each copy in source order. Resolve each machine once for the whole grid.
+            var keys = single.cells.stream()
+                .map(cell -> new MaterialKey(cell.block, machineId(cell, readMachine)))
+                .toList();
+            int index = 0;
+            for (var cell : layout.cells) {
+                MaterialKey key = keys.get(index++ % keys.size());
+                if (!cell.block.registry()
+                    .equals("minecraft:air")) visit.accept(cell.offset, key);
+            }
+        }
+
+        private static void location(StringBuilder text, MaterialKey key, String side, BlockPos offset) {
+            BlockVariant block = key.variant();
+            text.append("\n\t\t")
+                .append(reportName(block.registry()))
+                .append('\t')
+                .append(block.metadata())
+                .append("\t\t\t\t")
+                .append(side)
+                .append(" at ")
+                .append(offset)
+                .append(" (local XYZ)");
+            if (key.machineId() != 0) text.append(" · GT machine #")
+                .append(key.machineId());
+            else if (unknownMachine(key)) text.append(" · Unresolved GT machine ID");
         }
 
         private void exclusions(StringBuilder text, boolean clipboard) {

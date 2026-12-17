@@ -155,7 +155,7 @@ public final class SchematicLibraryTests {
                 // Some launchers provide a working clipboard even in a headless JVM.
                 if (java.awt.GraphicsEnvironment.isHeadless()
                     && notices.contains("Clipboard unavailable · Counts not copied")) return;
-                if (!notices.contains("Copied block count differences"))
+                if (!notices.contains("Copied counts and layout differences"))
                     throw new AssertionError("Missing comparison notice " + notices);
                 String changes = EditorScreen.CLIPBOARD.read();
                 if (!changes.contains("3\t0\tminecraft:glass\t0\t1\t4"))
