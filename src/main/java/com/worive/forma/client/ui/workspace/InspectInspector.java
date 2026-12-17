@@ -31,6 +31,7 @@ final class InspectInspector extends Widget {
     private static final int MAX_SEGMENTS = 6;
 
     private final EditorState state;
+    private final NumberSlider clearance;
     private final Button copy, footprint, exclude;
     private final Button removePin;
     private final Button block;
@@ -49,21 +50,24 @@ final class InspectInspector extends Widget {
         copy.enabled = () -> !state.measuring && clipboard != null && hasPinnedTarget();
         copy.disabledHelp = () -> clipboard == null ? "Clipboard unavailable" : "Pin a block in a loaded chunk";
         copy.help = "Copy the pinned block's registry name";
-        footprint = add(
-            new Button(
-                "Select machine bounds",
-                null,
-                () -> { if (hasBounds()) state.selection.commit(state.inspection.machineBounds(), false); }));
-        footprint.enabled = this::hasBounds;
-        footprint.help = "Replace the selection with the expected structure, including air. Does not check assembly.";
-        exclude = add(
-            new Button(
-                "Exclude from selection",
-                null,
-                () -> { if (canExclude()) state.selection.subtract(List.of(state.inspection.machineBounds())); }));
-        exclude.enabled = this::canExclude;
-        exclude.help = "Remove the expected machine volume, including air, from this selection. Undo restores it.";
-        exclude.disabledHelp = () -> "Select the machine and some surrounding blocks";
+        clearance = add(new NumberSlider(0, 16, () -> state.serviceClearance, n -> state.serviceClearance = n, false));
+        clearance.help = "Service clearance in blocks on all four sides. Zero uses the exact machine bounds.";
+        clearance.enabled = this::hasBounds;
+        footprint = add(new Button("Select machine bounds", null, () -> {
+            Cuboid plan = state.machinePlan();
+            if (plan != null) state.selection.commit(plan, false);
+        }));
+        footprint.enabled = () -> state.machinePlan() != null;
+        footprint.help = "Select expected bounds and clearance, including air. Does not check assembly.";
+        footprint.disabledHelp = () -> "Plan outside world bounds";
+        exclude = add(new Button("Exclude from selection", null, () -> {
+            Cuboid plan = state.machinePlan();
+            if (canExclude(plan)) state.selection.subtract(List.of(plan));
+        }));
+        exclude.enabled = () -> canExclude(state.machinePlan());
+        exclude.help = "Remove expected bounds and clearance from the selection. Undo restores them.";
+        exclude.disabledHelp = () -> state.machinePlan() == null ? "Plan outside world bounds"
+            : "Select part of the plan and some blocks outside it";
         removePin = actions.add(new Button("Remove pin", null, state::removeMeasurePin));
         removePin.centerLabel = true;
         removePin.label = () -> state.measureFocus < 0 ? "Remove pin" : "Remove pin " + (state.measureFocus + 1);
@@ -89,14 +93,14 @@ final class InspectInspector extends Widget {
         return !state.measuring && hasPinnedTarget() && state.inspection.machineBounds() != null;
     }
 
-    private boolean canExclude() {
-        if (!hasBounds()) return false;
-        long inside = state.selection.countInside(state.inspection.machineBounds());
+    private boolean canExclude(Cuboid plan) {
+        if (plan == null) return false;
+        long inside = state.selection.countInside(plan);
         return inside > 0 && inside < state.selection.count();
     }
 
     int contentHeight() {
-        if (!state.measuring) return MODES + BLOCK_ROWS * ROW + (hasBounds() ? 58 : 0);
+        if (!state.measuring) return MODES + BLOCK_ROWS * ROW + (hasBounds() ? 2 * ROW + 58 : 0);
         int pins = state.measurePins.size();
         int summary = pins == 0 ? 0 : pins == 1 ? 1 : 5;
         int segments = pins < 3 ? 0 : Math.min(MAX_SEGMENTS + 1, pins - 1);
@@ -121,8 +125,10 @@ final class InspectInspector extends Widget {
         visible = shown;
         removePin.bounds = action;
         removePin.visible = active && state.measuring;
-        footprint.bounds = new Rect(area.x, area.y + MODES + BLOCK_ROWS * ROW, area.width, 25);
-        footprint.visible = shown && hasBounds();
+        int top = area.y + MODES + BLOCK_ROWS * ROW;
+        clearance.layout(new Rect(area.x + LABEL, top, area.width - LABEL, ROW), shown && hasBounds());
+        footprint.bounds = new Rect(area.x, top + 2 * ROW, area.width, 25);
+        footprint.visible = clearance.visible;
         exclude.bounds = new Rect(area.x, footprint.bounds.y + 29, area.width, 25);
         exclude.visible = footprint.visible;
         copy.bounds = action;
@@ -158,6 +164,11 @@ final class InspectInspector extends Widget {
         row(paint, 5, "Biome", info.biome(), Face.BODY);
         row(paint, 6, "Light", info.blockLight() + " block · " + info.skyLight() + " sky", Face.MONO);
         row(paint, 7, "Block entity", blockEntityName(info.blockEntity()), Face.BODY);
+        if (hasBounds()) {
+            row(paint, BLOCK_ROWS, "Clearance", "", Face.MONO);
+            Cuboid plan = state.machinePlan();
+            row(paint, BLOCK_ROWS + 1, "Planned size", plan == null ? "Outside world" : plan.dimensions(), Face.MONO);
+        }
     }
 
     private void drawMeasure(Paint paint) {

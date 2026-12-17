@@ -44,3 +44,9 @@ GAMETEST_JAVA=25 scripts/gametests-headless.sh forma:WorkspaceTests.workspaceImp
 ```
 
 Confirm the intended scenarios in `TEST-horizonqa.xml` and exit code zero in `horizonqa-result.json`. Inspect text, focus and hit targets in the client.
+
+### GregTech controller checks
+
+The controller check used a disposable GT New Horizons 2.9.2 Creative world with GregTech 5.09.54.277 and CraftPresence disabled. Test an Electric Blast Furnace, Vacuum Freezer, Implosion Compressor, Large Chemical Reactor and GregTech Coke Oven in each horizontal facing. Compare the expected bounds to the controller offsets before adding service clearance.
+
+Paste an architecture-only copy across the controllers with both solid blocks and copied air. Include a plain destination to check the write. Verify the result counts the equipment as masked, then undo and check each original tile instance and the plain destination. This checks unformed controllers. It does not validate assembly, running machines or interactions between separate network clients.

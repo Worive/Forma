@@ -11,7 +11,58 @@ import java.util.List;
  */
 public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean solid, boolean surface, Integer minY,
     Integer maxY, List<Entry> above, List<Entry> below, List<Entry> touching, boolean sky, boolean anyNeighbor,
-    Face face, boolean skipDevices, Slope slope, Proximity proximity) {
+    Face face, boolean skipDevices, Slope slope, Proximity proximity, List<Reserved> reserved) {
+
+    public static final int MAX_RESERVED = 16;
+
+    /** Inclusive world coordinates. Reservations only filter destinations and never enumerate their contents. */
+    public record Reserved(BlockPos min, BlockPos max) {
+
+        public Reserved {
+            if (min == null || max == null
+                || min.x > max.x
+                || min.y > max.y
+                || min.z > max.z
+                || min.x < -30_000_000
+                || max.x >= 30_000_000
+                || min.z < -30_000_000
+                || max.z >= 30_000_000
+                || min.y < 0
+                || max.y > 4095
+                || new Cuboid(min, max).volume() > 65_536) throw new IllegalArgumentException("Invalid reserved box");
+        }
+
+        boolean contains(BlockPos pos) {
+            return pos.x >= min.x && pos.x <= max.x
+                && pos.y >= min.y
+                && pos.y <= max.y
+                && pos.z >= min.z
+                && pos.z <= max.z;
+        }
+    }
+
+    public BlockMask(boolean except, List<Entry> blocks, boolean air, boolean solid, boolean surface, Integer minY,
+        Integer maxY, List<Entry> above, List<Entry> below, List<Entry> touching, boolean sky, boolean anyNeighbor,
+        Face face, boolean skipDevices, Slope slope, Proximity proximity) {
+        this(
+            except,
+            blocks,
+            air,
+            solid,
+            surface,
+            minY,
+            maxY,
+            above,
+            below,
+            touching,
+            sky,
+            anyNeighbor,
+            face,
+            skipDevices,
+            slope,
+            proximity,
+            List.of());
+    }
 
     /** Largest step from the local ground to one of its four horizontal neighbors. */
     public enum Slope {
@@ -174,7 +225,7 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
         /** Solid material at an offset within a loaded column. Outside world height is empty. */
         boolean solid(int dx, int dy, int dz);
 
-        int y();
+        BlockPos position();
 
         /** Next to air or liquid. */
         boolean exposed();
@@ -196,6 +247,8 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
         { 0, 0, -1 } };
 
     public BlockMask {
+        if (reserved.size() > MAX_RESERVED) throw new IllegalArgumentException("Too many reserved boxes");
+        reserved = List.copyOf(reserved);
         blocks = copy(blocks);
         above = copy(above);
         below = copy(below);
@@ -214,7 +267,8 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
 
     /** Whether the mask leaves out any block at all. */
     public boolean active() {
-        return !blocks.isEmpty() || air
+        return !reserved.isEmpty() || !blocks.isEmpty()
+            || air
             || solid
             || face != Face.ANY
             || slope != Slope.ANY
@@ -231,7 +285,9 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
 
     /** Whether an edit may change this destination. */
     public boolean allows(Site site) {
-        int y = site.y();
+        BlockPos pos = site.position();
+        for (Reserved box : reserved) if (box.contains(pos)) return false;
+        int y = pos.y;
         if (minY != null && y < minY || maxY != null && y > maxY) return false;
         if (skipDevices && site.device()) return false;
         if (face != Face.ANY) {

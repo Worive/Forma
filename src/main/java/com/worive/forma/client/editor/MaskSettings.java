@@ -5,6 +5,8 @@ import java.util.List;
 
 import com.worive.forma.client.editor.EditorState.MatchEntry;
 import com.worive.forma.common.core.BlockMask;
+import com.worive.forma.common.core.Cuboid;
+import com.worive.forma.common.core.Selection;
 
 /** The editable rules of one mask: the global mask or a tool's own. See {@link BlockMask}. */
 public final class MaskSettings {
@@ -28,12 +30,51 @@ public final class MaskSettings {
     public final List<MatchEntry> below = new ArrayList<>();
     public final List<MatchEntry> touching = new ArrayList<>();
 
+    private List<BlockMask.Reserved> reserved = List.of();
+
+    public int reservedCount() {
+        return reserved.size();
+    }
+
+    public void clearReserved() {
+        reserved = List.of();
+    }
+
+    public void showReserved(Selection selection) {
+        if (!reserved.isEmpty()) selection.commit(
+            reserved.stream()
+                .map(box -> new Cuboid(box.min(), box.max()))
+                .toList(),
+            false);
+    }
+
+    /** Reject the entire addition if even one part cannot be protected. */
+    public String reserve(Selection selection, boolean apply) {
+        List<Cuboid> boxes = selection.outlines();
+        if (boxes.isEmpty()) return "Select an area first";
+        if (boxes.size() > BlockMask.MAX_RESERVED) return "Select at most " + BlockMask.MAX_RESERVED + " boxes";
+        List<BlockMask.Reserved> next = new ArrayList<>(reserved);
+        for (Cuboid box : boxes) {
+            try {
+                var area = new BlockMask.Reserved(box.min, box.max);
+                if (!next.contains(area)) next.add(area);
+            } catch (IllegalArgumentException invalid) {
+                return "Select boxes within the world of at most 65,536 blocks each";
+            }
+        }
+        if (next.size() > BlockMask.MAX_RESERVED) return "At most " + BlockMask.MAX_RESERVED + " reserved boxes";
+        if (next.size() == reserved.size()) return "Already reserved";
+        if (apply) reserved = List.copyOf(next);
+        return null;
+    }
+
     public boolean combinesNeighbors() {
         return (!above.isEmpty() ? 1 : 0) + (!below.isEmpty() ? 1 : 0) + (!touching.isEmpty() ? 1 : 0) >= 2;
     }
 
     public boolean active() {
-        return !blocks.isEmpty() || air
+        return !reserved.isEmpty() || !blocks.isEmpty()
+            || air
             || solid
             || face != BlockMask.Face.ANY
             || slope != BlockMask.Slope.ANY
@@ -54,6 +95,7 @@ public final class MaskSettings {
     }
 
     public void clear() {
+        clearReserved();
         blocks.clear();
         above.clear();
         below.clear();
@@ -91,7 +133,8 @@ public final class MaskSettings {
             face,
             protectDevices,
             slope,
-            nearby.isEmpty() ? null : new BlockMask.Proximity(MatchEntry.entries(nearby), radius, avoid));
+            nearby.isEmpty() ? null : new BlockMask.Proximity(MatchEntry.entries(nearby), radius, avoid),
+            reserved);
     }
 
     /** A short summary, such as "Only Stone +1 · Below Grass · Y 10–64", or "" when inactive. */
@@ -109,6 +152,7 @@ public final class MaskSettings {
         if (!neighbors.isEmpty()) rules.add(String.join(anyNeighbor ? " or " : " · ", neighbors));
         if (slope != BlockMask.Slope.ANY) rules.add(slope.label);
         neighbor(rules, (avoid ? "Avoid " : "Near ") + "(" + radius + ") ", nearby);
+        if (!reserved.isEmpty()) rules.add("Reserved " + reserved.size());
         if (skipDevices) rules.add("Skip devices");
         if (face != BlockMask.Face.ANY) rules.add(face.label);
         else if (surface) rules.add("Surface");

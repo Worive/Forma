@@ -42,6 +42,7 @@ final class MaskPanel extends Widget {
     private final TextField minY;
     private final TextField maxY;
     private final BlockChips[] chips = new BlockChips[1 + NEIGHBORS.length];
+    private final Button reserve, showReserved, clearReserved;
     private final Button clear;
 
     MaskPanel(EditorState state, TextEdit.Clipboard clipboard, MaterialPalette palette) {
@@ -114,6 +115,19 @@ final class MaskPanel extends Widget {
         radius.label = () -> "Radius " + mask.radius;
         radius.help = "Cycle distance in blocks · Includes the destination and all directions";
         nearby = add(new BlockChips(mask.nearby, palette, "Match a block within the radius", () -> {}));
+        reserve = add(new Button("Reserve selection", null, () -> mask.reserve(state.selection, true)));
+        reserve.centerLabel = true;
+        reserve.enabled = () -> mask.reserve(state.selection, false) == null;
+        reserve.disabledHelp = () -> mask.reserve(state.selection, false);
+        reserve.help = "Keep masked tools out of these boxes, including air, even after changing selection";
+        showReserved = add(new Button("", null, () -> mask.showReserved(state.selection)));
+        showReserved.label = () -> "Show (" + mask.reservedCount() + ")";
+        showReserved.centerLabel = true;
+        showReserved.enabled = () -> mask.reservedCount() > 0;
+        showReserved.help = "Replace the selection with the reserved boxes · Undo restores the previous selection";
+        clearReserved = add(new Button("Clear reserved", null, mask::clearReserved));
+        clearReserved.centerLabel = true;
+        clearReserved.enabled = showReserved.enabled;
         clear = add(new Button("Clear mask", null, () -> {
             mask.clear();
             minY.set("");
@@ -163,7 +177,7 @@ final class MaskPanel extends Widget {
 
     int contentHeight() {
         int height = (state.maskTool()
-            .masked() ? 32 : 0) + statusHeight() + 6 * 28 + 6 + 6 + 25;
+            .masked() ? 32 : 0) + statusHeight() + (mask.reservedCount() == 0 ? 7 : 8) * 28 + 6 + 6 + 25;
         for (int i = 0; i < chips.length; i++) height += (i == 0 ? 0 : HEADING) + chips[i].contentHeight() + 6;
         return height + (mask.combinesNeighbors() ? 28 : 0) + HEADING + 28 + nearby.contentHeight() + 6;
     }
@@ -176,6 +190,11 @@ final class MaskPanel extends Widget {
         useMask.bounds = new Rect(x, y, w, Theme.CONTROL_HEIGHT);
         if (useMask.visible) y += Theme.CONTROL_HEIGHT + Theme.GAP;
         int half = (w - 4) / 2;
+        showReserved.visible = clearReserved.visible = mask.reservedCount() > 0;
+        reserve.bounds = new Rect(x, y, w, 24);
+        showReserved.bounds = new Rect(x, y + 28, half, 24);
+        clearReserved.bounds = new Rect(x + half + 4, y + 28, w - half - 4, 24);
+        y += showReserved.visible ? 56 : 28;
         only.bounds = new Rect(x, y, half, 24);
         except.bounds = new Rect(x + half + 4, y, w - half - 4, 24);
         air.bounds = new Rect(x, y + 28, half, 24);

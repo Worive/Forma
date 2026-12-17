@@ -5366,6 +5366,14 @@ public final class WorkspaceTests {
             })
             .click(FormaUi.widget("open mask", w -> "Expand Mask".equals(w.tooltip(0, 0))))
             .capture("pattern-blocks")
+            .click(FormaUi.label("Reserve selection"))
+            .awaitClient("one protected box", c -> {
+                if (state(c.screen(EditorScreen.class)).globalMask.reservedCount() != 1)
+                    throw new AssertionError("Expected a reserved volume");
+            })
+            .capture("reserved-volume")
+            .click(FormaUi.label("Clear reserved"))
+            .scroll(FormaUi.label("Reserve selection"), -120)
             .click(FormaUi.label("Any slope"))
             .capture("terrain-mask")
             .client("restore the sampled wool mix", c -> {

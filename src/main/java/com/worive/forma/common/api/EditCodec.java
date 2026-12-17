@@ -165,9 +165,10 @@ public final class EditCodec {
                 }
                 case BuildRequest.Masked value -> {
                     BlockMask mask = value.mask();
-                    boolean terrain = mask.slope() != BlockMask.Slope.ANY || mask.proximity() != null;
+                    boolean reserved = !mask.reserved().isEmpty();
+                    boolean terrain = reserved || mask.slope() != BlockMask.Slope.ANY || mask.proximity() != null;
                     boolean extended = terrain || mask.skipDevices() || mask.face() != BlockMask.Face.ANY;
-                    out.writeByte(terrain ? 53 : extended ? 52 : mask.anyNeighbor() ? 46 : 16);
+                    out.writeByte(reserved ? 60 : terrain ? 53 : extended ? 52 : mask.anyNeighbor() ? 46 : 16);
                     request(value.edit());
                     if (extended) {
                         out.writeBoolean(mask.anyNeighbor());
@@ -181,6 +182,13 @@ public final class EditCodec {
                         if (proximity != null) {
                             out.writeBoolean(proximity.avoid());
                             list(proximity.entries(), this::maskEntry);
+                        }
+                    }
+                    if (reserved) {
+                        out.writeByte(mask.reserved().size());
+                        for (BlockMask.Reserved box : mask.reserved()) {
+                            pos(box.min());
+                            pos(box.max());
                         }
                     }
                     mask(mask);
@@ -665,7 +673,7 @@ public final class EditCodec {
                         in.readBoolean(),
                         ordinal(Terrain.Intent.values()));
                     case 15 -> new BuildRequest.SettleAfter(request());
-                    case 16, 46, 52, 53 -> new BuildRequest.Masked(request(), mask(tag));
+                    case 16, 46, 52, 53, 60 -> new BuildRequest.Masked(request(), mask(tag));
                     case 17 -> new BuildRequest.Copy(list(this::box));
                     case 18 -> new BuildRequest.Hollow(list(this::box), in.readInt(), material());
                     case 19, 47 -> new BuildRequest.Paste(
@@ -775,13 +783,14 @@ public final class EditCodec {
         }
 
         private BlockMask mask(int tag) throws IOException {
-            boolean extended = tag == 52 || tag == 53;
+            boolean terrain = tag == 53 || tag == 60;
+            boolean extended = tag == 52 || terrain;
             boolean anyNeighbor = extended ? in.readBoolean() : tag == 46;
             BlockMask.Face face = extended ? ordinal(BlockMask.Face.values()) : BlockMask.Face.ANY;
             boolean skipDevices = extended && in.readBoolean();
-            BlockMask.Slope slope = tag == 53 ? ordinal(BlockMask.Slope.values()) : BlockMask.Slope.ANY;
+            BlockMask.Slope slope = terrain ? ordinal(BlockMask.Slope.values()) : BlockMask.Slope.ANY;
             BlockMask.Proximity proximity = null;
-            if (tag == 53) {
+            if (terrain) {
                 int radius = in.readUnsignedByte();
                 if (radius > BlockMask.Proximity.MAX_RADIUS) throw new IOException("Invalid proximity radius");
                 if (radius > 0) {
@@ -793,7 +802,21 @@ public final class EditCodec {
                     proximity = new BlockMask.Proximity(entries, radius, avoid);
                 }
             }
-            if (!in.readBoolean()) return null;
+            List<BlockMask.Reserved> reserved = List.of();
+            if (tag == 60) {
+                int count = in.readUnsignedByte();
+                if (count < 1 || count > BlockMask.MAX_RESERVED) throw new IOException("Invalid reserved box count");
+                reserved = new ArrayList<>(count);
+                try {
+                    for (int i = 0; i < count; i++) reserved.add(new BlockMask.Reserved(pos(), pos()));
+                } catch (IllegalArgumentException invalid) {
+                    throw new IOException("Invalid reserved box", invalid);
+                }
+            }
+            if (!in.readBoolean()) {
+                if (tag == 60) throw new IOException("Missing mask");
+                return null;
+            }
             return new BlockMask(
                 in.readBoolean(),
                 list(this::maskEntry),
@@ -810,7 +833,8 @@ public final class EditCodec {
                 face,
                 skipDevices,
                 slope,
-                proximity);
+                proximity,
+                reserved);
         }
 
         private Scatter.Settings scatter() throws IOException {

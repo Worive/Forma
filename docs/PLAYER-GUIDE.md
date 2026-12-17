@@ -58,7 +58,7 @@ For a chunk-aligned workshop, enable **Guides → Chunk borders**. **Snap resize
 
 To inspect a service floor, select the room, choose **Isolate** and open **Cutaway → Single layer**. Step through the floors or change the axis for a vertical slice. This changes what you see and can pick. Edits still use your full selection.
 
-In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer, Implosion Compressor, Large Chemical Reactor or GregTech Coke Oven controller. When its alignment is available, **Select machine bounds** replaces your selection with the expected volume, including air. To build around the machine, select a larger room first, pin the controller and choose **Exclude from selection**. The cutout includes internal air. Undo restores the previous selection. This only changes the current selection and does not check assembly or protect against later edits outside that selection.
+In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer, Implosion Compressor, Large Chemical Reactor or GregTech Coke Oven controller. Set clearance to 0 for the machine alone or add up to 16 blocks on each horizontal side for service access. When its alignment is available, **Select machine bounds** replaces your selection with the expected volume, including air. To build around the machine, select a larger room first, pin the controller and choose **Exclude from selection**. The cutout includes internal air. Undo restores the previous selection. This only changes the current selection and does not check assembly or protect against later edits outside that selection.
 
 ## Change a building
 
@@ -67,6 +67,8 @@ In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer, Implosion
 **Reuse a wall’s palette.** Select the wall and open the output picker in **Paint → Sets**. Enter a name and choose **Save selection** to keep painting with your current output. **Load** switches to the saved mix. **Sample selection** uses it immediately. Four red wool blocks for every yellow block give a 4:1 mix. The picker accepts up to 32 non-air variants and may round large ratios. Hover over a disabled action to find an unavailable variant or block entity.
 
 **Share a mix.** Select a saved set and choose **Copy**. Send the copied text to another builder. They can copy that text and choose **Paste** in **Sets**. This saves the variants, weights and pattern. Gradient endpoints stay local. Identical sets are reused and different mixes with the same name get a numbered suffix. Check for missing blocks before choosing **Load**, which uses the available variants.
+
+**Shade a wall.** In a weighted mix, choose **Shade** for light from above and the northwest or **Occlusion** to bring out recesses. Adjust **Strength** and check the preview on a corner. These patterns choose blocks from the mix and leave the world lighting alone.
 
 **Replace one material.** Select the building, choose **Fill / Replace → Replace**, then set **From** and **To**. In Grid mode, look for **Replace output** below the tools. Sample an existing block with **Alt+left-click**. Check windows and trim in the difference view. A **Mask** restricts which destinations can change. For example, restrict a fill to air to preserve existing masonry.
 
@@ -78,6 +80,8 @@ For a weathered wall, mix clean blocks first and stained blocks later. Choose **
 
 Use **Mask → Any face** to cycle through **Top**, **Sides** and **Rim**. Rim requires both an open top and an open side. Air and liquids count as open. For edits that use the mask, **Skip devices** protects target blocks recognized as machines or block entities. It cannot prevent indirect changes from neighboring blocks.
 
+**Keep a corridor open.** Select the space and choose **Mask → Reserve selection**. Change your selection to the area to build in. Edits using this mask skip both the blocks and the air inside the reserved boxes. **Show** selects the boxes for inspection. Undo restores the previous selection. **Clear reserved** keeps the other mask settings. You can reserve up to 16 boxes of up to 65,536 blocks each. This only affects your masked edits.
+
 ## Build a road and repeat a section
 
 1. Choose **File → Road guide**. Right-click the ends and drag the pins to follow the terrain. **Delete** removes the focused pin.
@@ -87,7 +91,7 @@ Use **Mask → Any face** to cycle through **Top**, **Sides** and **Rim**. Rim r
 3. Select a finished section. Choose **Stack → Line**, pick a direction and set **Air gap (blocks)**. Zero puts copies edge to edge. A gap of two leaves two blocks untouched between copies, even if they already contain a wall. Choosing a direction resets the gap to zero. For a circular layout, try **Rotated copies** around a pivot. Check the far end of the preview for gaps.
 4. Use **Move Blocks** to reposition the original. To keep it, use **Ctrl+C** then **Ctrl+V**. Right-click to pin the copy, **Ctrl+R** to rotate, **Ctrl+F** to mirror and **Enter** to paste.
 
-For a custom canopy, choose **Shape & Path → Path → Surface**. Draw one edge, then draw the opposite edge starting at the same end. Set **A pins** to the number of points on the first edge. The edges can have different numbers of pins. Adjust the pins and **Thickness** (1–12 blocks) in the preview. Steep changes can leave steps where the thickness direction changes.
+For a custom canopy, choose **Shape & Path → Path → Surface**. Draw one edge, then draw the opposite edge starting at the same end. Set **A pins** to the number of points on the first edge. The edges can have different numbers of pins. Adjust the pins and **Thickness** (1–12 blocks) in the preview. Steep changes can leave steps where the thickness direction changes. Forma fills small diagonal gaps and identifies the first repair in the inspector. Two pins can share a position and still be edited separately.
 
 If the sheet twists, choose **Reverse B**. To move the split, focus the last pin of the first edge and choose **End A here**. Each edge needs at least two pins. On smooth curves, edit **In** and **Out** to adjust how the curve approaches and leaves the focused pin.
 
@@ -117,6 +121,8 @@ Release Shift before the mouse to move or resize just the selection. Release the
 
 For a straight row of non-overlapping copies, choose **Keep copies editable…** before placing. This keeps the first destination, spacing and count. The new copies form one editable group and the original stays independent. Press **Esc** in the group preview to return to the independent copies at their original spacing. Use a single axis, skip air and entities, and turn off masks, symmetry and settling. Sections containing block entity data cannot become editable groups.
 
+For a ring, choose **Stack → Rotated copies** and pin the center. For a continuous sweep, choose **Revolve**. Use **Y** for a horizontal ring or **X** or **Z** for an upright wheel. Check the axis in the preview before applying.
+
 ### Repeat a hand-built section
 
 Select one finished section, such as a brick pier with a stone lintel. Choose **Edit → Repeat selection…**. Two copies appear beside the original. Drag the arrows to move them, adjust **Repeat**, direction and **Gap**, then choose **Place group**. The count excludes the original. Empty spaces in the section leave existing blocks untouched.
@@ -131,6 +137,10 @@ Your clipboard stays intact. The group saves a snapshot, so later edits to the s
 
 Choose up to 8,192 ordinary blocks available in the palette. Complex sections can exceed the save limit. Remove entities and blocks with stored data first. Turn off masks, symmetry and settling. Sections keep their orientation.
 
+Choose **Names** and label each original material, for example Frame or Glass. Choose **Done** to return to replacements. If you give two roles the same block, you can still change them separately later. Apply a rename to save it even when the blocks stay the same. Undo restores the previous names.
+
+To share an open section, choose **Schematics → Copy section code** and send the text. The other builder selects the destination and chooses **Schematics → Preview section code**. The preview starts at the minimum corner of the active box. It includes names, replacements and spacing. The copy has no link to the original build.
+
 ### Detach a bay for custom work
 
 To customize one pier in a complete group of at least two bays, point at the pier and press **G**. Choose **Detach bay…** and check the amber highlight. Right-click a different bay or change its number to move the highlight. Count from the original pin, starting at 1. Confirm with **Detach bay**. You can now edit those blocks independently. **Cancel** returns to the group settings without changing ownership.
@@ -144,6 +154,8 @@ Detach before changing the group settings or editing the blocks by hand. Each gr
 Before pressing **Enter**, use **Ctrl+Z** and **Ctrl+Y** to undo and redo pins, moves, turns, mirrors and pivot changes. For example, pin a copy and rotate it. Undo once to reverse the rotation and again to let the copy follow the cursor. When you reach either end, the shortcut stops. To change placed blocks, choose **Edit → Undo world edit** or **Redo world edit**, or open **World edit history** under **Edit**.
 
 Switch tools to pause. Return to **Paste & Schematics** with the same clipboard to resume the preview and its undo steps. Replacing the clipboard or closing the workspace discards the paused draft. **Esc** during a handle drag cancels the drag. With the preview active and no other controls open, **Esc** discards the placement.
+
+**Stamp terrain.** With a floating paste and **Paste air** off, enable **Follow ground**. Right-click to place a detail on solid ground. **Turn 90°** rotates the next upright preview after each successful stamp. Esc stops stamping. Use up to 4,096 ordinary blocks without devices or entities. The preview warns if the destination is occupied, unloaded or partly outside the mask.
 
 A successful paste clears its adjustment history. With **Keep placing** or **Stamp grid** enabled, the next preview starts with a fresh history. Otherwise placement ends and **Ctrl+Z** undoes the world edit.
 
@@ -188,7 +200,7 @@ Copy a selection, then choose **Schematics → Save as schematic…**. Add notes
 
 In **Paste & Schematics**, choose **Block only** for empty inventories and default settings. **With data** preserves inventories and settings. Check machine IDs and facing after rotating or changing packs. Replacing a material discards its old block entity data.
 
-If a file contains an unsupported block variant, hover over its entry to see the reason. A rejected import leaves your clipboard and pinned paste intact. Forma supports block metadata from 0 to 15. When saving an Alpha `.schematic`, block IDs must fit in 1–4095. If a block falls outside these ranges, Forma reports its position and leaves the existing file, notes and thumbnail alone.
+If a file contains an unsupported block variant, hover over its entry to see the reason. A rejected import leaves your clipboard and pinned paste intact. Forma supports block metadata from 0 to 15. When saving an Alpha `.schematic`, block IDs must fit in 1–4095. If a block falls outside these ranges, Forma reports its position and leaves the existing file, notes and thumbnail alone. Missing registry names stay in the report when you save a schematic again. Their positions remain protected even if the missing mod becomes available later. Load the original file with the mod installed to recover the blocks.
 
 ## World utilities
 

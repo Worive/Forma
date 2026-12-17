@@ -608,7 +608,8 @@ public final class WorldViewport {
             tile == null ? block.hasTileEntity(metadata) ? "Unavailable" : ""
                 : tile.getClass()
                     .getName(),
-            state.editPin == null ? null : GregTechBlockName.bounds(target, tile, world.getHeight()));
+            state.editPin == null ? null : GregTechBlockName.bounds(target, tile, world.getHeight()),
+            world.getHeight());
     }
 
     private static Target readTarget(BlockPos point, Block block, int metadata, Target previous) {
@@ -1172,6 +1173,10 @@ public final class WorldViewport {
                             && mc.theWorld.isAirBlock(point.x, point.y, point.z));
                     if (cells.isEmpty()) color = INVALID;
                     else pin = new Cuboid(state.editPin, cells.get(cells.size() - 1));
+                }
+                if (state.tool == Tool.INSPECT) {
+                    Cuboid plan = state.machinePlan();
+                    if (plan != null) keyedOutline(bounds(plan), PENDING_EDGE);
                 }
                 keyedOutline(bounds(pin), color);
             }

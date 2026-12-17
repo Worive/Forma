@@ -14,12 +14,42 @@ import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
 import com.worive.forma.common.core.BlockMask;
+import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.Cuboid;
 
 public class MaskPanelTest {
 
     private final EditorState state = new EditorState();
     private final MaskPanel panel = new MaskPanel(state, null, null);
     private final Input input = new Input(panel);
+
+    @Test
+    public void reservedBoxesSurviveSelectionChangesAndCanBeShownAndClearedSeparately() {
+        layout();
+        state.selection.commit(new Cuboid(new BlockPos(2, 10, 0), new BlockPos(0, 10, 0)), false);
+        click("Reserve selection");
+        state.selection.clear();
+        state.selection.commit(new Cuboid(new BlockPos(6, 10, 0), new BlockPos(7, 10, 0)), false);
+        click("Reserve selection");
+        var snapshot = state.globalMask.mask();
+        assertTrue(snapshot.active());
+        assertEquals("Reserved 2", state.globalMask.label());
+        click("Show (2)");
+        assertEquals(5, state.selection.count());
+        state.selection.undo();
+        assertEquals(2, state.selection.count());
+        click("Solid");
+        click("Clear reserved");
+        assertTrue(state.globalMask.solid);
+        assertEquals(0, state.globalMask.reservedCount());
+        assertEquals(
+            2,
+            snapshot.reserved()
+                .size());
+        click("Reserve selection");
+        click("Clear mask");
+        assertNull(state.globalMask.mask());
+    }
 
     @Test
     public void terrainControlsCombineAndClearWithTheBlockList() {
@@ -59,6 +89,7 @@ public class MaskPanelTest {
     }
 
     private void click(String label) {
+        layout();
         for (Widget child : panel.childrenView()) {
             if (child instanceof Button button && label.equals(button.label.get())) {
                 Rect r = child.bounds;

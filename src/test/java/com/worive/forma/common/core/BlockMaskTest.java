@@ -52,8 +52,8 @@ public class BlockMaskTest {
             }
 
             @Override
-            public int y() {
-                return 10;
+            public BlockPos position() {
+                return new BlockPos(0, 10, 0);
             }
 
             @Override
@@ -108,6 +108,42 @@ public class BlockMaskTest {
             false,
             slope,
             proximity);
+    }
+
+    @Test
+    public void reservedBoxesAreInclusiveAndLeaveTheGapEditable() {
+        var left = new BlockMask.Reserved(new BlockPos(-2, 10, 0), new BlockPos(-1, 10, 0));
+        var right = new BlockMask.Reserved(new BlockPos(1, 10, 0), new BlockPos(2, 10, 0));
+        var edge = new BlockMask.Reserved(new BlockPos(-2, 9, -1), new BlockPos(0, 10, 0));
+        assertTrue(reserved(List.of(left, right)).allows(site(false)));
+        assertFalse(reserved(List.of(edge)).allows(site(false)));
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> reserved(java.util.Collections.nCopies(BlockMask.MAX_RESERVED + 1, edge)));
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new BlockMask.Reserved(new BlockPos(0, 0, 0), new BlockPos(65536, 0, 0)));
+    }
+
+    private static BlockMask reserved(List<BlockMask.Reserved> boxes) {
+        return new BlockMask(
+            false,
+            List.of(),
+            false,
+            false,
+            false,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            false,
+            false,
+            BlockMask.Face.ANY,
+            false,
+            BlockMask.Slope.ANY,
+            null,
+            boxes);
     }
 
     @Test

@@ -19,7 +19,7 @@ Hold right-click with **Magic Wand** to preview connected blocks. Drag to includ
 
 Point at one of your saved builds and press **G** to reopen it in place. The picked bay becomes the starting point for **Leave opening** and **Detach bay…**.
 
-Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) and reopen the group later. Under **Materials**, point at a source block to highlight its copies and choose a replacement for the whole group. Detached bays keep their own blocks.
+Use **Schematics → Copy section code** to share a section with named materials and spacing. Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) and reopen the group later. Under **Materials**, point at a source block to highlight its copies and choose a replacement for the whole group. Detached bays keep their own blocks.
 
 Reopen a complete group and choose **Detach bay…** to [keep a bay in place for independent editing](PLAYER-GUIDE.md#detach-a-bay-for-custom-work).
 
@@ -54,8 +54,8 @@ Release a brush stroke to apply it or press **Esc** while dragging to discard it
 ## Working around an existing build
 
 - **Guides** shows chunk borders and snaps horizontal resize handles. **Inspect** can select or exclude the expected bounds of supported pinned controllers. **Isolate → Cutaway → Single layer** lets you inspect one floor without changing the selection.
-- **Path → Surface** spans two editable profiles. **Array → Follow path** turns supported copies at bends.
+- **Path → Surface** spans two editable profiles and bridges diagonal gaps. **Rotated copies** and **Revolve** work around X, Y or Z. **Array → Follow path** turns supported copies at bends.
 - **Generate** combines tests with Union, Cut and Keep. Switch on **Nodes** to edit the sequence and reuse named results. **Deform** offers adjustable Taper, Twist, Shear and Bend examples. Use **Presets** to copy or load a shared design.
-- **Damp** varies a material mix near ground level. **Mask** can filter by exposed faces, slope and distance from chosen blocks, or skip devices.
+- **Damp** varies a material mix near ground level. **Shade** and **Occlusion** emphasize direction and recesses. **Reserve selection** protects boxes of air and blocks during masked edits. **Mask** can filter by exposed faces, slope and distance from chosen blocks, or skip devices.
 - **Vegetation → Scatter → Pin clipboard** keeps a copy in the source list while you copy another variation.
 - **Architecture only** removes equipment from the clipboard copy and protects devices at the paste destination. Review the [player guide](PLAYER-GUIDE.md#schematics) before exporting or pasting.

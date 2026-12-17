@@ -186,7 +186,7 @@ public final class EditorState {
 
     /** Target details available from the loaded client chunk. */
     public record Inspection(Target target, int dimension, String biome, int blockLight, int skyLight,
-        String blockEntity, Cuboid machineBounds) {}
+        String blockEntity, Cuboid machineBounds, int worldHeight) {}
 
     /** A detached camera position and look direction in one dimension. */
     public record CameraView(double x, double y, double z, float yaw, float pitch, boolean centered, int dimension) {}
@@ -229,6 +229,7 @@ public final class EditorState {
     public int wandLimit = SelectionShapes.MAX_CONNECTED;
     public Target target;
     public Inspection inspection;
+    public int serviceClearance;
     public Material material;
     public Shape shape = new Shape(Type.BOX, Fill.SOLID, Anchor.BASE_CENTER, 3, 3, 3);
     public ShapeRepeat shapeRepeat = ShapeRepeat.SINGLE;
@@ -2173,6 +2174,18 @@ public final class EditorState {
     /** Replaces, adds to, subtracts from, or intersects the selection, as the Select tools' operation says. */
     public void commitSelection(List<Cuboid> boxes) {
         operation.apply(selection, boxes);
+    }
+
+    /** Expected pinned footprint plus horizontal service space, if the whole plan fits. */
+    public Cuboid machinePlan() {
+        if (measuring || inspection == null || !inspection.target().position.equals(editPin)) return null;
+        Cuboid box = inspection.machineBounds();
+        if (box == null) return null;
+        if (serviceClearance > 0) {
+            BlockPos margin = new BlockPos(serviceClearance, 0, serviceClearance);
+            box = new Cuboid(box.min.add(margin.times(-1)), box.max.add(margin));
+        }
+        return Stack.inWorld(box, inspection.worldHeight()) ? box : null;
     }
 
     public Cuboid pending() {

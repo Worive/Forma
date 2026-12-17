@@ -93,8 +93,8 @@ public final class WorldMask {
             }
 
             @Override
-            public int y() {
-                return pos.y;
+            public BlockPos position() {
+                return pos;
             }
 
             @Override

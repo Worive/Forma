@@ -9,6 +9,7 @@ import org.junit.Test;
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.EditorState.Inspection;
 import com.worive.forma.client.editor.EditorState.Target;
+import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.TextEdit;
 import com.worive.forma.client.ui.core.Widget;
@@ -26,25 +27,17 @@ public class InspectInspectorTest {
         state.selection.commit(new Cuboid(at, at), false);
         Target controller = new Target(at, "Freezer", "gregtech:gt.blockmachines", 0);
         Cuboid volume = new Cuboid(new BlockPos(-18, 63, 2), new BlockPos(-16, 65, 4));
-        state.inspection = new Inspection(controller, 0, "Plains", 0, 15, "Machine", volume);
+        state.inspection = new Inspection(controller, 0, "Plains", 0, 15, "Machine", volume, 256);
         state.editPin = at;
         Rect panel = new Rect(0, 0, 224, inspector.contentHeight());
         inspector.layout(panel, true, true, panel);
-        Button select = (Button) inspector.childrenView()
-            .stream()
-            .filter(w -> w instanceof Button b && "Select machine bounds".equals(b.label.get()))
-            .findFirst()
-            .get();
+        Button select = button(inspector, "Select machine bounds");
         assertTrue(select.visible);
         assertTrue(select.press());
         assertEquals(27, state.selection.count());
         state.selection.undo();
         assertEquals(1, state.selection.count());
-        Button exclude = (Button) inspector.childrenView()
-            .stream()
-            .filter(w -> w instanceof Button b && "Exclude from selection".equals(b.label.get()))
-            .findFirst()
-            .get();
+        Button exclude = button(inspector, "Exclude from selection");
         assertFalse(exclude.press());
         state.selection.commit(new Cuboid(new BlockPos(-19, 62, 1), new BlockPos(-15, 66, 5)), false);
         assertTrue(exclude.press());
@@ -59,6 +52,62 @@ public class InspectInspectorTest {
         assertFalse(exclude.press());
         assertFalse(select.press());
         assertEquals(1, state.selection.count());
+    }
+
+    @Test
+    public void clearancePreviewsAndEditsTheSameHorizontalArea() {
+        EditorState state = new EditorState();
+        InspectInspector inspector = new InspectInspector(state, null, new Widget());
+        state.editPin = new BlockPos(-29_999_998, 0, 3);
+        Target controller = new Target(state.editPin, "Freezer", "gregtech:gt.blockmachines", 0);
+        Cuboid machine = new Cuboid(new BlockPos(-29_999_997, 2, 5), new BlockPos(-29_999_999, 0, 3));
+        state.inspection = new Inspection(controller, 0, "Plains", 0, 15, "Machine", machine, 3);
+        Rect panel = new Rect(0, 0, 224, inspector.contentHeight());
+        inspector.layout(panel, true, true, panel);
+        Input input = new Input(inspector);
+        NumberSlider slider = inspector.childrenView()
+            .stream()
+            .filter(NumberSlider.class::isInstance)
+            .map(NumberSlider.class::cast)
+            .findFirst()
+            .get();
+        Button select = button(inspector, "Select machine bounds");
+        Button exclude = button(inspector, "Exclude from selection");
+        assertEquals(machine, state.machinePlan());
+        int plus = slider.bounds.right() - 5, y = slider.bounds.y + 10;
+        input.down(plus, y, 0);
+        input.up(plus, y, 0);
+        assertEquals(new BlockPos(-30_000_000, 0, 2), state.machinePlan().min);
+        assertEquals(new BlockPos(-29_999_996, 2, 6), state.machinePlan().max);
+        assertEquals(0, state.selection.count());
+        assertTrue(select.press());
+        assertEquals(75, state.selection.count());
+        assertFalse(exclude.press());
+        state.selection.commit(new Cuboid(state.machinePlan().min, new BlockPos(-29_999_995, 2, 6)), false);
+        assertTrue(exclude.press());
+        assertEquals(15, state.selection.count());
+        assertFalse(state.selection.allows(-30_000_000, 0, 2));
+        state.selection.undo();
+        assertEquals(90, state.selection.count());
+
+        input.down(plus, y, 0);
+        input.up(plus, y, 0);
+        assertFalse(select.press());
+        assertFalse(exclude.press());
+        assertEquals(90, state.selection.count());
+        input.down(slider.bounds.x + 6, y, 0);
+        input.up(slider.bounds.x + 6, y, 0);
+        assertEquals(machine, state.machinePlan());
+        assertTrue(select.press());
+        assertEquals(27, state.selection.count());
+    }
+
+    private static Button button(InspectInspector inspector, String label) {
+        return (Button) inspector.childrenView()
+            .stream()
+            .filter(w -> w instanceof Button b && label.equals(b.label.get()))
+            .findFirst()
+            .get();
     }
 
     @Test
@@ -89,7 +138,8 @@ public class InspectInspectorTest {
             0,
             15,
             "net.minecraft.tileentity.TileEntityChest",
-            null);
+            null,
+            256);
         Rect panel = new Rect(0, 0, 256, inspector.contentHeight());
         Rect footer = new Rect(0, panel.bottom(), panel.width, 26);
 

@@ -874,6 +874,44 @@ public final class BuildEditTests {
     }
 
     @GameTest(timeoutTicks = 300)
+    public static void reserveAirAndStone(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        edits.setBox(0, 1, 0, 2, 1, 0, Blocks.stone);
+        var protectedColumn = new BlockMask.Reserved(edits.pos(1, 1, 0), edits.pos(1, 2, 0));
+        var mask = new BlockMask(
+            false,
+            List.of(),
+            false,
+            false,
+            false,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            false,
+            false,
+            BlockMask.Face.ANY,
+            false,
+            BlockMask.Slope.ANY,
+            null,
+            List.of(protectedColumn));
+        edits.start(new BuildRequest.Masked(new BuildRequest.Fill(List.of(edits.box(0, 1, 0, 2, 2, 0)), GLASS), mask));
+        edits.finishNow();
+        for (int x = 0; x < 3; x++) {
+            helper.assertBlockPresent(x == 1 ? Blocks.stone : Blocks.glass, x, 1, 0);
+            helper.assertBlockPresent(x == 1 ? Blocks.air : Blocks.glass, x, 2, 0);
+        }
+        edits.start(new BuildRequest.Navigate(0));
+        edits.finishNow();
+        for (int x = 0; x < 3; x++) {
+            helper.assertBlockPresent(Blocks.stone, x, 1, 0);
+            helper.assertBlockPresent(Blocks.air, x, 2, 0);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
     public static void terrainMaskPreservesBuildBuffer(GameTestHelper helper) {
         Edits edits = new Edits(helper);
         edits.setBox(0, 1, 0, 4, 1, 4, Blocks.stone);

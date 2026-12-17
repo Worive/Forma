@@ -34,16 +34,67 @@ public class EditCodecTest {
         var pivot = new BlockPos(10, 64, 12);
         for (var axis : Revolve.Axis.values()) {
             var request = new BuildRequest.StackAround(
-                List.of(new Cuboid(pivot, pivot)), pivot, false, 3, -1, 360, true, BuildRequest.BlockEntities.SKIP, axis);
+                List.of(new Cuboid(pivot, pivot)),
+                pivot,
+                false,
+                3,
+                -1,
+                360,
+                true,
+                BuildRequest.BlockEntities.SKIP,
+                axis);
             assertEquals(axis == Revolve.Axis.Y ? 21 : 55, input(request).readUnsignedByte());
             var decoded = (BuildRequest.StackAround) new EditCodec.Reader(input(request)).request();
             assertEquals(axis, decoded.axis());
             assertEquals(pivot, decoded.pivot());
-            assertEquals(pivot, decoded.selection().get(0).min);
-            assertEquals(pivot, decoded.selection().get(0).max);
+            assertEquals(
+                pivot,
+                decoded.selection()
+                    .get(0).min);
+            assertEquals(
+                pivot,
+                decoded.selection()
+                    .get(0).max);
             assertEquals(-1, decoded.rise());
             assertEquals(request.blockEntities(), decoded.blockEntities());
         }
+    }
+
+    @Test
+    public void reservedMaskPreservesTerrainRulesAndRejectsInvalidBounds() throws IOException {
+        var box = new BlockMask.Reserved(new BlockPos(-4, 60, 0), new BlockPos(2, 70, 5));
+        var mask = new BlockMask(
+            false,
+            List.of(),
+            false,
+            true,
+            false,
+            40,
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            false,
+            false,
+            BlockMask.Face.TOP,
+            true,
+            BlockMask.Slope.FLAT,
+            null,
+            List.of(box));
+        var request = new BuildRequest.Masked(new BuildRequest.Settle(List.of()), mask);
+        assertEquals(60, input(request).readUnsignedByte());
+        assertEquals(request, new EditCodec.Reader(input(request)).request());
+        // Empty Settle followed by neighbor, face, device, slope, radius and reserved count.
+        for (int count : new int[] { 0, BlockMask.MAX_RESERVED + 1 }) {
+            byte[] data = input(request).readAllBytes();
+            data[11] = (byte) count;
+            var reader = new EditCodec.Reader(new DataInputStream(new ByteArrayInputStream(data)));
+            org.junit.Assert.assertThrows(IOException.class, reader::request);
+        }
+        byte[] data = input(request).readAllBytes();
+        data[12] = 0;
+        var reader = new EditCodec.Reader(new DataInputStream(new ByteArrayInputStream(data)));
+        org.junit.Assert.assertThrows(IOException.class, reader::request);
     }
 
     @Test
