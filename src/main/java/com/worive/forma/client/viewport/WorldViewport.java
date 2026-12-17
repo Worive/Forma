@@ -258,6 +258,7 @@ public final class WorldViewport {
     private Object targetKey;
     private long targetTick;
     private TargetPreview targetScan;
+    private TargetPreview.SculptTerrain sculptTerrain;
     private boolean targetLimited;
     private TargetPreview.Changes targetChanges = TargetPreview.Changes.EMPTY;
     private EditorState.Impact targetImpact;
@@ -275,7 +276,7 @@ public final class WorldViewport {
     private final RegionErasePreview regionErase = new RegionErasePreview();
     private boolean eraseWholeRegion;
     private Object ghostKey;
-    private ScatterTerrain scatterTerrain;
+    private VegetationTerrain vegetationTerrain;
     private Map<BlockPos, BlockVariant> ghostCells = Collections.emptyMap();
     private Ghost ghost;
     private StackPreviewKey stackKey;
@@ -2159,7 +2160,12 @@ public final class WorldViewport {
     private void sourceChanged(int x0, int y0, int z0, int x1, int y1, int z1) {
         isolation.changed(x0, y0, z0, x1, y1, z1);
         regionErase.changed(x0, y0, z0, x1, y1, z1);
-        if (scatterTerrain != null && scatterTerrain.intersects(x0, y0, z0, x1, y1, z1)) scatterTerrain = null;
+        if (vegetationTerrain != null && vegetationTerrain.intersects(x0, y0, z0, x1, y1, z1))
+            vegetationTerrain.dirty = true;
+        if (sculptTerrain != null && sculptTerrain.intersects(x0, z0, x1, z1)) {
+            sculptTerrain = null;
+            targetKey = null;
+        }
         Cuboid span = movingSpan;
         if (moving != null && span != null
             && x1 >= span.min.x
@@ -2182,6 +2188,7 @@ public final class WorldViewport {
         regionErase.close();
         targetScan = null;
         targetKey = null;
+        sculptTerrain = null;
         state.previewMaterials = null;
         roleHighlight.close();
         highlighted = null;
@@ -2190,7 +2197,7 @@ public final class WorldViewport {
         closePlacement();
         clearPaste();
         ghostKey = null;
-        scatterTerrain = null;
+        vegetationTerrain = null;
         ghostCells = Collections.emptyMap();
         ghost = null;
         clearStackAround();
@@ -2382,7 +2389,8 @@ public final class WorldViewport {
     }
 
     void inspectTarget(BuildRequest request, boolean browsing, int resultSerial) {
-        if (state.previewingRecolor()) watchWorld();
+        if (state.previewingRecolor() || request instanceof BuildRequest.Sculpt) watchWorld();
+        if (!(request instanceof BuildRequest.Sculpt)) sculptTerrain = null;
         browsingOutput = browsing;
         state.previewMaterials = null;
         BlockMask mask = state.mask();
@@ -2413,12 +2421,13 @@ public final class WorldViewport {
         boolean changed = !key.equals(targetKey);
         // A periodic refresh can span several frames. Keep the last complete view until its replacement is ready.
         if (changed || targetScan == null && tick != targetTick) {
-            targetScan = new TargetPreview(mc.theWorld, mask, fill);
+            targetScan = new TargetPreview(mc.theWorld, mask, fill, tick == targetTick ? sculptTerrain : null);
             targetKey = key;
         }
         if (targetScan != null) {
             TargetPreview.Changes changes = targetScan.read(request);
             if (!targetScan.scanning()) {
+                sculptTerrain = targetScan.sculptTerrain;
                 setTarget(changes);
                 refreshTarget(request, mask, fill, targetScan);
                 targetMaterials = null;
@@ -2523,10 +2532,10 @@ public final class WorldViewport {
     }
 
     private void drawEditPreview() {
-        if (state.tool != Tool.VEGETATION || !state.scatter || state.selection.count() == 0) scatterTerrain = null;
         if (state.tool == Tool.VEGETATION && state.selection.count() > 0) {
             updateVegetation();
         } else {
+            vegetationTerrain = null;
             state.scatterScanning = state.scatterTooLarge = false;
             Map<BlockPos, BlockVariant> cells = shapePreview != null && state.tool == Tool.SHAPE ? shapeGhost : null;
             if (!Objects.equals(ghostKey, cells)) {
@@ -2557,16 +2566,10 @@ public final class WorldViewport {
                 state.scatterMirror,
                 state.vegetationSeed)
             : null;
-        ScatterArea area = state.scatter ? new ScatterArea(mc.theWorld, state.selection.revision()) : null;
-        if (scatterTerrain != null && !scatterTerrain.area.equals(area)) scatterTerrain = null;
+        VegetationArea area = new VegetationArea(mc.theWorld, state.selection.revision(), state.scatter);
+        if (vegetationTerrain != null && !vegetationTerrain.area.equals(area)) vegetationTerrain = null;
         Object key = state.scatter ? Arrays.asList(area, mask, scatterSources, settings, state.scatterFoundation)
-            : Arrays.asList(
-                mc.theWorld,
-                state.selection.revision(),
-                mask,
-                state.vegetation,
-                state.vegetationDensity,
-                state.vegetationSeed);
+            : Arrays.asList(area, mask, state.vegetation, state.vegetationDensity, state.vegetationSeed);
         long tick = mc.theWorld.getTotalWorldTime();
         VegetationScan scan = ghostKey instanceof VegetationScan current ? current : null;
         if (scan == null || !key.equals(scan.key)) {
@@ -2575,22 +2578,23 @@ public final class WorldViewport {
             state.scatterTooLarge = false;
             scan = null;
         }
-        boolean terrainChanged = state.scatter && scatterTerrain == null
-            && !state.scatterTooLarge
-            && !scatterSources.isEmpty();
+        boolean hasSources = !state.scatter || !scatterSources.isEmpty();
+        boolean terrainChanged = hasSources && vegetationTerrain != null && vegetationTerrain.dirty;
         boolean refresh = scan != null && scan.refreshDue(tick);
         if (scan == null || refresh || terrainChanged) {
             scan = new VegetationScan(key);
             ghostKey = scan;
-            if (scatterTerrain != null || SelectionShapes.columns(state.selection.outlines()) <= MAX_GHOST_COLUMNS) {
-                if (!state.scatter) plantPreview(scan, mask);
-                else if (!scatterSources.isEmpty()) {
-                    if (terrainChanged) state.scatterScanning = true;
-                    if (refresh || scatterTerrain == null) {
+            if (vegetationTerrain != null || SelectionShapes.columns(state.selection.outlines()) <= MAX_GHOST_COLUMNS) {
+                if (hasSources) {
+                    if (terrainChanged) state.scatterScanning = state.scatter;
+                    if (refresh || terrainChanged || vegetationTerrain == null) {
                         watchWorld();
-                        scatterTerrain = new ScatterTerrain(area, state.selection.disjointSnapshot());
+                        vegetationTerrain = new VegetationTerrain(area, state.selection.disjointSnapshot());
                     }
-                    scatterPreview(scan, scatterTerrain, settings, mask);
+                    // Changing settings can resume any unfinished terrain work.
+                    scan.steps.until(vegetationTerrain.steps::step);
+                    if (state.scatter) scatterPreview(scan, vegetationTerrain, settings, mask);
+                    else plantPreview(scan, vegetationTerrain, mask);
                 }
             } else state.scatterTooLarge = state.scatter;
         }
@@ -2600,27 +2604,46 @@ public final class WorldViewport {
         }
     }
 
-    private record ScatterArea(World world, long revision) {}
+    private record VegetationArea(World world, long revision, boolean scatter) {}
 
-    private static final class ScatterTerrain {
+    private static final class VegetationTerrain {
 
-        private final ScatterArea area;
+        private final VegetationArea area;
         private final List<Cuboid> selection;
         private final PlanSteps steps = new PlanSteps();
         private final Scatter.Ground ground;
+        private final List<BlockPos> plantBases = new ArrayList<>();
+        private boolean dirty;
 
-        ScatterTerrain(ScatterArea area, List<Cuboid> selection) {
+        VegetationTerrain(VegetationArea area, List<Cuboid> selection) {
             this.area = area;
             this.selection = selection;
-            ground = ScatterPlan.sampleGround(steps, area.world(), selection);
+            ground = area.scatter() ? ScatterPlan.sampleGround(steps, area.world(), selection) : null;
+            if (!area.scatter()) samplePlantBases();
+        }
+
+        private void samplePlantBases() {
+            World world = area.world();
+            Set<BlockPos> visited = new HashSet<>();
+            for (Cuboid box : selection) {
+                steps.each(box.withHeight(0, 0)::chunkOrder, column -> {
+                    if (!visited.add(column) || !world.blockExists(column.x, 0, column.z)) return;
+                    BlockPos base = new BlockPos(column.x, world.getHeightValue(column.x, column.z), column.z);
+                    if (base.y < 1 || base.y >= world.getHeight()
+                        || selection.stream()
+                            .noneMatch(bounds -> bounds.contains(base.x, base.y, base.z)))
+                        return;
+                    Block soil = world.getBlock(base.x, base.y - 1, base.z);
+                    if (soil == Blocks.grass || soil == Blocks.dirt) plantBases.add(base);
+                });
+            }
         }
 
         boolean intersects(int x0, int y0, int z0, int x1, int y1, int z1) {
             for (Cuboid box : selection) {
-                // The block immediately below the selection can support its first air cell.
+                // Plants use the column's top surface. Scatter also reads support just below the selection.
                 if (x1 >= box.min.x && x0 <= box.max.x
-                    && y1 >= box.min.y - 1
-                    && y0 <= box.max.y
+                    && (!area.scatter() || y1 >= box.min.y - 1 && y0 <= box.max.y)
                     && z1 >= box.min.z
                     && z0 <= box.max.z) return true;
             }
@@ -2695,10 +2718,8 @@ public final class WorldViewport {
     }
 
     /** Reject masked copies before they reserve space, just as the server does. */
-    private void scatterPreview(VegetationScan scan, ScatterTerrain terrain, Scatter.Settings settings,
+    private void scatterPreview(VegetationScan scan, VegetationTerrain terrain, Scatter.Settings settings,
         BlockMask mask) {
-        // A settings change replaces the layout plan and can resume any unfinished terrain work.
-        scan.steps.until(terrain.steps::step);
         List<ScatterPlan.Copy> copies = ScatterPlan.plan(
             scan.steps,
             terrain.area.world(),
@@ -2722,27 +2743,19 @@ public final class WorldViewport {
     }
 
     /** Mirrors the server's planting: one plant per selected grass or dirt column, whole or not at all. */
-    private void plantPreview(VegetationScan scan, BlockMask mask) {
-        World world = mc.theWorld;
-        List<Cuboid> selection = state.selection.disjointSnapshot();
-        Vegetation request = new Vegetation(selection, state.vegetation, state.vegetationDensity, state.vegetationSeed);
+    private void plantPreview(VegetationScan scan, VegetationTerrain terrain, BlockMask mask) {
+        World world = terrain.area.world();
+        Vegetation request = new Vegetation(
+            terrain.selection,
+            state.vegetation,
+            state.vegetationDensity,
+            state.vegetationSeed);
         Predicate<BlockPos> allowed = pos -> pos.y >= 0 && pos.y < world.getHeight()
             && state.selection.allows(pos.x, pos.y, pos.z)
             && world.blockExists(pos.x, pos.y, pos.z)
             && world.getBlock(pos.x, pos.y, pos.z) == Blocks.air
             && (mask == null || maskAllows(mask, pos));
-        Set<BlockPos> visited = new HashSet<>();
-        for (Cuboid box : selection) {
-            scan.steps.each(box.withHeight(0, 0)::chunkOrder, column -> {
-                if (!visited.add(column) || !world.blockExists(column.x, 0, column.z)) return;
-                BlockPos base = new BlockPos(column.x, world.getHeightValue(column.x, column.z), column.z);
-                if (base.y < 1 || base.y >= world.getHeight() || !state.selection.allows(base.x, base.y, base.z))
-                    return;
-                Block soil = world.getBlock(base.x, base.y - 1, base.z);
-                if (soil != Blocks.grass && soil != Blocks.dirt) return;
-                scan.plant(request.plantAt(base), allowed);
-            });
-        }
+        scan.steps.each(terrain.plantBases, base -> scan.plant(request.plantAt(base), allowed));
     }
 
     private void drawPlacement(BlockClipboard clipboard, BlockPos anchor, float opacity, boolean showBounds) {

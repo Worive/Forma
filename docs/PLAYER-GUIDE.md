@@ -183,7 +183,7 @@ A successful paste clears its adjustment history. With **Keep placing** or **Sta
 
 ## Shape a valley
 
-Start with a short stretch of hillside. Aim before clicking. Height brushes show the new surface and mark removals in red. Drag to extend the preview, release to apply one stroke or press Esc to cancel. Smooth, Gravity and Naturalize show their working footprint.
+Start with a short stretch of hillside. Aim before clicking. Height brushes show the new surface and mark removals in red. With the brush held over the same ground, adjusting strength or falloff reuses the sampled surface heights. Drag to extend the preview, release to apply one stroke or press Esc to cancel. Smooth, Gravity and Naturalize show their working footprint.
 
 At a shoreline, **Raise** and **Flatten** can build up the ground beneath water. Only the liquid blocks occupied by the new terrain are replaced. Undo restores them.
 
@@ -191,7 +191,7 @@ At a shoreline, **Raise** and **Flatten** can build up the ground beneath water.
 
 1. In **Sculpt & Raise**, use **Lower** for the valley floor and **Raise** along the banks. Try **Soft** falloff with **Taper** at 35% for a broad, level center. At 100% the strength fades across the whole radius. **Flat** uses full strength throughout. Use **Terrace** for stepped slopes or **Riverbed** for a channel.
 2. Run **Smooth Brush** across sharp transitions. **Erode** favors cutting back protrusions. **Build up** favors filling gaps. Check both sides of narrow ridges.
-3. Use **Paint** to break up uniform surfaces. In **Vegetation**, choose **Plants** for meadow or woodland patches. For custom trees, select the ground and the air above it, then use **Scatter** with a schematic or clipboard. Density controls how often a column is tried. Spacing sets the minimum distance between centers.
+3. Use **Paint** to break up uniform surfaces. In **Vegetation**, choose **Plants** for meadow or woodland patches. For custom trees, select the ground and the air above it, then use **Scatter** with a schematic or clipboard. Density controls how often a column is tried. Spacing sets the minimum distance between centers. Both modes reuse the ground scan while you adjust density.
 
 **Gravity** treats protected cells as barriers. A block above a reserved corridor stops above it, even when the corridor is empty. If a mask changes during planning, check the area and try the stroke again.
 

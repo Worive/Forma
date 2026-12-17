@@ -120,12 +120,18 @@ final class TargetPreview {
     BlockPos invalidPart;
     private final List<PartPreview> parts = new ArrayList<>();
     private final Set<BlockPos> partPositions = new LinkedHashSet<>();
+    SculptTerrain sculptTerrain;
 
     TargetPreview(World world, BlockMask mask, boolean fill) {
+        this(world, mask, fill, null);
+    }
+
+    TargetPreview(World world, BlockMask mask, boolean fill, SculptTerrain sculptTerrain) {
         this.world = world;
         this.surface = new PaintSurface(world);
         this.mask = mask;
         this.fill = fill;
+        this.sculptTerrain = sculptTerrain;
     }
 
     /** Resume the same edit while scanning. Never expose a prefix of a region as the result. */
@@ -447,13 +453,41 @@ final class TargetPreview {
         }
     }
 
-    private void sculpt(BuildRequest.Sculpt request) {
-        Terrain.Area area = Terrain.area(request.dabs(), request.size(), request.footprint());
-        int[] heights = new int[area.columns()];
-        for (int i = 0; i < heights.length; i++) {
-            heights[i] = TerrainColumns.surface(world, area, i, request.naturalOnly(), pos -> unloaded = true);
+    record SculptTerrain(World world, List<BlockPos> dabs, int size, Brush.Footprint footprint, boolean naturalOnly,
+        Terrain.Area area, int[] heights) {
+
+        boolean matches(World world, BuildRequest.Sculpt request) {
+            return this.world == world && size == request.size()
+                && footprint == request.footprint()
+                && naturalOnly == request.naturalOnly()
+                && dabs.equals(request.dabs());
         }
-        if (unloaded) return;
+
+        boolean intersects(int x0, int z0, int x1, int z1) {
+            return x1 >= area.minX && x0 < area.minX + area.width && z1 >= area.minZ && z0 < area.minZ + area.depth;
+        }
+    }
+
+    private void sculpt(BuildRequest.Sculpt request) {
+        if (sculptTerrain == null || !sculptTerrain.matches(world, request)) {
+            Terrain.Area area = Terrain.area(request.dabs(), request.size(), request.footprint());
+            int[] heights = new int[area.columns()];
+            for (int i = 0; i < heights.length; i++) {
+                heights[i] = TerrainColumns.surface(world, area, i, request.naturalOnly(), pos -> unloaded = true);
+            }
+            sculptTerrain = null;
+            if (unloaded) return;
+            sculptTerrain = new SculptTerrain(
+                world,
+                request.dabs(),
+                request.size(),
+                request.footprint(),
+                request.naturalOnly(),
+                area,
+                heights);
+        }
+        Terrain.Area area = sculptTerrain.area();
+        int[] heights = sculptTerrain.heights();
         int[] next = Terrain.reshape(
             area,
             heights,

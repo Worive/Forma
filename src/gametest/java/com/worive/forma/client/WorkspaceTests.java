@@ -155,6 +155,16 @@ public final class WorkspaceTests {
                 EditorState state = state(c.screen(EditorScreen.class));
                 if (state.affected != 5) throw new AssertionError(state.targetPreviewStatus);
             })
+            .server("change one brush column to bedrock", () -> helper.setBlock(3, 0, 1, Blocks.bedrock))
+            .awaitClient("the stationary brush skips the new bedrock", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.affected != 4) throw new AssertionError(state.targetPreviewStatus);
+            })
+            .server("restore the brush column", () -> helper.setBlock(3, 0, 1, Blocks.stone))
+            .awaitClient("the stationary brush includes restored stone", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.affected != 5) throw new AssertionError(state.targetPreviewStatus);
+            })
             .capture("raise-one")
             .rightClick(FormaUi.block("raise one", p.at(2, 2)))
             .awaitServer("each previewed column grows by one", () -> {
@@ -5983,6 +5993,40 @@ public final class WorkspaceTests {
             .click(FormaUi.label("Plants"))
             .click(FormaUi.label("Grass"))
             .awaitClient("grass selected", c -> FormaUi.assertSelected(c.mainWindow(), "Grass"))
+            .awaitClient("grass appears above soil", c -> {
+                if (!c.screen(EditorScreen.class)
+                    .viewport()
+                    .vegetationPreview()
+                    .containsKey(at)) throw new AssertionError("Expected a grass preview");
+            })
+            .client("lower plant density", c -> state(c.screen(EditorScreen.class)).vegetationDensity = 0)
+            .awaitClient("the grass preview disappears at zero density", c -> {
+                if (!c.screen(EditorScreen.class)
+                    .viewport()
+                    .vegetationPreview()
+                    .isEmpty()) throw new AssertionError("Expected an empty grass preview");
+            })
+            .client("restore plant density", c -> state(c.screen(EditorScreen.class)).vegetationDensity = 100)
+            .awaitClient("the grass preview returns", c -> {
+                if (!c.screen(EditorScreen.class)
+                    .viewport()
+                    .vegetationPreview()
+                    .containsKey(at)) throw new AssertionError("Expected the restored grass preview");
+            })
+            .server("replace the soil with stone", () -> helper.setBlock(0, 0, 0, Blocks.stone))
+            .awaitClient("the new soil updates the preview", c -> {
+                if (!c.screen(EditorScreen.class)
+                    .viewport()
+                    .vegetationPreview()
+                    .isEmpty()) throw new AssertionError("Stone should not support a grass preview");
+            })
+            .server("restore grass soil", () -> helper.setBlock(0, 0, 0, Blocks.grass))
+            .awaitClient("the restored soil supports the preview", c -> {
+                if (!c.screen(EditorScreen.class)
+                    .viewport()
+                    .vegetationPreview()
+                    .containsKey(at)) throw new AssertionError("Expected grass after restoring the soil");
+            })
             .capture("plant-grass")
             .click(FormaUi.label("Plant grass"))
             .awaitServer("planted in selected air", () -> helper.assertBlockPresent(Blocks.tallgrass, 0, 1, 0))
