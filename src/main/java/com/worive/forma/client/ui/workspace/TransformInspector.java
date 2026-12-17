@@ -260,7 +260,9 @@ final class TransformInspector extends Widget {
         for (BlockEntities mode : BlockEntities.values()) {
             Button button = add(new Button(mode.title, null, () -> state.blockEntities = mode));
             button.centerLabel = true;
-            button.active = () -> state.blockEntities == mode;
+            button.active = () -> (pasting() ? state.pasteBlockEntities() : state.blockEntities) == mode;
+            button.enabled = () -> !pasting() || !builds.architectureOnly();
+            button.disabledHelp = () -> "Architecture only protects existing devices, even when pasting air";
             button.help = switch (mode) {
                 case WITH_DATA -> "Keep inventories, sign text and other block data";
                 case BLOCK_ONLY -> "Place blocks with empty inventories and default settings";
@@ -271,7 +273,9 @@ final class TransformInspector extends Widget {
         for (Entities mode : Entities.values()) {
             Button button = add(new Button(mode.title, null, () -> state.entities = mode));
             button.centerLabel = true;
-            button.active = () -> state.entities == mode;
+            button.active = () -> (pasting() ? state.pasteEntities() : state.entities) == mode;
+            button.enabled = () -> !pasting() || !builds.architectureOnly();
+            button.disabledHelp = () -> "Architecture only omits entities";
             button.help = switch (mode) {
                 case INCLUDE -> "Carry item frames, paintings, mobs, and other entities in the area; never players";
                 case SKIP -> "Leave entities out";
@@ -754,7 +758,11 @@ final class TransformInspector extends Widget {
 
     private void drawBlockEntities(Paint paint, int x) {
         int row = blockEntities[0].bounds.y;
-        paint.smallText("Block entities", x, row - 15, Theme.MUTED);
+        paint.smallText(
+            pasting() && builds.architectureOnly() ? "Architecture · Devices protected" : "Block entities",
+            x,
+            row - 15,
+            Theme.MUTED);
         if (facingNote()) {
             paint.label(
                 "Check block entity facing after placement",

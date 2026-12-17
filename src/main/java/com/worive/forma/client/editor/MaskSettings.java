@@ -70,7 +70,11 @@ public final class MaskSettings {
 
     /** The mask, or null when it allows every block. */
     public BlockMask mask() {
-        if (!active()) return null;
+        return mask(skipDevices);
+    }
+
+    BlockMask mask(boolean protectDevices) {
+        if (!protectDevices && !active()) return null;
         return new BlockMask(
             except,
             MatchEntry.entries(blocks),
@@ -85,7 +89,7 @@ public final class MaskSettings {
             sky,
             anyNeighbor && combinesNeighbors(),
             face,
-            skipDevices,
+            protectDevices,
             slope,
             nearby.isEmpty() ? null : new BlockMask.Proximity(MatchEntry.entries(nearby), radius, avoid));
     }

@@ -808,6 +808,22 @@ public final class EditorState {
             && (stampSource.entities.isEmpty() || entities == Entities.SKIP);
     }
 
+    BlockClipboard originalClipboard;
+
+    /** Architecture protection applies even when Paste ignores the global mask. */
+    public BlockMask pasteMask() {
+        if (originalClipboard == null) return mask();
+        return (usesMask() ? globalMask : new MaskSettings()).mask(true);
+    }
+
+    public BlockEntities pasteBlockEntities() {
+        return originalClipboard == null ? blockEntities : BlockEntities.SKIP;
+    }
+
+    public Entities pasteEntities() {
+        return originalClipboard == null ? entities : Entities.SKIP;
+    }
+
     /** What Paste, Move, and Stack do with blocks that hold block entity data. */
     public BlockEntities blockEntities = BlockEntities.WITH_DATA;
     /** Whether Paste, Move, and Stack carry entities. */

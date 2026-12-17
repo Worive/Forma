@@ -1794,7 +1794,7 @@ public final class WorldViewport {
     /** Shows the clipboard turned and mirrored like the paste will be, with its unturned minimum corner at anchor. */
     private void drawPaste(BlockClipboard clipboard, BlockPos anchor) {
         BlockTransform turn = state.pasteTransform;
-        if (state.entities == Entities.INCLUDE) {
+        if (state.pasteEntities() == Entities.INCLUDE) {
             // Outlines the cell each included entity lands in, turned like the server will.
             Cuboid span = clipboard.span(anchor);
             for (BlockClipboard.Entity entity : clipboard.entities
@@ -1812,10 +1812,10 @@ public final class WorldViewport {
             addBounds(turn.apply(span, span));
             return;
         }
-        BlockMask mask = state.mask();
+        BlockMask mask = state.pasteMask();
         // Resample stationary destinations (including mask neighbors and chunk changes) twice a second.
         long worldTick = mc.theWorld.getTotalWorldTime();
-        boolean skipTiles = state.blockEntities == BlockEntities.SKIP;
+        boolean skipTiles = state.pasteBlockEntities() == BlockEntities.SKIP;
         PastePreview.Key key = new PastePreview.Key(
             clipboard,
             anchor,

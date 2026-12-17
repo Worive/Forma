@@ -95,6 +95,36 @@ public final class BuildEditTests {
     }
 
     @GameTest(timeoutTicks = 300)
+    public static void independentBuildersRetainChangesAcrossUndoAndReload(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        String first = "test_" + java.util.UUID.randomUUID(), second = "other_" + first;
+        edits.edits = new BlockEdits(first);
+        edits.start(new BuildRequest.Fill(List.of(edits.box(0, 1, 0, 2, 1, 0)), STONE_BRICKS));
+        edits.finishNow();
+        edits.edits = new BlockEdits(second);
+        edits.start(new BuildRequest.Fill(List.of(edits.box(1, 1, 0, 1, 1, 0)), GLASS));
+        edits.finishNow();
+        reload(edits, first);
+        edits.start(new BuildRequest.Navigate(0));
+        edits.finishNow();
+        helper.assertEquals(BuildResult.Outcome.PARTIAL, edits.result.outcome(), edits.result.message());
+        helper.assertBlockPresent(Blocks.air, 0, 1, 0);
+        helper.assertBlockPresent(Blocks.glass, 1, 1, 0);
+        helper.assertBlockPresent(Blocks.air, 2, 1, 0);
+        reload(edits, first);
+        edits.start(new BuildRequest.Navigate(1));
+        edits.finishNow();
+        helper.assertBlockPresent(Blocks.stonebrick, 0, 1, 0);
+        helper.assertBlockPresent(Blocks.glass, 1, 1, 0);
+        helper.assertBlockPresent(Blocks.stonebrick, 2, 1, 0);
+        reload(edits, second);
+        edits.start(new BuildRequest.Navigate(0));
+        edits.finishNow();
+        edits.assertBox(0, 1, 0, 2, 1, 0, Blocks.stonebrick);
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
     public static void savedBuildSurvivesReloadAndAnotherOwner(GameTestHelper helper) {
         Edits edits = new Edits(helper);
         String owner = "test_" + java.util.UUID.randomUUID();
@@ -803,21 +833,7 @@ public final class BuildEditTests {
             false,
             BlockMask.Face.RIM,
             false);
-        BlockMask safe = new BlockMask(
-            false,
-            List.of(),
-            false,
-            false,
-            false,
-            null,
-            null,
-            List.of(),
-            List.of(),
-            List.of(),
-            false,
-            false,
-            BlockMask.Face.ANY,
-            true);
+        BlockMask safe = skipDevices();
         helper.assertTrue(WorldMask.allows(edits.world, rim, edits.pos(1, 2, 2)), "Missing exposed rim");
         helper.assertTrue(!WorldMask.allows(edits.world, rim, edits.pos(1, 1, 2)), "Side alone is not a rim");
         helper.assertTrue(!WorldMask.allows(edits.world, rim, edits.pos(2, 2, 2)), "Top alone is not a rim");
@@ -1211,6 +1227,53 @@ public final class BuildEditTests {
             .thenExecute("every cell holds the pattern's block", () -> {
                 edits.assertPattern(pattern, 0, 1, 0, CELL - 1, 4, CELL - 1);
                 helper.assertTrue(edits.distinct(0, 1, 0, CELL - 1, 4, CELL - 1) > 1, "the mix placed one block");
+            })
+            .thenSucceed();
+    }
+
+    private static BlockMask skipDevices() {
+        return new BlockMask(
+            false,
+            List.of(),
+            false,
+            false,
+            false,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            false,
+            false,
+            BlockMask.Face.ANY,
+            true);
+    }
+
+    @GameTest(timeoutTicks = 300)
+    public static void architecturePasteProtectsDevicesFromBlocksAndAir(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        helper.setBlock(0, 1, 1, Blocks.chest);
+        helper.setBlock(2, 1, 1, Blocks.chest);
+        helper.setBlock(3, 1, 1, Blocks.gold_block);
+        var stone = new BlockVariant("minecraft:stone", 0);
+        var shell = new BlockClipboard(
+            new BlockPos(3, 0, 0),
+            List.of(
+                new BlockClipboard.Cell(new BlockPos(0, 0, 0), stone),
+                new BlockClipboard.Cell(new BlockPos(1, 0, 0), stone)));
+        var paste = new BuildRequest.Paste(
+            shell,
+            edits.pos(0, 1, 1),
+            BlockTransform.NONE,
+            true,
+            BuildRequest.BlockEntities.SKIP,
+            BuildRequest.Entities.SKIP);
+        edits.run(() -> new BuildRequest.Masked(paste, skipDevices()))
+            .thenExecute("only ordinary destinations change", () -> {
+                helper.assertBlockPresent(Blocks.chest, 0, 1, 1);
+                helper.assertBlockPresent(Blocks.stone, 1, 1, 1);
+                helper.assertBlockPresent(Blocks.chest, 2, 1, 1);
+                helper.assertBlockPresent(Blocks.air, 3, 1, 1);
             })
             .thenSucceed();
     }

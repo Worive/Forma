@@ -53,7 +53,6 @@ public final class BuildActions {
     private final IntSupplier worldHeight;
     private final Predicate<BlockPos> isAir;
     private final EditorState state;
-    private BlockClipboard originalClipboard;
     private BlockClipboard clipboard;
     private BlockCounts clipboardCounts;
     private Map<String, Integer> unresolvedBlocks = Map.of();
@@ -251,27 +250,27 @@ public final class BuildActions {
     public void loadClipboard(BlockClipboard loaded, Map<String, Integer> missing) {
         unresolvedBlocks = Map.copyOf(missing);
         if (clipboard != loaded) state.stampMode(false);
-        originalClipboard = null;
+        state.originalClipboard = null;
         activateClipboard(loaded);
     }
 
     public boolean architectureOnly() {
-        return originalClipboard != null;
+        return state.originalClipboard != null;
     }
 
     /** Refuse an empty shell so switching modes cannot turn a paste into an air-only edit. */
     public boolean toggleArchitecture(Predicate<BlockVariant> ordinaryBlock) {
         if (architectureOnly()) {
             state.stampMode(false);
-            activateClipboard(originalClipboard);
-            originalClipboard = null;
+            activateClipboard(state.originalClipboard);
+            state.originalClipboard = null;
             return true;
         }
         if (clipboard == null) return false;
         BlockClipboard filtered = ArchitectureCopy.filter(clipboard, ordinaryBlock);
         if (filtered.cells.isEmpty()) return false;
         state.stampMode(false);
-        originalClipboard = clipboard;
+        state.originalClipboard = clipboard;
         activateClipboard(filtered);
         return true;
     }
@@ -313,12 +312,12 @@ public final class BuildActions {
             anchor,
             state.pasteTransform,
             !emptyOnly && state.pasteAir,
-            emptyOnly ? BuildRequest.BlockEntities.SKIP : state.blockEntities,
-            emptyOnly ? BuildRequest.Entities.SKIP : state.entities,
+            emptyOnly ? BuildRequest.BlockEntities.SKIP : state.pasteBlockEntities(),
+            emptyOnly ? BuildRequest.Entities.SKIP : state.pasteEntities(),
             emptyOnly);
         boolean selectResult = state.pasteSelectResult;
         long revision = state.selection.revision();
-        return submit(physics(request), result -> {
+        return submit(physics(request), state.pasteMask(), result -> {
             if (result.outcome() != Outcome.COMPLETED) return;
             if (selectResult && state.first == null && state.selection.revision() == revision) {
                 state.selection.commit(pastedBoxes(request), false);

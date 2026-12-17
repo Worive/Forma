@@ -7372,6 +7372,26 @@ public final class WorkspaceTests {
                 c -> assertPastePreview(
                     c.screen(EditorScreen.class),
                     Map.of(placed, dirt, cleared, air, protectedBlock, dirt, protectedAir, air)))
+            .client("copy architecture over occupied equipment", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (!screen.builds()
+                    .toggleArchitecture(block -> true)) throw new AssertionError("Missing shell");
+            })
+            .awaitClient(
+                "architecture excludes both occupied cells",
+                c -> assertPastePreview(c.screen(EditorScreen.class), Map.of(placed, dirt, cleared, air)))
+            .capture("protected-paste")
+            .client("restore full paste", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (!screen.builds()
+                    .toggleArchitecture(block -> true) || state(screen).blockEntities != BlockEntities.WITH_DATA)
+                    throw new AssertionError("Paste preference changed");
+            })
+            .awaitClient(
+                "ordinary paste includes both occupied cells again",
+                c -> assertPastePreview(
+                    c.screen(EditorScreen.class),
+                    Map.of(placed, dirt, cleared, air, protectedBlock, dirt, protectedAir, air)))
             .server("restore the mask targets", () -> {
                 helper.setBlock(1, 0, 4, Blocks.cobblestone);
                 helper.setBlock(3, 0, 4, Blocks.cobblestone);

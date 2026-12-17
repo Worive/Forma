@@ -1095,6 +1095,7 @@ public final class Workspace {
         architecture.disabledHelp = () -> builds.clipboard() == null ? ToolInspector.NEED_CLIPBOARD
             : "Finish the edit first";
         architecture.help = "Switch the clipboard for Paste and Save. Omit block entities, GT machines and entities. "
+            + "Paste protects existing devices, even when pasting air. "
             + "Restore before copying or loading another build.";
         Button heightmap = schematics.item("Heightmap…", Icon.FRAME, heightmaps::open);
         heightmap.enabled = () -> guideProblem().isEmpty();

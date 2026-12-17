@@ -621,15 +621,44 @@ public class BuildActionsTest {
         assertEquals(Set.of(tile, missing), shell.omitted);
         assertTrue(shell.entities.isEmpty());
         state.pasteAir = true;
+        state.entities = Entities.INCLUDE;
+        state.globalMask.minY = 0;
         assertTrue(actions.paste(first));
-        assertSame(shell, ((BuildRequest.Paste) backend.request).clipboard());
+        BuildRequest.Masked protectedPaste = (BuildRequest.Masked) backend.request;
+        assertEquals(state.pasteMask(), protectedPaste.mask());
+        assertTrue(
+            protectedPaste.mask()
+                .skipDevices());
+        assertEquals(
+            Integer.valueOf(0),
+            protectedPaste.mask()
+                .minY());
+        assertFalse(state.globalMask.skipDevices);
+        BuildRequest.Paste paste = (BuildRequest.Paste) protectedPaste.edit();
+        assertSame(shell, paste.clipboard());
+        assertTrue(paste.pasteAir());
+        assertEquals(BlockEntities.SKIP, paste.blockEntities());
+        assertEquals(Entities.SKIP, paste.entities());
         backend.finish(new BuildResult("Pasted", BuildTimeline.EMPTY, null, true));
         assertTrue(actions.toggleArchitecture(block -> false));
         assertSame(source, actions.clipboard());
         assertEquals(1, source.entities.size());
         assertEquals(Set.of(missing), source.omitted);
+        assertEquals(state.globalMask.mask(), state.pasteMask());
+        assertEquals(BlockEntities.WITH_DATA, state.pasteBlockEntities());
+        assertEquals(Entities.INCLUDE, state.pasteEntities());
+        assertTrue(state.pasteAir);
+        state.unmasked.add(state.tool);
         assertTrue(actions.toggleArchitecture(block -> true));
+        assertTrue(
+            state.pasteMask()
+                .skipDevices());
+        assertNull(
+            state.pasteMask()
+                .minY());
+        assertNull(state.mask());
         actions.loadClipboard(shell);
+        assertNull(state.pasteMask());
         assertFalse(actions.architectureOnly());
         assertSame(shell, actions.clipboard());
     }
