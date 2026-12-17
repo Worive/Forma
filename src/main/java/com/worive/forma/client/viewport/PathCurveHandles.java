@@ -24,15 +24,15 @@ final class PathCurveHandles {
 
     private PathCurveHandles() {}
 
-    static List<Handle> project(WorldViewport scene, List<PathPin> pins, int focused, ScreenMetrics screen,
-        Rect panel) {
+    static List<Handle> project(WorldViewport scene, List<PathPin> pins, int focused, boolean closed,
+        ScreenMetrics screen, Rect panel) {
         int last = pins.size() - 1;
         if (last < 1 || focused < 0 || focused > last) return List.of();
         PathPin pin = pins.get(focused);
         BlockPos pos = pin.pos();
-        BlockPos before = pins.get(Math.max(0, focused - 1))
+        BlockPos before = pins.get(focused == 0 ? closed ? last : 0 : focused - 1)
             .pos();
-        BlockPos after = pins.get(Math.min(last, focused + 1))
+        BlockPos after = pins.get(focused == last ? closed ? 0 : last : focused + 1)
             .pos();
         if (before.equals(after)) return List.of();
         double x = pos.x + 0.5;
@@ -60,8 +60,8 @@ final class PathCurveHandles {
         double uy = length < 1 ? 0 : dy / length;
         double travel = Math.max(20, Math.min(96, length));
         List<Handle> handles = new ArrayList<>(2);
-        if (focused > 0) handles.add(new Handle(true, pin.incoming(), px, py, -ux, -uy, travel));
-        if (focused < last) handles.add(new Handle(false, pin.outgoing(), px, py, ux, uy, travel));
+        if (closed || focused > 0) handles.add(new Handle(true, pin.incoming(), px, py, -ux, -uy, travel));
+        if (closed || focused < last) handles.add(new Handle(false, pin.outgoing(), px, py, ux, uy, travel));
         return handles;
     }
 

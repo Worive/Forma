@@ -40,7 +40,7 @@ public final class PathTargets {
 
     public static Rect incoming(WorldViewport scene, ScreenMetrics screen, Rect panel, EditorState state, int extend) {
         for (PathCurveHandles.Handle handle : PathCurveHandles
-            .project(scene, state.pathPoints, state.focusedPin, screen, panel)) {
+            .project(scene, state.pathPoints, state.focusedPin, state.path.closed(), screen, panel)) {
             if (handle.incoming()) {
                 return around(
                     handle.x() + (int) Math.round(handle.dx() * extend),

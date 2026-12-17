@@ -54,7 +54,7 @@ Release a brush stroke to apply it or press **Esc** while dragging to discard it
 ## Working around an existing build
 
 - **Guides** shows chunk borders and snaps horizontal resize handles. **Inspect** can select or exclude the expected bounds of supported pinned controllers. **Isolate → Cutaway → Single layer** lets you inspect one floor without changing the selection.
-- **Path → Surface** spans two editable profiles and bridges diagonal gaps. **Rotated copies** and **Revolve** work around X, Y or Z. **Array → Follow path** turns supported copies at bends.
+- Return to the first path pin to close an outline. **Path → Surface** spans two editable profiles and bridges diagonal gaps. **Rotated copies** and **Revolve** work around X, Y or Z. **Array → Follow path** turns supported copies at bends.
 - **Generate** combines tests with Union, Cut and Keep. Switch on **Nodes** to edit the sequence and reuse named results. **Deform** offers adjustable Taper, Twist, Shear and Bend examples. Use **Presets** to copy or load a shared design.
 - **Damp** varies a material mix near ground level. **Shade** and **Occlusion** emphasize direction and recesses. **Reserve selection** protects boxes of air and blocks during masked edits. **Mask** can filter by exposed faces, slope and distance from chosen blocks, or skip devices.
 - **Vegetation → Scatter → Pin clipboard** keeps a copy in the source list while you copy another variation.

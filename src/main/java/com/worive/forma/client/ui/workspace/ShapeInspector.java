@@ -485,7 +485,7 @@ final class ShapeInspector extends Widget {
     }
 
     private boolean hasSpan(int end) {
-        return end > 0 && end < state.pathPoints.size()
+        return state.path.closed() || end > 0 && end < state.pathPoints.size()
             && (state.path.surface() == null || end != state.path.surface()
                 .split());
     }
@@ -641,7 +641,7 @@ final class ShapeInspector extends Widget {
             : "Pin a flat or 3D shape";
         pathMode.help = state.pausedPath() ? "Resume the path and its pin history"
             : !state.pathMode && state.shapePinned() ? "Switch to paths and unpin the shape"
-                : "Right-click to add pins. Drag a cube to move it or click + on a span to insert a pin.";
+                : "Right-click to add pins or return to the first to close an outline. Drag a cube to move it.";
         int step = rowStep();
         top += step;
         boolean path = state.pathMode;
@@ -1044,7 +1044,8 @@ final class ShapeInspector extends Widget {
                 + numbers.format(count)
                 + " blocks";
         }
-        String geometry = state.pathMode ? state.pathPoints.size() + " pins" : dimensions();
+        String geometry = state.pathMode ? state.pathPoints.size() + (state.path.closed() ? " pins · Closed" : " pins")
+            : dimensions();
         if (state.pathMode && state.path.surface() != null) {
             int a = state.path.surface()
                 .split();

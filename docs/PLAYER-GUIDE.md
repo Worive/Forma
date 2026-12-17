@@ -91,6 +91,8 @@ Use **Mask → Any face** to cycle through **Top**, **Sides** and **Rim**. Rim r
 3. Select a finished section. Choose **Stack → Line**, pick a direction and set **Air gap (blocks)**. Zero puts copies edge to edge. A gap of two leaves two blocks untouched between copies, even if they already contain a wall. Choosing a direction resets the gap to zero. For a circular layout, try **Rotated copies** around a pivot. Check the far end of the preview for gaps.
 4. Use **Move Blocks** to reposition the original. To keep it, use **Ctrl+C** then **Ctrl+V**. Right-click to pin the copy, **Ctrl+R** to rotate, **Ctrl+F** to mirror and **Enter** to paste.
 
+**Close an outline.** Right-click at least three different positions along a path, then right-click the starting position again. The last span joins the first pin. Click a pin handle to focus it without closing the path. Undo reopens the outline. Surface profiles stay separate so they can share an endpoint.
+
 For a custom canopy, choose **Shape & Path → Path → Surface**. Draw one edge, then draw the opposite edge starting at the same end. Set **A pins** to the number of points on the first edge. The edges can have different numbers of pins. Adjust the pins and **Thickness** (1–12 blocks) in the preview. Steep changes can leave steps where the thickness direction changes. Forma fills small diagonal gaps and identifies the first repair in the inspector. Two pins can share a position and still be edited separately.
 
 If the sheet twists, choose **Reverse B**. To move the split, focus the last pin of the first edge and choose **End A here**. Each edge needs at least two pins. On smooth curves, edit **In** and **Out** to adjust how the curve approaches and leaves the focused pin.

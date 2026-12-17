@@ -7263,6 +7263,51 @@ public final class WorkspaceTests {
         }
     }
 
+    @GameTest(timeoutTicks = 1200)
+    public static void closeOutline(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        var outline = new Cuboid(platform.at(0, 0), platform.at(4, 4));
+        helper.afterTest(
+            () -> {
+                for (BlockPos p : outline) helper.getWorld()
+                    .setBlockToAir(p.x, p.y, p.z);
+            });
+        lookingDownAtPlatform(helper).client("draw a one-block outline", c -> {
+            var screen = c.screen(EditorScreen.class);
+            var state = state(screen);
+            workspace(screen).selectTool(Tool.SHAPE);
+            state.clearShape();
+            var oldPath = state.path;
+            var oldMaterial = state.material;
+            c.afterTest(() -> {
+                state.clearShape();
+                state.pathMode = false;
+                state.path = oldPath;
+                state.material = oldMaterial;
+            });
+            state.pathMode = true;
+            state.path = new BlockPath(0, false, false);
+            state.material = new Material("Stone bricks", "minecraft:stonebrick", 0, null);
+        })
+            .rightClick(FormaUi.block("start", platform.block(0, 0)))
+            .rightClick(FormaUi.block("second", platform.block(4, 0)))
+            .rightClick(FormaUi.block("third", platform.block(4, 4)))
+            .rightClick(FormaUi.block("fourth", platform.block(0, 4)))
+            .rightClick(FormaUi.block("return to start", platform.block(0, 0)))
+            .awaitClient("four pins close the outline", c -> {
+                var state = state(c.screen(EditorScreen.class));
+                if (!state.path.closed() || state.pathPoints.size() != 4 || state.affected != 16)
+                    throw new AssertionError("Closed " + state.path.closed() + " cells " + state.affected);
+            })
+            .capture("closed-outline")
+            .click(FormaUi.label("Place path"))
+            .awaitServer("outline leaves center empty", () -> {
+                for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++) helper
+                    .assertBlockPresent(x == 0 || x == 4 || z == 0 || z == 4 ? Blocks.stonebrick : Blocks.air, x, 1, z);
+            })
+            .succeed();
+    }
+
     @GameTest(timeoutTicks = 1500)
     public static void pathCubeRefocusesAPinAndItsTangentChangesPlacement(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);

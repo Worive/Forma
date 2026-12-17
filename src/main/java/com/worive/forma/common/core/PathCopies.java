@@ -63,6 +63,8 @@ public final class PathCopies {
             }
             remaining -= length;
         }
+        if (samples.size() > 1 && BlockPath.closedLine(line)
+            && samples.get(0).anchor.equals(samples.get(samples.size() - 1).anchor)) samples.remove(samples.size() - 1);
         return samples;
     }
 

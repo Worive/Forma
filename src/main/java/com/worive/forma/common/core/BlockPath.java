@@ -14,7 +14,7 @@ import com.worive.forma.common.core.Shape.Preview;
  * footprint radius, and a 1-wide path can mark where it climbs so the editor places stairs and slabs there.
  */
 public record BlockPath(int radius, Curve curve, boolean hollow, int slack, boolean inverted, boolean stepped,
-    PathSurface surface) {
+    PathSurface surface, boolean closed) {
 
     public static final int MAX_RADIUS = 6;
     public static final int MAX_POINTS = 64;
@@ -79,6 +79,7 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
     }
 
     public BlockPath {
+        if (closed && surface != null) throw new IllegalArgumentException("Surface profiles are open");
         if (radius < 0 || radius > MAX_RADIUS) throw new IllegalArgumentException("Invalid path radius");
         if (curve == null || slack < 0 || slack > MAX_SLACK) throw new IllegalArgumentException("Invalid path curve");
     }
@@ -95,32 +96,41 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
         this(radius, curve, hollow, slack, inverted, stepped, null);
     }
 
+    public BlockPath(int radius, Curve curve, boolean hollow, int slack, boolean inverted, boolean stepped,
+        PathSurface surface) {
+        this(radius, curve, hollow, slack, inverted, stepped, surface, false);
+    }
+
+    public BlockPath withClosed(boolean value) {
+        return new BlockPath(radius, curve, hollow, slack, inverted, stepped, surface, value);
+    }
+
     public BlockPath withSurface(PathSurface value) {
-        return new BlockPath(radius, curve, hollow, slack, inverted, stepped, value);
+        return new BlockPath(radius, curve, hollow, slack, inverted, stepped, value, closed && value == null);
     }
 
     public BlockPath withRadius(int value) {
-        return new BlockPath(value, curve, hollow, slack, inverted, stepped, surface);
+        return new BlockPath(value, curve, hollow, slack, inverted, stepped, surface, closed);
     }
 
     public BlockPath withCurve(Curve value) {
-        return new BlockPath(radius, value, hollow, slack, inverted, stepped, surface);
+        return new BlockPath(radius, value, hollow, slack, inverted, stepped, surface, closed);
     }
 
     public BlockPath withHollow(boolean value) {
-        return new BlockPath(radius, curve, value, slack, inverted, stepped, surface);
+        return new BlockPath(radius, curve, value, slack, inverted, stepped, surface, closed);
     }
 
     public BlockPath withSlack(int value) {
-        return new BlockPath(radius, curve, hollow, value, inverted, stepped, surface);
+        return new BlockPath(radius, curve, hollow, value, inverted, stepped, surface, closed);
     }
 
     public BlockPath withInverted(boolean value) {
-        return new BlockPath(radius, curve, hollow, slack, value, stepped, surface);
+        return new BlockPath(radius, curve, hollow, slack, value, stepped, surface, closed);
     }
 
     public BlockPath withStepped(boolean value) {
-        return new BlockPath(radius, curve, hollow, slack, inverted, value, surface);
+        return new BlockPath(radius, curve, hollow, slack, inverted, value, surface, closed);
     }
 
     /** Whether every pin sweeps a single block, which steps need. */
@@ -138,6 +148,16 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
 
     public static boolean fits(List<BlockPos> points) {
         return points.size() <= MAX_POINTS && length(points) <= MAX_LENGTH;
+    }
+
+    public boolean accepts(List<BlockPos> points) {
+        if (!fits(points)) return false;
+        if (!closed) return true;
+        int n = points.size();
+        return n >= 3 && length(points) + distance(points.get(n - 1), points.get(0)) <= MAX_LENGTH
+            && points.stream()
+                .distinct()
+                .count() == n;
     }
 
     public List<BlockPos> blocks(List<BlockPos> points, Selection selection, int worldHeight) {
@@ -165,7 +185,7 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
         return cells(pins, selection, worldHeight, null);
     }
 
-    /** A centerline sample between pins endPin - 1 and endPin, before rounding to the voxel grid. */
+    /** A centerline sample between pins endPin - 1 and endPin, where endPin == pin count wraps to pin zero. */
     public record Point(double x, double y, double z, int endPin, double fraction) {
 
         double pin() {
@@ -173,11 +193,17 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
         }
     }
 
+    static boolean closedLine(List<Point> line) {
+        if (line.size() < 4) return false;
+        Point first = line.get(0), last = line.get(line.size() - 1);
+        return first.x == last.x && first.y == last.y && first.z == last.z;
+    }
+
     /** The same unrounded centerline drives picking, round paths and road surfaces. */
     public List<Point> centerline(List<Pin> pins) {
         List<BlockPos> points = new ArrayList<>(pins.size());
         for (Pin pin : pins) points.add(pin.pos());
-        if (pins.isEmpty() || !fits(points)) return List.of();
+        if (pins.isEmpty() || !accepts(points)) return List.of();
 
         if (surface != null && pins.size() > surface.split()) {
             int split = surface.split();
@@ -190,13 +216,14 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
         BlockPos first = points.get(0);
         List<Point> line = new ArrayList<>();
         line.add(new Point(first.x, first.y, first.z, 1, 0));
-        for (int i = 1; i < points.size(); i++) {
-            BlockPos start = points.get(i - 1);
-            BlockPos end = points.get(i);
-            BlockPos before = i >= 2 ? points.get(i - 2) : start;
-            BlockPos after = i + 1 < points.size() ? points.get(i + 1) : end;
+        int n = points.size();
+        for (int i = 1; i < n || closed && i == n; i++) {
             Pin from = pins.get(i - 1);
-            Pin to = pins.get(i);
+            Pin to = pins.get(i % n);
+            BlockPos start = from.pos;
+            BlockPos end = to.pos;
+            BlockPos before = closed || i >= 2 ? points.get((i + n - 2) % n) : start;
+            BlockPos after = closed || i + 1 < n ? points.get((i + 1) % n) : end;
             Tangent outgoing = tangent(before, end);
             Tangent incoming = tangent(start, after);
             double fromStrength = from.outgoing / (double) DEFAULT_STRENGTH;
@@ -243,8 +270,11 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
             int i = point.endPin;
             double t = point.fraction;
             int fromRadius = radius(pins.get(i - 1));
-            int toRadius = radius(pins.get(i));
-            Sample sample = new Sample(t < 0.5 ? i - 1 : i, (int) Math.round(fromRadius + t * (toRadius - fromRadius)));
+            int end = i % pins.size();
+            int toRadius = radius(pins.get(end));
+            Sample sample = new Sample(
+                t < 0.5 ? i - 1 : end,
+                (int) Math.round(fromRadius + t * (toRadius - fromRadius)));
             BlockPos cell = new BlockPos(round(point.x), round(point.y), round(point.z));
             connect(centers, previous, cell, sample);
             previous = cell;

@@ -502,7 +502,7 @@ public final class ViewportTransform {
                 focus -= split;
             }
         }
-        return PathCurveHandles.project(scene, pins, focus, screen, panel);
+        return PathCurveHandles.project(scene, pins, focus, state.path.closed(), screen, panel);
     }
 
     private boolean beginCurveDrag(ScreenMetrics screen, Rect panel, int x, int y) {

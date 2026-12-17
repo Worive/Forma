@@ -60,6 +60,7 @@ public record PathDeck(int radius, boolean curbs, int pierSpacing) {
     static Map<BlockPos, Surface> surface(List<Point> line, int radius, boolean profile) {
         // Project onto the unrounded centerline. The nearest span owns each column, so the outside of a
         // bend stays filled and the inside doesn't get a curb across the road where two spans overlap.
+        boolean closed = BlockPath.closedLine(line);
         Map<BlockPos, Surface> columns = new LinkedHashMap<>();
         for (int i = 1; i < line.size(); i++) {
             Point a = line.get(i - 1);
@@ -83,10 +84,12 @@ public record PathDeck(int radius, boolean curbs, int pierSpacing) {
                     if (old != null && old.distance <= distance) continue;
                     // Keep the entire last row where the end plane crosses the middle of a voxel.
                     double overrun = projection - t;
-                    boolean pastEnd = (i == 1 && overrun < 0 || i == line.size() - 1 && overrun > 0)
+                    boolean pastEnd = !closed && (i == 1 && overrun < 0 || i == line.size() - 1 && overrun > 0)
                         && overrun * overrun * lengthSquared > 0.25;
                     int y = BlockPath.round(a.y() + t * (b.y() - a.y()));
                     int pin = BlockPath.round(a.pin() + t * (b.pin() - a.pin()));
+                    if (closed && pin == line.get(line.size() - 1)
+                        .endPin()) pin = 0;
                     int lane = profile ? BlockPath.round((dx * rz - dz * rx) / Math.sqrt(lengthSquared)) : 0;
                     columns.put(column, new Surface(distance, y, pin, pastEnd, lane));
                 }

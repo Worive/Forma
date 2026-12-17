@@ -382,7 +382,7 @@ public final class EditorState {
 
     public List<PathPin> pathPoints = List.of();
 
-    private record Pins(List<PathPin> points, int focus, int split) {}
+    private record Pins(List<PathPin> points, int focus, int split, boolean closed) {}
 
     private Pins currentPins() {
         return new Pins(
@@ -390,7 +390,8 @@ public final class EditorState {
             focusedPin,
             path.surface() == null ? 0
                 : path.surface()
-                    .split());
+                    .split(),
+            path.closed());
     }
 
     private void resizeProfile(int split) {
@@ -492,6 +493,7 @@ public final class EditorState {
 
     private void restorePins(Pins snapshot) {
         if (snapshot.split > 0 && path.surface() != null) resizeProfile(snapshot.split);
+        if (path.surface() == null) path = path.withClosed(snapshot.closed);
         pathPoints = snapshot.points;
         focusedPin = snapshot.focus;
         pathLimited = false;
@@ -514,14 +516,16 @@ public final class EditorState {
 
     private void changePins(List<PathPin> points) {
         Pins previous = currentPins();
+        if (points.size() < 3 && path.closed()) path = path.withClosed(false);
         pathPoints = List.copyOf(points);
         if (beforePinDrag == null) rememberPins(previous);
     }
 
     private void rememberPins(Pins previous) {
-        if (previous.points.equals(pathPoints) && (pathPoints.isEmpty() || path.surface() == null
-            || previous.split == path.surface()
-                .split()))
+        if (previous.closed == path.closed() && previous.points.equals(pathPoints)
+            && (pathPoints.isEmpty() || path.surface() == null
+                || previous.split == path.surface()
+                    .split()))
             return;
         if (previousPins.size() == 64) previousPins.removeFirst();
         previousPins.addLast(previous);
@@ -1299,7 +1303,7 @@ public final class EditorState {
         paused = new PausedPath(currentPins(), material, revisingShape, revisionAir);
         revisingShape = false;
         revisionAir = Set.of();
-        restorePins(new Pins(List.of(), -1, 0));
+        restorePins(new Pins(List.of(), -1, 0, false));
     }
 
     private void resumePath() {
@@ -1332,7 +1336,7 @@ public final class EditorState {
         }
         finishPinDrag(false);
         Pins previous = currentPins();
-        restorePins(new Pins(List.of(), -1, 0));
+        restorePins(new Pins(List.of(), -1, 0, false));
         rememberPins(previous);
     }
 
@@ -1371,6 +1375,7 @@ public final class EditorState {
             nextPins.clear();
         }
         pathPoints = List.of();
+        if (path.closed()) path = path.withClosed(false);
         shapeTurn = BlockTransform.NONE;
         focusedPin = -1;
         pathLimited = false;
@@ -1801,9 +1806,10 @@ public final class EditorState {
     public boolean moveFocusedPin(BlockPos to) {
         PathPin pin = focusedPathPin();
         if (pin == null || to == null || pin.pos.equals(to)) return false;
+        if (path.surface() == null && existingPathPin(focusedPin, to) >= 0) return false;
         List<BlockPos> positions = new ArrayList<>();
         for (PathPin each : pathPoints) positions.add(each == pin ? to : each.pos);
-        if (!BlockPath.fits(positions)) return false;
+        if (!path.accepts(positions)) return false;
         replaceFocused(pin.movedTo(to));
         return true;
     }
@@ -1874,14 +1880,31 @@ public final class EditorState {
         return -1;
     }
 
-    /** Appends a pin or focuses the matching pin on this profile. */
+    /** Targeting the start closes an outline. Picking a pin with the gizmo only changes focus. */
     public void addPathPoint(BlockPos point) {
-        if (point != null) insertPathPin(pathPoints.size(), new PathPin(point));
+        if (point == null) return;
+        if (path.surface() == null && !path.closed() && pathPoints.size() >= 3 && point.equals(pathPoints.get(0).pos)) {
+            BlockPath loop = path.withClosed(true);
+            Pins previous = currentPins();
+            focusPathPin(0);
+            pathLimited = !loop.accepts(
+                pathPoints.stream()
+                    .map(PathPin::pos)
+                    .toList());
+            if (pathLimited) return;
+            // Placement acknowledgements identify the submitted draft by its pin list.
+            pathPoints = List.copyOf(new ArrayList<>(pathPoints));
+            path = loop;
+            if (beforePinDrag == null) rememberPins(previous);
+            return;
+        }
+        insertPathPin(pathPoints.size(), new PathPin(point));
     }
 
     /** Split the indicated span, retaining its local material and blended radius. */
     public boolean splitPath(int index, BlockPos point, double fraction) {
-        if (index <= 0 || index >= pathPoints.size() || point == null) return false;
+        if (index <= 0 || index > pathPoints.size() || index == pathPoints.size() && !path.closed() || point == null)
+            return false;
         if (path.surface() != null && (index == path.surface()
             .split()
             || index < path.surface()
@@ -1890,7 +1913,7 @@ public final class EditorState {
                     .split() == BlockPath.MAX_POINTS - 2))
             return false;
         PathPin start = pathPoints.get(index - 1);
-        PathPin end = pathPoints.get(index);
+        PathPin end = pathPoints.get(index % pathPoints.size());
         int from = start.radius < 0 ? path.radius() : start.radius;
         int to = end.radius < 0 ? path.radius() : end.radius;
         int radius = start.radius == end.radius ? start.radius : (int) Math.round(from + fraction * (to - from));
@@ -1909,7 +1932,7 @@ public final class EditorState {
         List<BlockPos> positions = new ArrayList<>();
         for (PathPin each : pathPoints) positions.add(each.pos);
         positions.add(index, pin.pos);
-        pathLimited = !BlockPath.fits(positions);
+        pathLimited = !path.accepts(positions);
         if (pathLimited) return false;
         List<PathPin> next = new ArrayList<>(pathPoints);
         next.add(index, pin);

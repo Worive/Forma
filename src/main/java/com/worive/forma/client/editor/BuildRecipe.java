@@ -29,6 +29,8 @@ final class BuildRecipe {
 
     // Version 2 extends the shape preset with optional repetition. Pins and paths retain their original format.
     private static final int VERSION = 2;
+    // Closed paths use the same pin payload. Older readers must not reopen them as open paths.
+    private static final int CLOSED_PATH = 3;
 
     private BuildRecipe() {}
 
@@ -70,7 +72,7 @@ final class BuildRecipe {
                 .roles()).encode();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
-            out.writeByte(VERSION);
+            out.writeByte(state.pathMode && state.path.closed() ? CLOSED_PATH : VERSION);
             out.writeUTF(ToolPreset.capture(state));
             BlockTransform turn = state.shapeTurn;
             out.writeByte(turn.x());
@@ -204,10 +206,14 @@ final class BuildRecipe {
                 Base64.getDecoder()
                     .decode(model.recipe())))) {
             int version = in.readUnsignedByte();
-            if (version != 1 && version != VERSION) return null;
+            if (version != 1 && version != VERSION && version != CLOSED_PATH) return null;
             EditorState state = new EditorState();
             state.tool(Tool.SHAPE);
             if (ToolPreset.apply(in.readUTF(), state, materials) != Tool.SHAPE || state.material == null) return null;
+            if (version == CLOSED_PATH) {
+                if (!state.pathMode || state.path.surface() != null) return null;
+                state.path = state.path.withClosed(true);
+            }
             if (version == 1 && !ShapeRepeat.SINGLE.equals(state.shapeRepeat)) return null;
             int x = in.readByte(), y = in.readByte(), z = in.readByte();
             if (Math.abs(x) > 3 || Math.abs(y) > 3 || Math.abs(z) > 3) return null;
@@ -233,6 +239,7 @@ final class BuildRecipe {
                         : null;
                     points.add(new PathPin(point, geometry.radius(), local, geometry.incoming(), geometry.outgoing()));
                 }
+                if (!state.path.accepts(coords)) return null;
                 state.pathPoints = List.copyOf(points);
                 if (!state.shapeReady()) return null;
             }
