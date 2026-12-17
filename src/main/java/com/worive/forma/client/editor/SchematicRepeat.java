@@ -68,10 +68,16 @@ public final class SchematicRepeat {
         Set<BlockPos> omitted = new HashSet<>();
         Map<String, List<BlockPos>> missing = new HashMap<>();
         BlockPos origin = new BlockPos(0, 0, 0);
+        int width = size.x + 1;
+        int length = size.z + 1;
+        var gaps = SchematicPayload.selectionGaps(source);
         for (BlockPos copy : new Cuboid(origin, end)) {
             BlockPos by = new BlockPos(step.x * copy.x, step.y * copy.y, step.z * copy.z);
             for (BlockClipboard.Cell cell : source.cells) {
                 cells.add(new BlockClipboard.Cell(cell.offset.add(by), cell.block, cell.data));
+            }
+            for (int i = gaps.nextSetBit(0); i >= 0; i = gaps.nextSetBit(i + 1)) {
+                omitted.add(new BlockPos(i % width, i / width / length, i / width % length).add(by));
             }
             for (BlockPos hole : source.omitted) omitted.add(hole.add(by));
             source.missing.forEach((name, offsets) -> {

@@ -37,6 +37,7 @@ import com.worive.forma.client.ui.workspace.Workspace;
 import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockVariant;
+import com.worive.forma.common.core.Cuboid;
 
 public class SchematicFilesTest {
 
@@ -352,6 +353,65 @@ public class SchematicFilesTest {
         assertEquals(loaded.missing(), returned.missing());
         assertEquals(loaded.clipboard().omitted, returned.clipboard().omitted);
         assertEquals(2, returned.clipboard().cells.size());
+    }
+
+    @Test
+    public void disjointFilesAndDirectRepeatsKeepOnlySelectedAirClearable() throws IOException {
+        BlockPos start = new BlockPos(0, 0, 0);
+        BlockPos air = new BlockPos(1, 0, 0);
+        BlockPos gap = new BlockPos(2, 0, 0);
+        BlockPos machine = new BlockPos(3, 0, 0);
+        BlockPos missing = new BlockPos(4, 0, 0);
+        BlockVariant stone = new BlockVariant("minecraft:stone", 0);
+        BlockClipboard source = BlockClipboard
+            .restored(
+                missing,
+                List.of(
+                    new BlockClipboard.Cell(start, stone),
+                    new BlockClipboard.Cell(machine, new BlockVariant(SchematicImport.GT_MACHINES, 4))),
+                List.of(new Cuboid(start, air), new Cuboid(machine, missing)),
+                Set.of(missing),
+                List.of())
+            .withMissing(Map.of("gone:block", List.of(missing)));
+        SchematicFiles files = files(IDS);
+        SchematicRepeat.Grid grid = new SchematicRepeat.Grid(2, 1, 1, 1);
+        for (boolean filtered : List.of(false, true)) {
+            BlockClipboard copy = filtered ? ArchitectureCopy.filter(source, block -> true) : source;
+            String name = filtered ? "shell" : "full";
+            files.save(name, copy);
+            SchematicImport loaded = files.load(name);
+            BlockClipboard saved = loaded.clipboard();
+            assertEquals(filtered ? Set.of(gap, machine, missing) : Set.of(gap, missing), saved.omitted);
+            assertEquals(filtered ? 1 : 2, saved.cells.size());
+            assertEquals(source.missing, saved.missing);
+            BlockClipboard remapped = loaded.replace(Map.of("gone:block", stone));
+            assertEquals(filtered ? Set.of(gap, machine) : Set.of(gap), remapped.omitted);
+
+            BlockClipboard row = SchematicRepeat.repeat(saved, grid);
+            assertEquals(SchematicRepeat.repeat(copy, grid).omitted, row.omitted);
+            assertEquals(Map.of("gone:block", List.of(missing, new BlockPos(10, 0, 0))), row.missing);
+            assertEquals(saved.omitted.size() * 2 + 1, row.omitted.size());
+            assertTrue(row.omitted.contains(new BlockPos(5, 0, 0)));
+            assertTrue(row.omitted.contains(new BlockPos(8, 0, 0)));
+            assertFalse(row.omitted.contains(new BlockPos(7, 0, 0)));
+        }
+    }
+
+    @Test
+    public void overlappingBoxesPreserveTheUnionAcrossLayers() throws IOException {
+        BlockPos start = new BlockPos(0, 0, 0);
+        BlockPos end = new BlockPos(2, 1, 1);
+        BlockClipboard copy = new BlockClipboard(
+            end,
+            List.of(new BlockClipboard.Cell(start, new BlockVariant("minecraft:stone", 0))),
+            List.of(new Cuboid(start, new BlockPos(1, 1, 1)), new Cuboid(end, new BlockPos(1, 0, 1))));
+        SchematicFiles files = files(IDS);
+        files.save("corner", copy);
+        BlockClipboard loaded = files.load("corner")
+            .clipboard();
+        assertEquals(Set.of(new BlockPos(2, 0, 0), new BlockPos(2, 1, 0)), loaded.omitted);
+        SchematicRepeat.Grid grid = new SchematicRepeat.Grid(1, 1, 2, 0);
+        assertEquals(SchematicRepeat.repeat(loaded, grid).omitted, SchematicRepeat.repeat(copy, grid).omitted);
     }
 
     @Test

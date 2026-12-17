@@ -147,15 +147,15 @@ public final class SchematicLibraryTests {
             .overFrames(6)
             .withinTicks(40)
             .capture("repeated-schematic")
-            .click(FormaUi.label("Copy changes"))
+            .click(FormaUi.label("Copy counts"))
             .awaitClient("four copies need three more of each block", c -> {
                 var notices = c.screen(EditorScreen.class)
                     .workspace()
                     .toastTexts();
                 // Some launchers provide a working clipboard even in a headless JVM.
                 if (java.awt.GraphicsEnvironment.isHeadless()
-                    && notices.contains("Clipboard unavailable · Changes not copied")) return;
-                if (!notices.contains("Copied changes from clipboard to preview"))
+                    && notices.contains("Clipboard unavailable · Counts not copied")) return;
+                if (!notices.contains("Copied block count differences"))
                     throw new AssertionError("Missing comparison notice " + notices);
                 String changes = EditorScreen.CLIPBOARD.read();
                 if (!changes.contains("3\t0\tminecraft:glass\t0\t1\t4"))

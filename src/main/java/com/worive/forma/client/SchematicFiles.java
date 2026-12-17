@@ -647,6 +647,8 @@ final class SchematicFiles {
         checkVolume(volume);
         if (SchematicPayload.bytes(clipboard) > MAX_NBT - 3 * volume)
             throw new IOException("Too much block entity or entity data");
+        BitSet omitted = SchematicPayload.selectionGaps(clipboard);
+        for (BlockPos at : clipboard.omitted) omitted.set(index(at, width, height, length));
         byte[] blocks = new byte[(int) volume];
         byte[] data = new byte[blocks.length];
         byte[] add = new byte[(blocks.length + 1) / 2];
@@ -662,7 +664,7 @@ final class SchematicFiles {
             if (id <= 0 || id > MAX_ALPHA_ID) throw new InvalidData(
                 "Cannot save " + registry + " at " + at + " with ID " + id + ". Alpha supports IDs 1–4095.");
             checkMetadata(registry, cell.block.metadata(), at);
-            if (blocks[index] != 0 || add(add, index, true) != 0 || clipboard.omitted.contains(at))
+            if (blocks[index] != 0 || add(add, index, true) != 0 || omitted.get(index))
                 throw new InvalidData("Conflicting blocks at " + at);
             String previous = mapped.putIfAbsent(id, registry);
             if (previous == null) {
@@ -705,14 +707,11 @@ final class SchematicFiles {
         root.setInteger("WEOffsetY", 0);
         root.setInteger("WEOffsetZ", 0);
         root.setTag("SchematicaMapping", mapping);
-        if (!clipboard.omitted.isEmpty()) {
-            // Legacy editors see air. Forma preserves holes when this file returns to its clipboard.
-            int[] indices = new int[clipboard.omitted.size()];
-            int i = 0;
-            for (BlockPos at : clipboard.omitted) indices[i++] = index(at, width, height, length);
-            java.util.Arrays.sort(indices);
-            root.setIntArray(OMITTED, indices);
-        }
+        // Legacy editors see air. Forma preserves holes when this file returns to its clipboard.
+        if (!omitted.isEmpty()) root.setIntArray(
+            OMITTED,
+            omitted.stream()
+                .toArray());
         if (!clipboard.missing.isEmpty()) {
             NBTTagCompound names = new NBTTagCompound();
             BitSet claimed = new BitSet();

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
@@ -29,6 +30,9 @@ final class ClipboardReport extends Button {
     private final ToIntFunction<BlockClipboard.Cell> readMachine;
     private final NumberFormat numbers;
     private final Consumer<String> notice;
+    private BlockCounts lastCounts;
+    private Map<String, Integer> lastMissing;
+    private String summary;
 
     ClipboardReport(String label, Runnable action, Supplier<Snapshot> source, NumberFormat numbers,
         Consumer<String> notice) {
@@ -49,7 +53,13 @@ final class ClipboardReport extends Button {
         String context = super.tooltip(x, y);
         Snapshot report = enabled.getAsBoolean() ? source.get() : null;
         if (report == null) return context;
-        return (context.isEmpty() ? "" : context + "\n") + report.summary(numbers);
+        // Both preview and clipboard rebuild their counts on each change.
+        if (lastCounts != report.counts || lastMissing != report.unresolved) {
+            summary = report.summary(numbers, readMachine);
+            lastCounts = report.counts;
+            lastMissing = report.unresolved;
+        }
+        return (context.isEmpty() ? "" : context + "\n") + summary;
     }
 
     @Override
@@ -78,14 +88,23 @@ final class ClipboardReport extends Button {
     }
 
     record Snapshot(String heading, BlockCounts counts, BlockClipboard single, int copies, int omitted,
-        Map<String, Integer> unresolved, Map<BlockPos, Integer> machineIds) {
+        Map<String, Integer> unresolved, Map<BlockPos, Integer> machineIds, Predicate<BlockVariant> ordinary) {
 
-        Snapshot(BlockCounts counts, BlockClipboard clipboard, Map<String, Integer> missing) {
-            this("Clipboard blocks · source", counts, clipboard, 1, clipboard.omitted.size(), missing, Map.of());
+        Snapshot(BlockCounts counts, BlockClipboard clipboard, Map<String, Integer> missing,
+            Predicate<BlockVariant> ordinary) {
+            this(
+                "Clipboard blocks · source",
+                counts,
+                clipboard,
+                1,
+                clipboard.omitted.size(),
+                missing,
+                Map.of(),
+                ordinary);
         }
 
         static Snapshot preview(BlockClipboard single, BlockClipboard result, int copies, List<Source> sources,
-            Set<Source> replaced, Map<BlockPos, Integer> machineIds) {
+            Set<Source> replaced, Map<BlockPos, Integer> machineIds, Predicate<BlockVariant> ordinary) {
             Map<String, Integer> unresolved = missing(copies, sources, replaced);
             BlockCounts counts = BlockCounts.count(
                 result.cells.stream()
@@ -97,7 +116,8 @@ final class ClipboardReport extends Button {
                 copies,
                 result.omitted.size(),
                 unresolved,
-                machineIds);
+                machineIds,
+                ordinary);
         }
 
         static Map<String, Integer> missing(int copies, List<Source> sources, Set<Source> replaced) {
@@ -116,7 +136,7 @@ final class ClipboardReport extends Button {
                 .sum();
         }
 
-        String summary(NumberFormat numbers) {
+        String summary(NumberFormat numbers, ToIntFunction<BlockClipboard.Cell> readMachine) {
             StringBuilder text = new StringBuilder("Block states only · item costs unknown\n");
             if (!unresolved.isEmpty()) text.append("Unresolved mappings · affected cells · ")
                 .append(numbers.format(omitted - otherOmissions()))
@@ -124,8 +144,23 @@ final class ClipboardReport extends Button {
             if (otherOmissions() > 0) text.append("Cells omitted · ")
                 .append(numbers.format(otherOmissions()))
                 .append('\n');
-            if (single.blockEntities > 0) text.append("Block entities · configure manually · ")
-                .append(numbers.format(single.blockEntities * copies))
+            int manual = 0;
+            int defaults = 0;
+            int unknown = 0;
+            for (var row : materials(readMachine).entrySet()) {
+                Amount amount = row.getValue();
+                manual += amount.manual;
+                defaults += amount.defaults;
+                if (unknownMachine(row.getKey())) unknown += amount.count;
+            }
+            if (manual > 0) text.append("Block entities · configure manually · ")
+                .append(numbers.format(manual))
+                .append('\n');
+            if (defaults > 0) text.append("Non-GT tiles without saved data · ")
+                .append(numbers.format(defaults))
+                .append('\n');
+            if (unknown > 0) text.append("Unresolved GT machine IDs · ")
+                .append(numbers.format(unknown))
                 .append('\n');
             return text + MaterialAction.summary(counts, heading, numbers);
         }
@@ -134,21 +169,21 @@ final class ClipboardReport extends Button {
             return export(cell -> 0);
         }
 
-        private record Amount(int count, int manual) {
+        private record Amount(int count, int manual, int defaults) {
 
-            static final Amount NONE = new Amount(0, 0);
+            static final Amount NONE = new Amount(0, 0, 0);
         }
 
         private Map<MaterialKey, Amount> materials(ToIntFunction<BlockClipboard.Cell> readMachine) {
             Map<BlockVariant, Map<Integer, Integer>> machines = new HashMap<>();
-            Map<BlockVariant, Integer> manual = new HashMap<>();
+            Map<BlockVariant, Integer> stored = new HashMap<>();
             for (BlockClipboard.Cell cell : single.cells) {
                 if (SchematicImport.GT_MACHINES.equals(cell.block.registry())) {
                     int id = cell.data == null ? 0 : machineIds.getOrDefault(cell.offset, 0);
                     if (id == 0 && cell.data != null) id = readMachine.applyAsInt(cell);
                     machines.computeIfAbsent(cell.block, key -> new TreeMap<>())
                         .merge(id, copies, Integer::sum);
-                } else if (cell.data != null) manual.merge(cell.block, copies, Integer::sum);
+                } else if (cell.data != null) stored.merge(cell.block, copies, Integer::sum);
             }
             Map<MaterialKey, Amount> rows = new LinkedHashMap<>();
             counts.rows()
@@ -156,20 +191,35 @@ final class ClipboardReport extends Button {
                     BlockVariant block = row.getKey();
                     if (machines.containsKey(block)) {
                         machines.get(block)
-                            .forEach((id, count) -> rows.put(new MaterialKey(block, id), new Amount(count, count)));
+                            .forEach((id, count) -> rows.put(new MaterialKey(block, id), new Amount(count, count, 0)));
                     } else {
-                        rows.put(new MaterialKey(block, 0), new Amount(row.getValue(), manual.getOrDefault(block, 0)));
+                        int saved = stored.getOrDefault(block, 0);
+                        int manual = saved == row.getValue() || ordinary.test(block) ? saved : row.getValue();
+                        rows.put(new MaterialKey(block, 0), new Amount(row.getValue(), manual, manual - saved));
                     }
                 });
             return rows;
         }
 
-        private static String status(MaterialKey key, int manual) {
+        private static boolean unknownMachine(MaterialKey key) {
+            return key.machineId() == 0 && SchematicImport.GT_MACHINES.equals(
+                key.variant()
+                    .registry());
+        }
+
+        private static String status(MaterialKey key, Amount amount) {
             if (SchematicImport.GT_MACHINES.equals(
                 key.variant()
                     .registry()))
                 return key.machineId() == 0 ? "Unresolved GT machine ID" : "GT machine #" + key.machineId();
-            return manual == 0 ? "Block state" : "Block entity data";
+            if (amount.defaults > 0) {
+                if (amount.defaults == amount.manual) return "Block entity without saved data";
+                return "Block entity data: " + (amount.manual - amount.defaults)
+                    + " saved, "
+                    + amount.defaults
+                    + " without saved data";
+            }
+            return amount.manual == 0 ? "Block state" : "Block entity data";
         }
 
         String changesFrom(Snapshot clipboard, ToIntFunction<BlockClipboard.Cell> readMachine) {
@@ -182,9 +232,7 @@ final class ClipboardReport extends Button {
             after.forEach((key, target) -> {
                 Amount source = before.getOrDefault(key, Amount.NONE);
                 int delta = target.count - source.count;
-                boolean unknown = key.machineId() == 0 && SchematicImport.GT_MACHINES.equals(
-                    key.variant()
-                        .registry());
+                boolean unknown = unknownMachine(key);
                 if (delta == 0 && target.manual == 0 && source.manual == 0) return;
                 text.append('\n');
                 if (unknown) text.append('\t');
@@ -207,7 +255,7 @@ final class ClipboardReport extends Button {
                     .append('\t')
                     .append(target.manual)
                     .append('\t')
-                    .append(status(key, source.manual + target.manual));
+                    .append(status(key, target.count == 0 ? source : target));
             });
             clipboard.exclusions(text, true);
             exclusions(text, false);
@@ -236,7 +284,7 @@ final class ClipboardReport extends Button {
             StringBuilder text = new StringBuilder(
                 "Blocks (item costs unknown)\tRegistry\tMetadata\tConfigure manually\tStatus\tExcluded cells");
             materials(readMachine).forEach(
-                (key, amount) -> append(text, key.variant(), amount.count, amount.manual, status(key, amount.manual)));
+                (key, amount) -> append(text, key.variant(), amount.count, amount.manual, status(key, amount)));
             unresolved.forEach(
                 (name, count) -> text.append("\n\t")
                     .append(reportName(name))

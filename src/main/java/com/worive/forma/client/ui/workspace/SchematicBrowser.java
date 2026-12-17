@@ -738,6 +738,11 @@ final class SchematicBrowser extends Widget {
             .getSimpleName() : exception.getMessage();
     }
 
+    // Palette materials carry casing metadata only, never the machine ID needed for placement.
+    static boolean canReplaceWith(Material block) {
+        return !block.registry.equals("minecraft:air") && !SchematicImport.GT_MACHINES.equals(block.registry);
+    }
+
     private final class ImportReview extends Widget {
 
         private final MaterialPalette palette;
@@ -780,7 +785,11 @@ final class SchematicBrowser extends Widget {
             next = add(new Button("", Icon.DISCLOSE, () -> index++));
             next.enabled = () -> index + 1 < sources.size();
             next.help = "Next material";
-            replacement = add(MaterialPalette.pickerButton(this::pick, this::chosen, "Replace this material"));
+            replacement = add(
+                MaterialPalette.pickerButton(
+                    this::pick,
+                    this::chosen,
+                    "Replace this material. GT machines need an ID and cannot be selected."));
             replacement.label = () -> chosen() == null ? "Choose replacement…" : chosen().name;
             clear = add(new Button("", Icon.CLEAR, () -> update(source(), null)));
             clear.enabled = () -> chosen() != null;
@@ -834,9 +843,10 @@ final class SchematicBrowser extends Widget {
             restore.disabledHelp = () -> "Only original versions can be restored";
             back = add(new Button("Back", Icon.PREVIOUS, this::back));
             back.centerLabel = true;
-            changes = add(new Button("Copy changes", Icon.CLIPBOARD, this::copyChanges));
+            changes = add(new Button("Copy counts", Icon.CLIPBOARD, this::copyChanges));
             changes.enabled = () -> result != null && builds.clipboard() != null && !builds.busy();
-            changes.help = "Copy block additions and removals from clipboard to preview. Positions and item costs excluded.";
+            changes.help = "Compare clipboard and preview quantities only. Add and Remove are counts. "
+                + "World edits, positions and item costs excluded.";
             place = add(
                 new ClipboardReport(
                     "Place",
@@ -847,7 +857,8 @@ final class SchematicBrowser extends Widget {
                         ClipboardReport.Snapshot.missing(grid.copies(), sources, choices.keySet())),
                     this::report,
                     numbers,
-                    text -> toasts.push(Toasts.Kind.INFO, text, null, null)));
+                    text -> toasts.push(Toasts.Kind.INFO, text, null, null),
+                    host::machineId));
             place.primary = true;
             place.centerLabel = true;
             place.enabled = () -> visible && !builds.busy();
@@ -945,7 +956,7 @@ final class SchematicBrowser extends Widget {
                 "Choose replacement · " + source.registry(),
                 () -> choices.get(source),
                 block -> update(source, block),
-                block -> !block.registry.equals("minecraft:air"));
+                SchematicBrowser::canReplaceWith);
         }
 
         private void update(Source source, Material block) {
@@ -972,16 +983,23 @@ final class SchematicBrowser extends Widget {
             var current = new ClipboardReport.Snapshot(
                 builds.clipboardCounts(),
                 builds.clipboard(),
-                builds.unresolvedBlocks());
+                builds.unresolvedBlocks(),
+                host::ordinaryBlock);
             if (ClipboardReport.copy(input, report().changesFrom(current, host::machineId)))
-                toasts.push(Toasts.Kind.INFO, "Copied changes from clipboard to preview", null, null);
-            else toasts.push(Toasts.Kind.WARNING, "Clipboard unavailable · Changes not copied", null, null);
+                toasts.push(Toasts.Kind.INFO, "Copied block count differences", null, null);
+            else toasts.push(Toasts.Kind.WARNING, "Clipboard unavailable · Counts not copied", null, null);
         }
 
         private ClipboardReport.Snapshot report() {
             if (result == null) return null;
-            if (report == null) report = ClipboardReport.Snapshot
-                .preview(single, result, grid.copies(), sources, choices.keySet(), imported.machineIds());
+            if (report == null) report = ClipboardReport.Snapshot.preview(
+                single,
+                result,
+                grid.copies(),
+                sources,
+                choices.keySet(),
+                imported.machineIds(),
+                host::ordinaryBlock);
             return report;
         }
 

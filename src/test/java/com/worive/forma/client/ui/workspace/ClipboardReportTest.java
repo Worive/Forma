@@ -33,6 +33,47 @@ public class ClipboardReportTest {
     private final BlockPos end = new BlockPos(2, 0, 0);
     private final BlockVariant block = new BlockVariant("mod:block", 14);
 
+    private static byte[] tileData() throws IOException {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        try (GZIPOutputStream stream = new GZIPOutputStream(data)) {
+            stream.write(42);
+        }
+        return data.toByteArray();
+    }
+
+    @Test
+    public void repeatedSubstitutionsCountDefaultTilesAlongsideSavedDataAndUnknownMachines() throws IOException {
+        BlockVariant stone = new BlockVariant("minecraft:stone", 0);
+        BlockVariant casing = new BlockVariant(SchematicImport.GT_MACHINES, 4);
+        BlockClipboard original = new BlockClipboard(
+            end,
+            List.of(new Cell(origin, stone), new Cell(second, block, tileData()), new Cell(end, casing)));
+        var file = new SchematicImport(original, List.of(), "");
+        var replaced = file.replace(Map.of(), Map.of(new SchematicImport.MaterialKey(stone, 0), block));
+        var grid = new SchematicRepeat.Grid(2, 1, 1, 1);
+        var target = ClipboardReport.Snapshot.preview(
+            replaced,
+            SchematicRepeat.repeat(replaced, grid),
+            2,
+            file.sources(),
+            Set.of(),
+            Map.of(),
+            variant -> !variant.equals(block));
+        var current = ClipboardReport.Snapshot
+            .preview(original, original, 1, file.sources(), Set.of(), Map.of(), variant -> !variant.equals(block));
+        String summary = target.summary(NumberFormat.getInstance(), cell -> 0);
+        assertTrue(summary.contains("configure manually · 6"));
+        assertTrue(summary.contains("Non-GT tiles without saved data · 2"));
+        assertTrue(summary.contains("Unresolved GT machine IDs · 2"));
+        String status = "Block entity data: 2 saved, 2 without saved data";
+        assertTrue(
+            target.export()
+                .contains("4\tmod:block\t14\t4\t" + status));
+        assertTrue(
+            target.changesFrom(current, cell -> 0)
+                .contains("3\t0\tmod:block\t14\t1\t4\t4\t" + status));
+    }
+
     @Test
     public void ignoredClipboardWriteDoesNotReportSuccess() {
         var input = new Input(new Widget(), new TextEdit.Clipboard() {
@@ -48,25 +89,27 @@ public class ClipboardReportTest {
 
     @Test
     public void repeatSeparatesMissingMappingsFromGapsAndSavedHoles() throws IOException {
-        ByteArrayOutputStream data = new ByteArrayOutputStream();
-        try (GZIPOutputStream stream = new GZIPOutputStream(data)) {
-            stream.write(42);
-        }
         BlockClipboard original = BlockClipboard
-            .imported(end, List.of(new Cell(origin, block, data.toByteArray())), Set.of(second, end), List.of());
+            .imported(end, List.of(new Cell(origin, block, tileData())), Set.of(second, end), List.of());
         SchematicImport file = new SchematicImport(
             original,
             List.of(new SchematicImport.Missing("missing:ore", List.of(second))),
             "");
         var grid = new SchematicRepeat.Grid(2, 1, 1, 1);
-        var report = ClipboardReport.Snapshot
-            .preview(original, SchematicRepeat.repeat(original, grid), 2, file.sources(), Set.of(), Map.of());
+        var report = ClipboardReport.Snapshot.preview(
+            original,
+            SchematicRepeat.repeat(original, grid),
+            2,
+            file.sources(),
+            Set.of(),
+            Map.of(),
+            variant -> true);
         assertEquals(
             2,
             report.counts()
                 .total());
         assertTrue(
-            report.summary(NumberFormat.getInstance())
+            report.summary(NumberFormat.getInstance(), cell -> 0)
                 .contains("Unresolved mappings"));
         assertTrue(
             report.export()
@@ -75,7 +118,8 @@ public class ClipboardReportTest {
         assertTrue(
             report
                 .changesFrom(
-                    ClipboardReport.Snapshot.preview(original, original, 1, file.sources(), Set.of(), Map.of()),
+                    ClipboardReport.Snapshot
+                        .preview(original, original, 1, file.sources(), Set.of(), Map.of(), variant -> true),
                     cell -> 0)
                 .contains("1\t0\tmod:block\t14\t1\t2\t2\tBlock entity data"));
         BlockClipboard remapped = file.replace(Map.of("missing:ore", new BlockVariant("mod:block", 3)));
@@ -87,7 +131,8 @@ public class ClipboardReportTest {
             Set.of(
                 file.sources()
                     .get(0)),
-            Map.of());
+            Map.of(),
+            variant -> true);
         assertFalse(
             resolved.export()
                 .contains("missing:ore"));
@@ -110,7 +155,7 @@ public class ClipboardReportTest {
                 new Cell(second, casing, new byte[1]),
                 new Cell(end, casing, new byte[1])));
         String report = ClipboardReport.Snapshot
-            .preview(source, source, 1, List.of(), Set.of(), Map.of(origin, 6, second, 9))
+            .preview(source, source, 1, List.of(), Set.of(), Map.of(origin, 6, second, 9), variant -> true)
             .export();
         assertTrue(report.contains("\t4\t1\tGT machine #6"));
         assertTrue(report.contains("\t4\t1\tGT machine #9"));
@@ -123,8 +168,10 @@ public class ClipboardReportTest {
         BlockClipboard source = new BlockClipboard(
             end,
             List.of(new Cell(origin, casing, new byte[1]), new Cell(second, casing), new Cell(end, block)));
-        var current = ClipboardReport.Snapshot.preview(source, source, 1, List.of(), Set.of(), Map.of());
-        var target = ClipboardReport.Snapshot.preview(source, source, 1, List.of(), Set.of(), Map.of(origin, 9));
+        var current = ClipboardReport.Snapshot
+            .preview(source, source, 1, List.of(), Set.of(), Map.of(), variant -> true);
+        var target = ClipboardReport.Snapshot
+            .preview(source, source, 1, List.of(), Set.of(), Map.of(origin, 9), variant -> true);
         String changes = target.changesFrom(current, cell -> 6);
         String machine = "\tgregtech:gt.blockmachines\t4\t";
         assertTrue(changes.contains("\n1\t0" + machine + "0\t1\t1\tGT machine #9"));
@@ -148,8 +195,9 @@ public class ClipboardReportTest {
                 old.cells.stream()
                     .map(cell -> cell.block)),
             old,
-            Map.of("+bad\nname", 1));
-        var target = ClipboardReport.Snapshot.preview(next, next, 1, List.of(), Set.of(), Map.of());
+            Map.of("+bad\nname", 1),
+            variant -> true);
+        var target = ClipboardReport.Snapshot.preview(next, next, 1, List.of(), Set.of(), Map.of(), variant -> true);
         String changes = target.changesFrom(current, cell -> 0);
         assertTrue(changes.contains("\n0\t1\tmod:block\t14"));
         assertTrue(changes.contains("\n1\t0\tmod:block\t3"));
@@ -162,7 +210,11 @@ public class ClipboardReportTest {
     @Test
     public void missingNamesStayInOneTextCell() {
         var source = BlockClipboard.imported(origin, List.of(), Set.of(origin), List.of());
-        var report = new ClipboardReport.Snapshot(new BlockCounts(0, List.of()), source, Map.of(" =1+1\tbad\nname", 1));
+        var report = new ClipboardReport.Snapshot(
+            new BlockCounts(0, List.of()),
+            source,
+            Map.of(" =1+1\tbad\nname", 1),
+            variant -> true);
         assertTrue(
             report.export()
                 .contains("\n\t' =1+1 bad name\t\t\tUnresolved mapping\t1"));
@@ -186,7 +238,7 @@ public class ClipboardReportTest {
         };
         Input input = new Input(root, clipboard);
         var source = BlockClipboard.imported(origin, List.of(), Set.of(origin), List.of());
-        var report = new ClipboardReport.Snapshot(new BlockCounts(0, List.of()), source, Map.of());
+        var report = new ClipboardReport.Snapshot(new BlockCounts(0, List.of()), source, Map.of(), variant -> true);
         int[] placed = { 0 };
         ClipboardReport button = root
             .add(new ClipboardReport("Place", () -> placed[0]++, () -> report, NumberFormat.getInstance(), text -> {}));

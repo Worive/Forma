@@ -1,6 +1,7 @@
 package com.worive.forma.client.ui.workspace;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -14,6 +15,8 @@ import org.junit.Test;
 
 import com.worive.forma.client.editor.BuildActions;
 import com.worive.forma.client.editor.EditorState;
+import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.SchematicImport;
 import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.UiKey;
@@ -24,6 +27,15 @@ import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockVariant;
 
 public class SchematicBrowserTest {
+
+    @Test
+    public void replacementPickerExcludesNamedAndUnidentifiedMachineCasings() {
+        String registry = SchematicImport.GT_MACHINES;
+        assertFalse(SchematicBrowser.canReplaceWith(new Material("Machine #302", registry, 4, null)));
+        assertFalse(SchematicBrowser.canReplaceWith(new Material("Unknown", registry, 0, null)));
+        assertFalse(SchematicBrowser.canReplaceWith(new Material("Air", "minecraft:air", 0, null)));
+        assertTrue(SchematicBrowser.canReplaceWith(new Material("Chest", "minecraft:chest", 0, null)));
+    }
 
     @Test
     public void rejectedFilePreservesTheClipboardAndPinEvenIfItChangedAfterIndexing() {
