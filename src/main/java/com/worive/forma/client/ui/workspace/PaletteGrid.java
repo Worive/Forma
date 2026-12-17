@@ -208,7 +208,9 @@ final class PaletteGrid extends Widget {
             boolean focused = input.focused(this) && keyboardIndex == index;
             int fill = input.hovered(this, tile) ? Theme.HOVER : Theme.WELL;
             Theme.surface(paint, tile, fill, focused ? Theme.ACCENT : Theme.LINE);
-            if (colorTiles) {
+            if ("minecraft:air".equals(material.registry)) {
+                paint.label("Air", tile, Theme.TEXT, Paint.Face.SMALL, Paint.Align.CENTER);
+            } else if (colorTiles) {
                 int size = Math.min(tile.width - 4, tile.height - 10);
                 paint.image(material.icon, new Rect(tile.x + (tile.width - size) / 2, tile.y + 1, size, size));
                 if (material.sample != null) paint.fill(

@@ -265,7 +265,7 @@ public final class EditCodec {
                     }
                 }
                 case BuildRequest.PaintStroke value -> {
-                    out.writeByte(24);
+                    out.writeByte(value.volume() ? 62 : 24);
                     set(value.blocks(), this::pos);
                     pattern(value.pattern());
                     out.writeBoolean(value.includeBuried());
@@ -714,6 +714,7 @@ public final class EditCodec {
                         ordinal(BuildRequest.BlockEntities.values()),
                         ordinal(BuildRequest.Entities.values()));
                     case 23 -> new BuildRequest.PlaceShape(list(this::pos), material(), map(this::pos, this::variant));
+                    case 62 -> new BuildRequest.PaintStroke(set(this::pos), pattern(), in.readBoolean(), true);
                     case 24 -> new BuildRequest.PaintStroke(set(this::pos), pattern(), in.readBoolean());
                     case 25, 35, 54 -> new BuildRequest.Sculpt(
                         list(this::pos),

@@ -1047,6 +1047,7 @@ public final class EditorState {
     public boolean hollowWithAir = true;
     public int brushSize = 1;
     public Brush.Footprint brushFootprint = Brush.Footprint.CUBE;
+    public boolean paintVolume;
     public boolean paintBuried;
     public int smoothPasses = 4;
     public Terrain.Intent smoothIntent = Terrain.Intent.KEEP;
@@ -1056,6 +1057,16 @@ public final class EditorState {
 
     public boolean usesSculptTaper() {
         return tool == Tool.SCULPT && sculptMode.usesFalloff() && sculptFalloff != Terrain.Falloff.FLAT;
+    }
+
+    public void sphereBrush() {
+        if (brushSize == 1) brushSize = 5;
+        paintVolume = true;
+        brushFootprint = Brush.Footprint.SPHERE;
+    }
+
+    public boolean heightBrush() {
+        return tool == Tool.SCULPT && sculptMode != Terrain.Mode.GRAVITY && sculptMode != Terrain.Mode.NATURALIZE;
     }
 
     public Terrain.Profile sculptProfile() {

@@ -909,10 +909,11 @@ public final class WorldViewport {
             state.brushSize,
             state.brushFootprint,
             state.selection.revision(),
-            mc.theWorld.getTotalWorldTime(),
+            state.tool == Tool.PAINT && state.paintVolume ? 0 : mc.theWorld.getTotalWorldTime(),
             symmetry,
             buried,
-            state.sculptProfile());
+            state.sculptProfile(),
+            state.tool == Tool.PAINT && state.paintVolume);
         if (!hover.equals(paintHover)) {
             paintHoverFaces = paintFaces(point, null, buried);
             paintHover = hover;
@@ -933,7 +934,8 @@ public final class WorldViewport {
             new PaintSurface(mc.theWorld),
             symmetry,
             symmetry.active() ? PaintStroke.MAX_BLOCKS + 1 : Integer.MAX_VALUE,
-            state.sculptProfile());
+            state.sculptProfile(),
+            state.tool == Tool.PAINT && state.paintVolume);
     }
 
     public Set<BlockVariant> partsAt(BlockPos pos) {
@@ -973,7 +975,7 @@ public final class WorldViewport {
     }
 
     private record PaintHover(BlockPos point, int size, Footprint footprint, long selection, long worldTick,
-        Symmetry symmetry, boolean buried, Terrain.Profile profile) {}
+        Symmetry symmetry, boolean buried, Terrain.Profile profile, boolean volume) {}
 
     // Secondary passes run before the focused pass. Replay its last world-space preview without
     // running input, picking or tool updates for a second time.
@@ -2416,6 +2418,9 @@ public final class WorldViewport {
                 targetScan = null;
             } else if (changed) clearTarget();
         }
+        // The shape preview clears the affected count each frame, including while reusing a stationary ghost.
+        if (request instanceof BuildRequest.Sculpt || request instanceof PaintStroke)
+            state.affected = targetChanges.size();
         // Keep Apply tied to the committed edit. Choosing the displayed block can reuse this exact result.
         if (!browsing) {
             if (targetMaterials == null && !state.hoveringTarget()
@@ -2456,6 +2461,15 @@ public final class WorldViewport {
                 preview.unloaded)
             : null;
         String blocks = count == 1 ? "1 block" : count + " blocks";
+        if (request instanceof BuildRequest.Sculpt || request instanceof PaintStroke) {
+            if (targetExact && !targetChanges.removals()
+                .isEmpty()) {
+                int removed = targetChanges.removals()
+                    .size();
+                targetStatus = (count == removed ? "" : (count - removed) + " place · ") + removed + " remove";
+                return;
+            }
+        }
         targetStatus = preview.invalidPart != null
             ? "Unsupported part at " + preview.invalidPart + " · choose a registered cube"
             : preview.formulaProblem() != null ? preview.formulaProblem()

@@ -786,8 +786,11 @@ public final class BuildActions {
     }
 
     public void paint(Set<BlockPos> blocks) {
-        if (canPaint() && !blocks.isEmpty())
-            submit(new BuildRequest.PaintStroke(blocks, fillPattern(), state.paintBuried));
+        if (canPaint() && !blocks.isEmpty()) submit(paintRequest(blocks));
+    }
+
+    public BuildRequest.PaintStroke paintRequest(Set<BlockPos> blocks) {
+        return new BuildRequest.PaintStroke(blocks, fillPattern(), state.paintBuried, state.paintVolume);
     }
 
     public boolean canSculpt() {
@@ -801,21 +804,24 @@ public final class BuildActions {
             submit(formulaRequest(dabs));
             return;
         }
+        submit(sculptRequest(dabs));
+    }
+
+    public BuildRequest.Sculpt sculptRequest(List<BlockPos> dabs) {
         boolean smoothing = state.tool == Tool.SMOOTH;
         Terrain.Profile profile = state.sculptProfile();
-        submit(
-            new BuildRequest.Sculpt(
-                dabs,
-                state.brushSize,
-                state.brushFootprint,
-                smoothing ? Terrain.Mode.SMOOTH : state.sculptMode,
-                smoothing ? state.smoothPasses : state.sculptStrength,
-                state.naturalTerrain,
-                state.selection.disjointSnapshot(),
-                state.smoothIntent,
-                smoothing ? state.symmetry : Symmetry.OFF,
-                profile == null ? Terrain.Falloff.ROUND : profile.falloff(),
-                profile == null ? Terrain.FULL_TAPER : profile.taper()));
+        return new BuildRequest.Sculpt(
+            dabs,
+            state.brushSize,
+            state.brushFootprint,
+            smoothing ? Terrain.Mode.SMOOTH : state.sculptMode,
+            smoothing ? state.smoothPasses : state.sculptStrength,
+            state.naturalTerrain,
+            state.selection.disjointSnapshot(),
+            state.smoothIntent,
+            smoothing ? state.symmetry : Symmetry.OFF,
+            profile == null ? Terrain.Falloff.ROUND : profile.falloff(),
+            profile == null ? Terrain.FULL_TAPER : profile.taper());
     }
 
     public boolean canSmoothSelection() {

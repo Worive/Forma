@@ -67,6 +67,7 @@ import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.BlockVariant;
+import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Expression;
 import com.worive.forma.common.core.Measure;
@@ -91,6 +92,204 @@ public final class WorkspaceTests {
     private static final int MAX_FLIGHT_SPEED_STEPS = 100;
     private static final int NOON = 6000;
     private static final int FLOAT_HEIGHT = 4;
+
+    @GameTest(timeoutTicks = 800)
+    public static void heightBrushPreview(GameTestHelper helper) {
+        Platform p = platform(helper, Blocks.stone);
+        helper.setBlock(2, 1, 2, Blocks.dirt);
+        helper.setBlock(3, 1, 2, Blocks.bedrock);
+        lookingDownAtPlatform(helper).client("reserve a strip beside the rise", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            workspace(screen).selectTool(Tool.SCULPT);
+            int size = state.brushSize, strength = state.sculptStrength;
+            var mode = state.sculptMode;
+            var falloff = state.sculptFalloff;
+            var footprint = state.brushFootprint;
+            c.afterTest(() -> {
+                state.globalMask.clearReserved();
+                state.brushSize = size;
+                state.brushFootprint = footprint;
+                state.sculptMode = mode;
+                state.sculptStrength = strength;
+                state.sculptFalloff = falloff;
+            });
+            state.selection.commit(
+                new Cuboid(
+                    p.block(1, 1),
+                    p.at(1, 3)
+                        .add(new BlockPos(0, 2, 0))),
+                false);
+            state.globalMask.reserve(state.selection, true);
+            state.selection.commit(
+                new Cuboid(
+                    p.first,
+                    p.at(4, 4)
+                        .add(new BlockPos(0, 2, 0))),
+                false);
+            state.brushSize = 3;
+            state.brushFootprint = Brush.Footprint.CUBE;
+            state.sculptMode = Terrain.Mode.RAISE;
+            state.sculptStrength = 2;
+            state.sculptFalloff = Terrain.Falloff.FLAT;
+            camera(screen).lookAlong(-28, 32);
+            camera(screen).frame(state.selection.outlines(), null);
+        })
+            .awaitClient("aim at dirt", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, p.at(2, 2));
+                if (point == null) throw new AssertionError("Waiting for camera");
+                LwjglInput.move(screen, point.x, point.y);
+            })
+            .awaitClient("five editable columns two high", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.affected != 10) throw new AssertionError(state.targetPreviewStatus);
+            })
+            .capture("raise-two")
+            .client("reduce height without moving", c -> state(c.screen(EditorScreen.class)).sculptStrength = 1)
+            .awaitClient("five additions", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.affected != 5) throw new AssertionError(state.targetPreviewStatus);
+            })
+            .capture("raise-one")
+            .rightClick(FormaUi.block("raise one", p.at(2, 2)))
+            .awaitServer("each previewed column grows by one", () -> {
+                helper.assertBlockPresent(Blocks.dirt, 2, 2, 2);
+                helper.assertBlockPresent(Blocks.air, 3, 2, 2);
+                for (int z = 1; z <= 3; z++) {
+                    helper.assertBlockPresent(Blocks.air, 1, 1, z);
+                    if (z == 2) continue;
+                    helper.assertBlockPresent(Blocks.stone, 2, 1, z);
+                    helper.assertBlockPresent(Blocks.stone, 3, 1, z);
+                }
+            })
+            .client("inspect the result", c -> LwjglInput.move(c.screen(), 1, 1))
+            .capture("raised")
+            .client("inspect reserved volume", c -> state(c.screen(EditorScreen.class)).globalMask.inspecting = true)
+            .client("undo inspection", c -> workspace(c.screen(EditorScreen.class)).undo())
+            .client("selection intact", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.globalMask.inspecting || state.selection.count() != 100) throw new AssertionError();
+            })
+            .server("build intact", () -> helper.assertBlockPresent(Blocks.dirt, 2, 2, 2))
+            .click(FormaUi.help("undo raise", "Undo the last edit"))
+            .awaitServer("restore original height", () -> helper.assertBlockPresent(Blocks.air, 2, 2, 2))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 800)
+    public static void airReplacement(GameTestHelper helper) {
+        Platform p = platform(helper, Blocks.stone);
+        helper.setBlock(2, 0, 2, Blocks.stonebrick);
+        ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), p).click(FormaUi.label("Fill…"));
+        type(scenario, "air").key(Keyboard.KEY_RETURN, (char) 13)
+            .awaitClient("explicit Air fill", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                var preview = screen.builds()
+                    .impact();
+                if (preview == null || preview.changes() != 25
+                    || !"minecraft:air".equals(state(screen).material.registry))
+                    throw new AssertionError("Waiting for Air fill");
+            })
+            .capture("air-fill")
+            .client("limit to stone brick", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.replacing = true;
+                state.replaceSources.clear();
+                state.replaceSources.add(new EditorState.MatchEntry(STONE_BRICKS));
+            })
+            .click(FormaUi.label("Replace 1"))
+            .awaitServer("only one removal", () -> {
+                helper.assertBlockPresent(Blocks.air, 2, 0, 2);
+                helper.assertBlockPresent(Blocks.stone, 1, 0, 2);
+            })
+            .click(FormaUi.help("undo removal", "Undo the last edit"))
+            .awaitServer("restore brick", () -> helper.assertBlockPresent(Blocks.stonebrick, 2, 0, 2))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void sphereAir(GameTestHelper helper) {
+        Platform p = platform(helper, Blocks.stone);
+        helper.setBlock(2, 1, 2, Blocks.dirt);
+        helper.setBlock(3, 1, 2, Blocks.bedrock);
+        ClientScenario scenario = lookingDownAtPlatform(helper).client("prepare brush", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState previous = state(screen);
+            var footprint = previous.brushFootprint;
+            int size = previous.brushSize;
+            Material material = previous.material;
+            boolean weighted = previous.weightedFill, volume = previous.paintVolume;
+            c.afterTest(LwjglInput::release);
+            c.afterTest(() -> {
+                previous.brushSize = size;
+                previous.brushFootprint = footprint;
+                previous.paintVolume = volume;
+                previous.material = material;
+                previous.weightedFill = weighted;
+            });
+            workspace(screen).selectTool(Tool.SCULPT);
+            state(screen).brushSize = 3;
+            state(screen).weightedFill = false;
+            camera(screen).lookAlong(-28, 32);
+            camera(screen).frame(List.of(new Cuboid(p.first, p.at(4, 4))), null);
+        })
+            .click(FormaUi.label("Sphere brush · Material / Air"))
+            .click(FormaUi.help("Paint output picker", "Choose a block from the palette"));
+        type(scenario, "air").capture("air-search")
+            .key(Keyboard.KEY_RETURN, (char) 13)
+            .awaitClient("Air selected", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!state.paintVolume || !"minecraft:air".equals(state.material.registry))
+                    throw new AssertionError(state.material.name);
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, p.at(2, 2));
+                LwjglInput.move(screen, point.x, point.y);
+            })
+            .capture("air-hover")
+            .rightClick(FormaUi.block("carve", p.at(2, 2)))
+            .awaitServer("clear the rise but keep bedrock", () -> {
+                helper.assertBlockPresent(Blocks.air, 2, 1, 2);
+                helper.assertBlockPresent(Blocks.air, 2, 0, 2);
+                helper.assertBlockPresent(Blocks.bedrock, 3, 1, 2);
+            })
+            .client("leave terrain", c -> LwjglInput.move(c.screen(), 1, 1))
+            .capture("carved")
+            .click(FormaUi.help("undo carve", "Undo the last edit"))
+            .awaitServer("restore uneven ground", () -> {
+                helper.assertBlockPresent(Blocks.dirt, 2, 1, 2);
+                p.assertAll(Blocks.stone);
+            })
+            .capture("undo-carve")
+            .client("prepare another stroke", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                state.material = STONE_BRICKS;
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, p.block(1, 1));
+                LwjglInput.mouse(screen, point.x, point.y, 1, true);
+            })
+            .key(Keyboard.KEY_ESCAPE, (char) 0)
+            .client("release cancelled stroke", c -> LwjglInput.mouse(c.screen(), 1, 1, 1, false))
+            .server("cancel left the platform alone", () -> p.assertAll(Blocks.stone))
+            .client("aim at flat stone", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, p.block(1, 1));
+                LwjglInput.move(screen, point.x, point.y);
+            })
+            .capture("sphere-hover")
+            .rightClick(FormaUi.block("add volume", p.block(1, 1)))
+            .awaitServer("sphere includes air", () -> helper.assertBlockPresent(Blocks.stonebrick, 1, 1, 1))
+            .client("leave brush", c -> LwjglInput.move(c.screen(), 1, 1))
+            .capture("sphere-applied")
+            .rightClick(FormaUi.block("stamp again", p.at(1, 1)))
+            .awaitServer("another sphere", () -> helper.assertBlockPresent(Blocks.stonebrick, 1, 2, 1))
+            .click(FormaUi.help("undo last sphere", "Undo the last edit"))
+            .awaitServer("one stroke undone", () -> {
+                helper.assertBlockPresent(Blocks.stonebrick, 1, 1, 1);
+                helper.assertBlockPresent(Blocks.air, 1, 2, 1);
+            })
+            .succeed();
+    }
 
     @GameTest(timeoutTicks = 900)
     public static void orthographicForeground(GameTestHelper helper) {

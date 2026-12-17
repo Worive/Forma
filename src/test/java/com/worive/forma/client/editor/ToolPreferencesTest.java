@@ -21,6 +21,21 @@ import com.worive.forma.common.core.Terrain;
 public class ToolPreferencesTest {
 
     @Test
+    public void loadingSurfacePaintAfterVolumeDoesNotLeaveVolumeEnabled() {
+        EditorState state = new EditorState();
+        state.tool(Tool.PAINT);
+        state.material = new Material("Air", "minecraft:air", 0, null);
+        String surface = ToolPreset.capture(state);
+        state.paintVolume = true;
+        String sphere = ToolPreset.capture(state);
+        assertEquals(Tool.PAINT, ToolPreset.apply(surface, state, List.of(state.material)));
+        assertFalse(state.paintVolume);
+        assertEquals(Tool.PAINT, ToolPreset.apply(sphere, state, List.of(state.material)));
+        assertTrue(state.paintVolume);
+        assertEquals("minecraft:air", state.material.registry);
+    }
+
+    @Test
     public void formulasKeepTheirInputsButUseTheCurrentSiteAndRejectCorruptPresets() {
         EditorState state = new EditorState();
         state.tool = Tool.DEFORM;

@@ -39,6 +39,8 @@ public final class ViewportTools {
     private final WorldViewport scene;
     private final BuildActions builds;
     public final ViewportTransform transform;
+    private Collection<FaceBlock> previewFaces;
+    private PaintStroke previewStroke;
     private final Map<BlockPos, FaceBlock> stroke = new LinkedHashMap<>();
     private final List<BlockPos> dabs = new ArrayList<>();
     private int paintButton = -1;
@@ -289,7 +291,7 @@ public final class ViewportTools {
             }
             dabs.add(point);
             state.stroke = dabs.size() == Sculpt.MAX_DABS ? Stroke.DAB_LIMIT : Stroke.ACTIVE;
-            if (state.tool == Tool.DEFORM) {
+            if (state.tool == Tool.DEFORM || state.heightBrush()) {
                 lastPaintPoint = point;
                 return;
             }
@@ -316,6 +318,8 @@ public final class ViewportTools {
         paintButton = -1;
         state.stroke = Stroke.IDLE;
         lastPaintPoint = null;
+        previewFaces = null;
+        previewStroke = null;
         stroke.clear();
         dabs.clear();
         state.mirroredStrokeTooLarge = false;
@@ -348,13 +352,17 @@ public final class ViewportTools {
         BlockPos anchor = !placing ? null
             : state.pasteAnchor == null ? anchorAt(adjacent, state.followGround ? scene.terrain() : null)
                 : transform.pasteAnchor(x, y);
+        BuildRequest brush = null;
         Collection<FaceBlock> paintPreview = Collections.emptyList();
         if (!placing && !popupOpen
             && !state.symmetryPicking
             && !pickingGradient()
             && (builds.canPaint() || builds.canSculpt())) {
             BlockPos point = WorldViewport.blockPosition(hit);
-            if (state.tool == Tool.DEFORM) {
+            if (state.heightBrush()) {
+                if (painting() && !dabs.isEmpty()) brush = builds.sculptRequest(dabs);
+                else if (point != null) brush = builds.sculptRequest(List.of(point));
+            } else if (state.tool == Tool.DEFORM) {
                 paintPreview = Collections.emptyList();
             } else if (painting()) {
                 state.affected = stroke.size();
@@ -389,6 +397,36 @@ public final class ViewportTools {
                 if (point != null) edit = builds.formulaRequest(List.of(point));
             }
         }
+        if (state.tool == Tool.PAINT && !paintPreview.isEmpty()) {
+            var pattern = state.outputPattern();
+            if (state.paintVolume || pattern.entries()
+                .stream()
+                .anyMatch(
+                    e -> e.material()
+                        .block()
+                        .registry()
+                        .equals("minecraft:air"))) {
+                // A held stroke only grows. Reuse its immutable snapshot across frames at the same pointer.
+                if (paintPreview != previewFaces || previewStroke.blocks()
+                    .size() != paintPreview.size()
+                    || !pattern.equals(previewStroke.pattern())
+                    || state.paintVolume != previewStroke.volume()
+                    || state.paintBuried != previewStroke.includeBuried()) {
+                    previewFaces = paintPreview;
+                    previewStroke = builds.paintRequest(
+                        painting() ? stroke.keySet()
+                            : paintPreview.stream()
+                                .map(face -> face.position)
+                                .collect(java.util.stream.Collectors.toSet()));
+                }
+                brush = previewStroke;
+                paintPreview = Collections.emptyList();
+            }
+        } else {
+            previewFaces = null;
+            previewStroke = null;
+        }
+        if (brush != null) edit = brush;
         scene.inspectTarget(edit, candidate != null, builds.resultSerial());
         scene.scatterSources = builds.scatterSources();
         Cuboid resized = popupOpen ? null : transform.selectionPreview(x, y);

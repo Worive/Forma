@@ -80,6 +80,7 @@ import com.worive.forma.common.world.GregTechOrientation;
 import com.worive.forma.common.world.PaintSurface;
 import com.worive.forma.common.world.PartMaterials;
 import com.worive.forma.common.world.ScatterPlan;
+import com.worive.forma.common.world.TerrainColumns;
 import com.worive.forma.common.world.WorldMask;
 import com.worive.forma.server.BuildHistory.BiomeChange;
 import com.worive.forma.server.BuildHistory.Change;
@@ -426,7 +427,10 @@ public final class BlockEdits {
             Material material = entries.get(i)
                 .material();
             State block = WorldBlocks.resolve(material.block());
-            if (!validPlacementMaterial(block)) {
+            if (!validPlacementMaterial(block) && !(block.block == Blocks.air && block.metadata == 0
+                && "minecraft:air".equals(
+                    material.block()
+                        .registry()))) {
                 job.finish("Unsupported output block · " + material.name());
                 return null;
             }
@@ -1416,6 +1420,10 @@ public final class BlockEdits {
         PaintSurface surface = new PaintSurface(world);
         job.each(request.blocks()::iterator, pos -> {
             if (!inBounds(world, pos)) return;
+            if (request.volume()) {
+                placement.planFiltered(pos, cell -> cell.block != Blocks.bedrock && !hasTile(cell), output.apply(pos));
+                return;
+            }
             boolean paintable = request.includeBuried() ? surface.at(pos.x, pos.y, pos.z)
                 .paintable() : Brush.exposedFaces(pos.x, pos.y, pos.z, surface) != 0;
             if (paintable) placement.planFiltered(pos, null, output.apply(pos));
@@ -1460,20 +1468,27 @@ public final class BlockEdits {
         } else {
             int[] heights = new int[area.columns()];
             int[][] reshaped = new int[1][];
-            job.each(columns, column -> heights[column] = surface(job, world, area, column, request.naturalOnly()));
+            job.each(
+                columns,
+                column -> heights[column] = TerrainColumns.surface(
+                    world,
+                    area,
+                    column,
+                    request.naturalOnly(),
+                    pos -> job.finish("Brush reaches an unloaded chunk at " + pos)));
             job.then(
                 () -> reshaped[0] = Terrain
                     .reshape(area, heights, mode, strength, dabs.get(0).y, request.falloff(), request.taper()));
             job.each(
                 columns,
-                column -> reshapeColumn(
-                    placement,
+                column -> TerrainColumns.reshape(
+                    world,
                     area,
                     column,
                     heights[column],
                     reshaped[0][column],
                     request.naturalOnly(),
-                    mask));
+                    (pos, source) -> planTerrain(placement, mask, pos, source == null ? air() : read(world, source))));
         }
         placement.apply("Terrain already matches the brush", false);
     }
@@ -1582,56 +1597,6 @@ public final class BlockEdits {
             if (liquid(state)) return new State(still(state).block, 0);
         }
         return air();
-    }
-
-    /** Finds the column's top terrain block inside its window, or NONE when the surface lies elsewhere. */
-    private static int surface(EditJob job, WorldServer world, Terrain.Area area, int column, boolean naturalOnly) {
-        int x = area.x(column);
-        int z = area.z(column);
-        int high = area.high(column);
-        int bottom = Math.max(0, area.low(column));
-        // Start one block above the window: terrain there means the surface lies higher up.
-        int top = Math.min(world.getHeight() - 1, high + 1);
-        if (top < bottom) return Terrain.NONE;
-        if (!world.blockExists(x, top, z)) {
-            job.finish("Brush reaches an unloaded chunk at " + new BlockPos(x, top, z));
-            return Terrain.NONE;
-        }
-        for (int y = top; y >= bottom; y--) {
-            State state = read(world, new BlockPos(x, y, z));
-            if (state.block.getMaterial()
-                .isLiquid()) return Terrain.NONE;
-            // Plants and air never form the surface. The natural filter also looks through trees and buildings.
-            if (!state.block.isOpaqueCube() || naturalOnly && !natural(state)) continue;
-            return y <= high && validPlacementMaterial(state) ? y : Terrain.NONE;
-        }
-        return Terrain.NONE;
-    }
-
-    /** Grows a column with copies of its surface block, or clears it to air and keeps the surface block on top. */
-    private static void reshapeColumn(Placement placement, Terrain.Area area, int column, int height, int next,
-        boolean naturalOnly, Selection mask) {
-        if (height == Terrain.NONE || next == height || next < 0 || next >= placement.world.getHeight()) return;
-        int x = area.x(column);
-        int z = area.z(column);
-        WorldServer world = placement.world;
-        State top = read(world, new BlockPos(x, height, z));
-        if (!validPlacementMaterial(top) || top.block == Blocks.bedrock) return;
-        // Surface detection can see through a chest or a tree. Stop the entire column before crossing it.
-        for (int y = Math.min(height, next); y <= Math.max(height, next); y++) {
-            if (y == height) continue;
-            State cell = read(world, new BlockPos(x, y, z));
-            if (cell.block == Blocks.air) continue;
-            if (hasTile(cell) || cell.block == Blocks.bedrock
-                || cell.block.getMaterial()
-                    .isLiquid()
-                || naturalOnly && cell.block.isOpaqueCube() && !natural(cell)) return;
-        }
-        for (int y = height + 1; y <= next; y++) planTerrain(placement, mask, new BlockPos(x, y, z), top);
-        State air = air();
-        for (int y = next + 1; y <= height; y++) planTerrain(placement, mask, new BlockPos(x, y, z), air);
-        BlockPos surface = new BlockPos(x, next, z);
-        if (next < height && read(world, surface).block.isOpaqueCube()) planTerrain(placement, mask, surface, top);
     }
 
     /** Lets the blocks in a column's window fall. Blocks outside the mask and protected blocks stay in place. */

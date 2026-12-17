@@ -476,7 +476,8 @@ final class MaterialPalette extends Widget {
             title,
             () -> state.material,
             this::chooseOutput,
-            material -> true,
+            material -> !"minecraft:air".equals(material.registry) || state.supportsFillMix()
+                || state.tool == Tool.ERASE && state.eraseMode == Erase.Mode.REPLACE_NEAR,
             state.supportsFillMix() ? outputSets() : null);
         if (preview) browse = new Browse(false);
     }

@@ -190,6 +190,12 @@ final class ToolSearch {
                     s.scatter = false;
                     s.vegetation = plant;
                 });
+        add(
+            Tool.PAINT,
+            "SPHERE",
+            "Sphere brush",
+            "sphere brush volume ball carve terraform air",
+            EditorState::sphereBrush);
         add(Tool.SMOOTH, "ERODE", "Erode", "erode erosion", s -> s.smoothIntent = Terrain.Intent.ERODE);
         add(Tool.SMOOTH, "BUILD_UP", "Build up", "up buildup", s -> s.smoothIntent = Terrain.Intent.BUILD_UP);
         add(Tool.SMOOTH, "KEEP", "Keep volume", "keep", s -> s.smoothIntent = Terrain.Intent.KEEP);

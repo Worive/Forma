@@ -34,6 +34,7 @@ import com.worive.forma.common.core.SelectionBoundary;
 import com.worive.forma.common.core.Terrain;
 import com.worive.forma.common.world.BlockOrientation;
 import com.worive.forma.common.world.PaintSurface;
+import com.worive.forma.common.world.TerrainColumns;
 import com.worive.forma.common.world.WorldMask;
 
 /** Reads the block changes for previews that depend on the target world. Never changes the world. */
@@ -157,6 +158,16 @@ final class TargetPreview {
 
     private void sample(BuildRequest edit) {
         switch (edit) {
+            case BuildRequest.Sculpt request -> sculpt(request);
+            case BuildRequest.PaintStroke request -> {
+                for (BlockPos pos : request.blocks()) {
+                    if (!inWorld(pos)) continue;
+                    BlockVariant before = read(pos);
+                    if (before == null || lastBlock == net.minecraft.init.Blocks.bedrock && request.volume()
+                        || lastBlock.hasTileEntity(before.metadata())) continue;
+                    add(pos, before, request.pattern().entries().get(request.pattern().index(pos, surface)).material().block());
+                }
+            }
             case BuildRequest.Formula request -> formula(request);
             case BuildRequest.Fill request -> fill(request);
             case Flood request -> {
@@ -426,6 +437,36 @@ final class TargetPreview {
                 }
                 if ((visited & 511) == 0 && System.nanoTime() >= deadline) break;
             }
+        }
+    }
+
+    private void sculpt(BuildRequest.Sculpt request) {
+        Terrain.Area area = Terrain.area(request.dabs(), request.size(), request.footprint());
+        int[] heights = new int[area.columns()];
+        for (int i = 0; i < heights.length; i++) {
+            heights[i] = TerrainColumns.surface(world, area, i, request.naturalOnly(), pos -> unloaded = true);
+        }
+        if (unloaded) return;
+        int[] next = Terrain.reshape(
+            area,
+            heights,
+            request.mode(),
+            request.strength(),
+            request.dabs()
+                .get(0).y,
+            request.falloff(),
+            request.taper());
+        for (int i = 0; i < heights.length; i++) {
+            TerrainColumns.reshape(world, area, i, heights[i], next[i], request.naturalOnly(), (pos, source) -> {
+                if (!request.mask()
+                    .isEmpty() && request.mask()
+                        .stream()
+                        .noneMatch(box -> box.contains(pos.x, pos.y, pos.z)))
+                    return;
+                BlockVariant before = read(pos);
+                BlockVariant after = source == null ? AIR : read(source);
+                if (before != null && after != null) add(pos, before, after);
+            });
         }
     }
 

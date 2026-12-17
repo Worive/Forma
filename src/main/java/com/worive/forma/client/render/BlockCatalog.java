@@ -30,6 +30,7 @@ public final class BlockCatalog {
         "minecraft:log2",
         "minecraft:brick_block",
         "minecraft:sandstone",
+        "minecraft:air",
         "minecraft:glass",
         "minecraft:wool");
 
@@ -89,6 +90,8 @@ public final class BlockCatalog {
             new Material("Water", "minecraft:water", 0, new Icon(new ItemStack(Items.water_bucket), Blocks.water, 0)));
         entries
             .add(new Material("Lava", "minecraft:lava", 0, new Icon(new ItemStack(Items.lava_bucket), Blocks.lava, 0)));
+        entries
+            .add(new Material("Air", "minecraft:air", 0, new com.worive.forma.client.ui.core.Paint.PixelArt("erase")));
         entries.sort(
             Comparator.comparingInt((Material item) -> priority(item.registry))
                 .thenComparing(item -> item.name)

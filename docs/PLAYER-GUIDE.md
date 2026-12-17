@@ -173,7 +173,9 @@ A successful paste clears its adjustment history. With **Keep placing** or **Sta
 
 ## Shape a valley
 
-Start with a short stretch of hillside. For brush strokes, **release to apply** or press **Esc** while dragging to discard the stroke.
+Start with a short stretch of hillside. Aim before clicking. Height brushes show the new surface and mark removals in red. Drag to extend the preview, release to apply one stroke or press Esc to cancel. Smooth, Gravity and Naturalize show their working footprint.
+
+**Build or carve a sphere.** In **Sculpt & Raise**, choose **Sphere brush · Material / Air**. You can also search for **Sphere brush**. This switches to **Paint** with **Fill volume** on. Size is the width in blocks. A one-block brush starts at five blocks when you choose the shortcut. Aim at a block to center the sphere there. Choose a material to replace the volume, including empty cells, or search for **Air** (`minecraft:air`) to carve. Volume strokes skip bedrock and block entities. Turn off **Fill volume** for ordinary surface painting. Air also works as an explicit Fill or Replace output. Check the removal preview before applying. Undo restores one stroke or edit at a time.
 
 1. In **Sculpt & Raise**, use **Lower** for the valley floor and **Raise** along the banks. Try **Soft** falloff with **Taper** at 35% for a broad, level center. At 100% the strength fades across the whole radius. **Flat** uses full strength throughout. Use **Terrace** for stepped slopes or **Riverbed** for a channel.
 2. Run **Smooth Brush** across sharp transitions. **Erode** favors cutting back protrusions. **Build up** favors filling gaps. Check both sides of narrow ridges.

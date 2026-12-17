@@ -100,6 +100,23 @@ public final class Brush {
     public static List<FaceBlock> preview(BlockPos center, BlockPos previous, int size, Footprint footprint,
         boolean includeBuried, Selection selection, ReadCells world, Symmetry symmetry, int limit,
         Terrain.Profile profile) {
+        return preview(
+            center,
+            previous,
+            size,
+            footprint,
+            includeBuried,
+            selection,
+            world,
+            symmetry,
+            limit,
+            profile,
+            false);
+    }
+
+    public static List<FaceBlock> preview(BlockPos center, BlockPos previous, int size, Footprint footprint,
+        boolean includeBuried, Selection selection, ReadCells world, Symmetry symmetry, int limit,
+        Terrain.Profile profile, boolean volume) {
         Shape shape = shape(size, footprint);
         BlockPos min = shape.bounds(center).min;
         BlockPos priorMin = previous == null ? null : shape.bounds(previous).min;
@@ -123,10 +140,10 @@ public final class Brush {
                         int x = symmetry.x(sourceX, planes);
                         int y = symmetry.y(sourceY, planes);
                         int z = symmetry.z(sourceZ, planes);
-                        if (!selection.allows(x, y, z) || !world.at(x, y, z)
+                        if (!selection.allows(x, y, z) || !volume && !world.at(x, y, z)
                             .paintable()) continue;
-                        int faces = neighborFaces(x, y, z, world);
-                        if (!includeBuried && faces == 0) continue;
+                        int faces = volume ? 0 : neighborFaces(x, y, z, world);
+                        if (!volume && !includeBuried && faces == 0) continue;
                         BlockPos pos = new BlockPos(x, y, z);
                         if (seen == null || seen.add(pos)) result.add(new FaceBlock(pos, faces));
                         if (result.size() == limit) return Collections.unmodifiableList(result);

@@ -5,16 +5,12 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
-import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockFalling;
-import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.CompressedStreamTools;
@@ -50,14 +46,6 @@ final class WorldBlocks {
     // No neighbor updates outside the selection, and no per-block client sync; EditJob sends finished chunks. The
     // physics mixins also keep written blocks from falling or flowing on their own.
     private static final int SILENT = 0;
-    private static final Set<Material> NATURAL = new HashSet<>(
-        Arrays.asList(
-            Material.grass,
-            Material.ground,
-            Material.rock,
-            Material.sand,
-            Material.clay,
-            Material.craftedSnow));
 
     private WorldBlocks() {}
 
@@ -114,7 +102,7 @@ final class WorldBlocks {
 
     /** Matches ground by material, like WorldEdit's natural-terrain filter, so modded stone and soil count too. */
     static boolean natural(State state) {
-        return NATURAL.contains(state.block.getMaterial());
+        return com.worive.forma.common.world.TerrainColumns.natural(state.block);
     }
 
     static State air() {

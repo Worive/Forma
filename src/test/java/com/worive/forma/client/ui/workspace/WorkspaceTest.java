@@ -2568,6 +2568,20 @@ public class WorkspaceTest {
     }
 
     @Test
+    public void sphereSearchOpensVolumePaintAndKeepsAnExistingWidth() {
+        var result = new ToolSearch().results("sphere brush")
+            .get(0);
+        result.activate(state, workspace::selectTool);
+        assertEquals(Tool.PAINT, state.tool);
+        assertTrue(state.paintVolume);
+        assertEquals("Sphere", state.brushFootprint.label);
+        assertEquals(5, state.brushSize);
+        state.brushSize = 9;
+        result.activate(state, workspace::selectTool);
+        assertEquals(9, state.brushSize);
+    }
+
+    @Test
     public void sculptKeepsTheFootprintAndFilterInPlaceAndHidesUnusedSettings() {
         workspace.selectTool(Tool.SCULPT);
         workspace.layout(680, 410);

@@ -73,7 +73,7 @@ final class ToolInspector extends Widget {
     private final BrushProfile brushProfile = new BrushProfile();
     private final NumberSlider brushSize;
     private final Button[] brushFootprints = new Button[Footprint.values().length];
-    private final Button paintBuried;
+    private final Button paintBuried, paintVolume, sphere;
     private final NumberSlider smoothPasses;
     private static final int INTENT_ROW = 38;
     private final Button[] smoothIntents = new Button[Terrain.Intent.values().length];
@@ -288,6 +288,15 @@ final class ToolInspector extends Widget {
             button.centerLabel = true;
             brushFootprints[footprint.ordinal()] = button;
         }
+        sphere = add(new Button("Sphere brush · Material / Air", null, () -> {
+            selectTool.accept(Tool.PAINT);
+            state.sphereBrush();
+        }));
+        sphere.help = "Switch to Paint volume · Choose Air to carve or a block to build";
+        paintVolume = add(new Button("Fill volume · Air carves", null, () -> state.paintVolume = !state.paintVolume));
+        paintVolume.checkbox = true;
+        paintVolume.active = () -> state.paintVolume;
+        paintVolume.help = "Replace the whole brush volume, including empty space · Turn off for surface paint";
         paintBuried = add(new Button("Include buried blocks", null, () -> state.paintBuried = !state.paintBuried));
         paintBuried.checkbox = true;
         paintBuried.active = () -> state.paintBuried;
@@ -680,11 +689,12 @@ final class ToolInspector extends Widget {
             case INSPECT -> inspect.contentHeight();
             case CLEANUP -> cleanup.contentHeight();
             case CLIPBOARD -> placing() ? transform.contentHeight() : 89;
-            case PAINT -> 89;
+            case PAINT -> state.paintVolume ? 89 : 119;
             case SMOOTH -> INTENT_ROW + 120;
-            case SCULPT -> sculptHeight(width) + (state.usesSculptTaper() ? 180
-                : state.sculptMode.usesFalloff() ? 150
-                    : shiftsSurface() ? 120 : state.sculptMode == Terrain.Mode.FLATTEN ? 90 : 60);
+            case SCULPT -> sculptHeight(width) + 30
+                + (state.usesSculptTaper() ? 180
+                    : state.sculptMode.usesFalloff() ? 150
+                        : shiftsSurface() ? 120 : state.sculptMode == Terrain.Mode.FLATTEN ? 90 : 60);
             default -> 0;
         };
     }
@@ -746,6 +756,8 @@ final class ToolInspector extends Widget {
                 : state.affected == 0 ? "" : number(state.affected) + " highlighted";
             return BrushProfile.strokeStatus(state.stroke, verb, detail);
         }
+        if (!state.targetPreviewStatus.isEmpty() && (state.heightBrush() || state.tool == Tool.PAINT))
+            return state.targetPreviewStatus;
         if (state.tool == Tool.SCULPT
             && (state.sculptMode == Terrain.Mode.FLATTEN || state.sculptMode == Terrain.Mode.TERRACE
                 || state.sculptMode == Terrain.Mode.BLEND
@@ -954,8 +966,12 @@ final class ToolInspector extends Widget {
             : smoothing ? INTENT_ROW + 31 : formulaBrush ? formula.contentHeight() + 6 : sculptHeight(w));
         brushSize.layout(slider(sizeY), brushing);
         row(brushFootprints, brushing, sizeY + 30);
-        paintBuried.bounds = new Rect(x, sizeY + 60, w, 25);
-        paintBuried.visible = painting;
+        sphere.visible = sculpting;
+        sphere.bounds = new Rect(x, top + toolHeight(w) - 30, w, 25);
+        paintVolume.visible = painting;
+        paintVolume.bounds = new Rect(x, sizeY + 60, w, 25);
+        paintBuried.bounds = new Rect(x, sizeY + 90, w, 25);
+        paintBuried.visible = painting && !state.paintVolume;
         smoothPasses.visible = smoothing;
         smoothPasses.bounds = slider(top + INTENT_ROW);
         row(smoothIntents, smoothing, top);

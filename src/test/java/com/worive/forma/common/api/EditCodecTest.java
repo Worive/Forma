@@ -30,6 +30,20 @@ import com.worive.forma.common.core.Terrain;
 public class EditCodecTest {
 
     @Test
+    public void volumeAirUsesItsOwnTagAndSurfacePaintKeepsItsMeaning() throws IOException {
+        var air = new BuildRequest.Material(new BlockVariant("minecraft:air", 0), "Air");
+        for (boolean volume : List.of(false, true)) {
+            var request = new BuildRequest.PaintStroke(
+                Set.of(new BlockPos(2, 64, 2)),
+                new OutputPattern(air),
+                false,
+                volume);
+            assertEquals(volume ? 62 : 24, input(request).readUnsignedByte());
+            assertEquals(request, new EditCodec.Reader(input(request)).request());
+        }
+    }
+
+    @Test
     public void stackAxisRoundTripsAndVerticalKeepsOriginalTag() throws IOException {
         var pivot = new BlockPos(10, 64, 12);
         for (var axis : Revolve.Axis.values()) {

@@ -101,7 +101,7 @@ final class ToolPreset {
                 List.of(
                     Integer.toString(state.brushSize),
                     state.brushFootprint.name(),
-                    Boolean.toString(state.paintBuried),
+                    state.tool == Tool.PAINT && state.paintVolume ? "VOLUME" : Boolean.toString(state.paintBuried),
                     Integer.toString(state.smoothPasses),
                     state.sculptMode.name(),
                     Integer.toString(state.sculptStrength),
@@ -329,7 +329,8 @@ final class ToolPreset {
     private static Consumer<EditorState> brush(String[] parts) {
         int size = integer(parts[3], 1, Brush.MAX_SIZE);
         Brush.Footprint footprint = Brush.Footprint.valueOf(parts[4]);
-        boolean buried = flag(parts[5]);
+        boolean volume = "PAINT".equals(parts[0]) && "VOLUME".equals(parts[5]);
+        boolean buried = !volume && flag(parts[5]);
         boolean natural = flag(parts[9]);
         int passes = integer(parts[6], 1, Sculpt.MAX_STRENGTH);
         Terrain.Mode mode = Terrain.Mode.valueOf(parts[7]);
@@ -338,6 +339,7 @@ final class ToolPreset {
             state.brushSize = size;
             state.brushFootprint = footprint;
             state.paintBuried = buried;
+            if ("PAINT".equals(parts[0])) state.paintVolume = volume;
             state.smoothPasses = passes;
             state.sculptMode = mode;
             state.sculptStrength = strength;

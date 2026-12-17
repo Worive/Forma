@@ -820,7 +820,12 @@ public sealed interface BuildRequest {
     }
 
     /** Replaces the paintable blocks captured by a finished brush stroke. */
-    record PaintStroke(Set<BlockPos> blocks, OutputPattern pattern, boolean includeBuried) implements BuildRequest {
+    record PaintStroke(Set<BlockPos> blocks, OutputPattern pattern, boolean includeBuried, boolean volume)
+        implements BuildRequest {
+
+        public PaintStroke(Set<BlockPos> blocks, OutputPattern pattern, boolean includeBuried) {
+            this(blocks, pattern, includeBuried, false);
+        }
 
         public static final int MAX_BLOCKS = 2 * Brush.MAX_SIZE * Brush.MAX_SIZE * Brush.MAX_SIZE;
 
