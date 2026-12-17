@@ -104,6 +104,7 @@ public final class FormulaPreset {
                 state.generateHollow = "1".equals(parts[6]);
             } else state.deformExpression = source;
         }
+        state.formulaControlsOnly = mode != Formula.Mode.DISTORT;
         state.formulaMode = mode;
         state.formulaBrush = brush != null;
         if (brush != null) {

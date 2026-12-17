@@ -882,6 +882,7 @@ public final class EditorState {
     public boolean invalidDistortSeed;
     /** Generate / Deform runs under a drag stroke's brush footprint instead of over the selection. */
     public boolean formulaBrush;
+    public boolean formulaControlsOnly;
     public boolean regenerate;
     public int biome = 1;
     public BiomeTarget biomeTarget = BiomeTarget.SELECTION;

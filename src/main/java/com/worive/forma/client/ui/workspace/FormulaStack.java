@@ -3,6 +3,7 @@ package com.worive.forma.client.ui.workspace;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import com.worive.forma.common.core.Expression;
 
@@ -30,7 +31,11 @@ record FormulaStack(String prefix, String base, String suffix, List<Step> steps)
         }
     }
 
-    record Step(Operation operation, String test, boolean enabled) {
+    record Step(Operation operation, String test, boolean enabled, String name) {
+
+        Step(Operation operation, String test, boolean enabled) {
+            this(operation, test, enabled, "");
+        }
 
         String apply(String left) {
             // Short-circuit a paused test with the neutral value for this operation.
@@ -40,7 +45,7 @@ record FormulaStack(String prefix, String base, String suffix, List<Step> steps)
         }
 
         Step toggle() {
-            return new Step(operation, test, !enabled);
+            return new Step(operation, test, !enabled, name);
         }
     }
 
@@ -52,19 +57,42 @@ record FormulaStack(String prefix, String base, String suffix, List<Step> steps)
         int start = source.lastIndexOf(';', end - 1) + 1;
         String base = source.substring(start, end);
         List<Step> steps = new ArrayList<>();
-        while (base.startsWith("(") && base.endsWith(")")) {
-            int split = closing(base) + 1;
-            if (split <= 1 || split >= base.length()) break;
-            Step step = readStep(base.substring(split));
+        while (true) {
+            // A named result ends one statement and starts the next as its left input.
+            String name = "";
+            String body = base;
+            int previous = start;
+            if (start > 0 && identifier(base)) {
+                previous = source.lastIndexOf(';', start - 2) + 1;
+                if (!source.startsWith(base + "=", previous) || declared(source.substring(0, previous), base)) break;
+                name = base;
+                body = source.substring(previous + name.length() + 1, start - 1);
+            }
+            if (!body.startsWith("(") || !body.endsWith(")")) break;
+            int split = closing(body) + 1;
+            if (split <= 1 || split >= body.length()) break;
+            Step step = readStep(body.substring(split), name);
             if (step == null) break;
             steps.add(step);
-            base = base.substring(1, split - 1);
+            start = previous;
+            base = body.substring(1, split - 1);
         }
         Collections.reverse(steps);
         return new FormulaStack(source.substring(0, start), base, source.substring(end), List.copyOf(steps));
     }
 
-    private static Step readStep(String right) {
+    private static boolean identifier(String name) {
+        return name.matches("[A-Za-z][A-Za-z0-9_]*") && !List.of("x", "y", "z", "type", "data", "pi", "e")
+            .contains(name);
+    }
+
+    private static boolean declared(String prefix, String name) {
+        return Pattern.compile("(?:^|;)\\s*" + Pattern.quote(name) + "\\s*=(?!=)")
+            .matcher(prefix)
+            .find();
+    }
+
+    private static Step readStep(String right, String name) {
         for (Operation op : Operation.values()) {
             if (!right.startsWith(op.operator)) continue;
             String group = right.substring(op.operator.length());
@@ -74,7 +102,7 @@ record FormulaStack(String prefix, String base, String suffix, List<Step> steps)
                     .length(),
                 group.length() - 1);
             if (group.startsWith("(") && closing(group) == group.length() - 1)
-                return new Step(op, group.substring(1, group.length() - 1), !paused);
+                return new Step(op, group.substring(1, group.length() - 1), !paused, name);
         }
         return null;
     }
@@ -91,6 +119,10 @@ record FormulaStack(String prefix, String base, String suffix, List<Step> steps)
 
     /** Each enclosing operation contributes one opening parenthesis before the base. */
     int baseStart() {
+        for (int i = 0; i < steps.size(); i++) {
+            String name = steps.get(i).name;
+            if (!name.isEmpty()) return prefix.length() + name.length() + 1 + i + 1;
+        }
         return prefix.length() + steps.size();
     }
 
@@ -110,8 +142,18 @@ record FormulaStack(String prefix, String base, String suffix, List<Step> steps)
 
     private String compose(List<Step> next) {
         String result = base;
-        for (Step step : next) result = step.apply(result);
-        return prefix + result + suffix;
+        StringBuilder statements = new StringBuilder(prefix);
+        for (Step step : next) {
+            result = step.apply(result);
+            if (!step.name.isEmpty()) {
+                statements.append(step.name)
+                    .append('=')
+                    .append(result)
+                    .append(';');
+                result = step.name;
+            }
+        }
+        return statements + result + suffix;
     }
 
     String problem(int index, Step step) {
@@ -120,7 +162,17 @@ record FormulaStack(String prefix, String base, String suffix, List<Step> steps)
             .isEmpty()) return "Enter a test such as y >= 0";
         if (test.indexOf(';') >= 0 || closing("(" + test + ")") != test.length() + 1)
             return "Use one test with balanced parentheses";
-        String source = edit(index, step);
+        if (!step.name.isEmpty()) {
+            if (!identifier(step.name)) return "Use a new name starting with a letter, such as rim";
+            if (declared(prefix, step.name)) return "This name is already assigned";
+            for (int i = 0; i < steps.size(); i++) {
+                if (i != index && steps.get(i).name.equals(step.name)) return "This result name is already taken";
+            }
+        }
+        return problem(edit(index, step));
+    }
+
+    String problem(String source) {
         if (source.length() > Expression.MAX_LENGTH)
             return "Shorten the formula to fit " + Expression.MAX_LENGTH + " characters";
         try {

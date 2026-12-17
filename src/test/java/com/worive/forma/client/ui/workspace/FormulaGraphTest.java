@@ -21,6 +21,7 @@ import com.worive.forma.client.ui.widget.Icon;
 import com.worive.forma.client.ui.widget.TextField;
 import com.worive.forma.client.ui.workspace.FormulaStack.Operation;
 import com.worive.forma.client.ui.workspace.FormulaStack.Step;
+import com.worive.forma.common.core.Expression;
 
 public class FormulaGraphTest {
 
@@ -85,6 +86,56 @@ public class FormulaGraphTest {
         assertTrue(inspector.editingText());
         for (char c : source.toCharArray()) input.key(UiKey.OTHER, c, false, false);
         layout();
+    }
+
+    @Test
+    public void namedResultsCanFeedLaterTestsAndProtectTheirDependencies() {
+        String original = state.generateExpression;
+        click(button(inspector, "Nodes"));
+        click(button(operations, "1  Union"));
+        Widget test = child(operations, w -> w instanceof TextField);
+        click(child(operations, w -> w instanceof TextField && w != test));
+        type("rim");
+        click(button(operations, "Union"));
+        String named = "r=2;rim=(x<r)||(z>1);(rim)&&!(y>0); ";
+        assertEquals(named, state.generateExpression);
+        click(button(operations, "Use · rim"));
+        click(button(operations, "Union"));
+        String branched = "r=2;rim=(x<r)||(z>1);((rim)&&!(y>0))||(rim); ";
+        assertEquals(branched, state.generateExpression);
+        assertTrue(button(operations, "rim · from 1").visible);
+        assertEquals(
+            1,
+            Expression.compile(branched)
+                .evaluate(new double[] { 0, 1, 0 }),
+            0);
+        assertFalse(icon(Icon.CLOSE).press());
+        click(icon(Icon.DOWN));
+        assertEquals("r=2;rim=((x<r)&&!(y>0))||(z>1);(rim)||(rim); ", state.generateExpression);
+        click(icon(Icon.UNDO));
+        click(button(graph, "Base"));
+        type("z");
+        assertEquals(branched.replace("x<r", "z"), state.generateExpression);
+        click(icon(Icon.UNDO));
+        click(button(inspector, "Nodes"));
+        assertFalse(icon(Icon.CLOSE).press());
+        click(icon(Icon.UNDO));
+        assertEquals(named, state.generateExpression);
+        click(icon(Icon.UNDO));
+        assertEquals(original, state.generateExpression);
+    }
+
+    @Test
+    public void immediateAndPausedConsumersCannotMoveAboveTheirInput() {
+        state.generateExpression = "rim=(x)||(y);(rim)&& (1||(rim));";
+        layout();
+        click(button(inspector, "Nodes"));
+        assertFalse(icon(Icon.DOWN).press());
+        assertFalse(icon(Icon.CLOSE).press());
+        click(button(operations, "1  Union"));
+        assertFalse(button(operations, "Use result").press());
+        click(button(operations, "2  Keep"));
+        assertTrue(button(operations, "Use · rim").enabled.getAsBoolean());
     }
 
     @Test

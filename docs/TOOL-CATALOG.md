@@ -55,6 +55,6 @@ Release a brush stroke to apply it or press **Esc** while dragging to discard it
 
 - **Guides** shows chunk borders and snaps horizontal resize handles. **Inspect** can select or exclude the expected bounds of supported pinned controllers. **Isolate → Cutaway → Single layer** lets you inspect one floor without changing the selection.
 - **Path → Surface** spans two editable profiles. **Array → Follow path** turns supported copies at bends.
-- **Generate** combines tests with Union, Cut and Keep. Switch on **Nodes** to edit the sequence. **Deform** offers adjustable Taper, Twist, Shear and Bend examples. Use **Presets** to copy or load a shared design.
+- **Generate** combines tests with Union, Cut and Keep. Switch on **Nodes** to edit the sequence and reuse named results. **Deform** offers adjustable Taper, Twist, Shear and Bend examples. Use **Presets** to copy or load a shared design.
 - **Damp** varies a material mix near ground level. **Mask** can filter by exposed faces, slope and distance from chosen blocks, or skip devices.
 - **Architecture only** removes equipment from the clipboard copy. Review the [player guide](PLAYER-GUIDE.md#schematics) before exporting or pasting.

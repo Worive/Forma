@@ -170,9 +170,11 @@ To cut a vertical opening from the center of that shape, enter `x^2 + z^2 < 1` u
 
 Turn on **Nodes** beside **Hollow** to follow the same operations from inputs to output. Click the base or a test to edit it. Use the arrows to page through longer designs, three operations at a time.
 
+To keep an intermediate result, enter a name such as `wall` in **Name result** before clicking **Union**, **Cut** or **Keep**. Later, click **Use · wall** to put that result in the test field. Click again to cycle through available results. For example, save the wall, cut out windows, then intersect a later addition with the original wall using **Keep**. Edit the earlier operation to change both uses. Remove dependent tests before deleting their input.
+
 For an existing build, select the build and some air around it. Choose **Deform** and try **Twist**. Adjust the degrees slider to turn the upper layers while keeping the base fixed. **Taper**, **Shear** and **Bend** work the same way. Zero restores the original sampling. These examples use normalized coordinates and repeat edge blocks where the source would fall outside the selection.
 
-To share a formula, choose **Presets → Copy design** and send the copied text. The recipient can use **Paste design…**, adjust named sliders and choose **Load preview** to replace the current draft. The selection, mask, materials and saved slots stay local. Loading writes no blocks. If Forma reports a local copy, the text did not reach the system clipboard.
+To share a formula, choose **Presets → Copy design** and send the copied text. The recipient can use **Paste design…**, adjust named sliders and choose **Load preview** to replace the current draft. The selection, mask, materials and saved slots stay local. Loading writes no blocks. Designs with named sliders open in a compact view. **Edit formula** shows the expression and **Controls only** returns to the sliders without changing the preview. If Forma reports a local copy, the text did not reach the system clipboard.
 
 ## Schematics
 

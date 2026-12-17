@@ -154,6 +154,10 @@ public class FormulaOperationsTest {
         type(inspector, "0");
         assertEquals(Tool.DEFORM, slots.loadPreset(1, state, List.of()));
         layout();
+        assertFalse(operations.visible);
+        assertEquals(after, state.generateExpression);
+        click(child(inspector, w -> w instanceof Button mode && "Edit formula".equals(mode.label.get())));
+        assertTrue(operations.visible);
         assertFalse(icon(Icon.UNDO).enabled.getAsBoolean());
         assertFalse(icon(Icon.PREVIEW).active.getAsBoolean());
         List<BlockPos> dabs = List.of(new BlockPos(4, 20, 6));

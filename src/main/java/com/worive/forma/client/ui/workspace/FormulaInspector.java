@@ -35,6 +35,7 @@ final class FormulaInspector extends Widget {
     private final TextField expression;
     private final FormulaOperations operations;
     private final Button locateError;
+    private final Button detail;
     private final Button hollow;
     private final Button nodes;
     private final Button[] targets = new Button[2];
@@ -59,6 +60,11 @@ final class FormulaInspector extends Widget {
         expression = add(
             new TextField(edit, "", null, this::typed, this::finishTyping, value -> builds.formulaError() == null));
         expression.enter = () -> input.focus(null);
+        detail = add(new Button("", null, () -> state.formulaControlsOnly = !state.formulaControlsOnly));
+        detail.label = () -> compact() ? "Edit formula" : "Controls only";
+        detail.help = "Switch between the named sliders and the full expression without changing the design";
+        detail.face = Face.SMALL;
+        detail.centerLabel = true;
         locateError = add(new Button("Go to error", null, () -> {
             Expression.SyntaxError error = builds.formulaError();
             if (error == null) return;
@@ -69,6 +75,7 @@ final class FormulaInspector extends Widget {
         locateError.help = "Move the caret to the invalid part of the expression";
         for (Formula.Mode mode : Formula.Mode.values()) {
             Button button = add(new Button(mode.label, null, () -> {
+                if (state.formulaMode != mode) state.formulaControlsOnly = false;
                 state.formulaMode = mode;
                 expression.set(state.expression());
             }));
@@ -128,7 +135,7 @@ final class FormulaInspector extends Widget {
         nodes = add(new Button("Nodes", null, operations::toggleNodes));
         nodes.checkbox = true;
         nodes.active = operations::showingNodes;
-        nodes.help = "Show how the base and each test combine to produce the output";
+        nodes.help = "Name operation results and reuse them as tests in later operations";
         distortScale = add(new NumberSlider(Distort.MAX_SCALE, () -> state.distortScale, v -> state.distortScale = v));
         distortScale.help = "Distance between noise samples in blocks";
         distortStrength = add(
@@ -217,7 +224,12 @@ final class FormulaInspector extends Widget {
         return state.distorting() ? 0 : controls.update(state.expression());
     }
 
+    private boolean compact() {
+        return state.formulaControlsOnly && controlCount() > 0 && builds.formulaError() == null;
+    }
+
     int contentHeight() {
+        if (compact()) return 90 + 30 * controlCount();
         return 184 + 30 * controlCount() + (state.generating() ? operations.height() + 4 : 0);
     }
 
@@ -240,10 +252,14 @@ final class FormulaInspector extends Widget {
         row(modes, y);
         row(targets, y + 30);
         boolean distorting = state.distorting();
+        boolean simple = compact();
+        detail.visible = controlCount() > 0 && builds.formulaError() == null;
+        detail.bounds = simple ? new Rect(x, y + 60 + 30 * controlCount(), width, 25)
+            : new Rect(x + width - 104, y + 135, 104, 22);
         row(coordinates, y + 60);
-        for (Button button : coordinates) button.visible = !distorting;
+        for (Button button : coordinates) button.visible = !distorting && !simple;
         expression.bounds = new Rect(x, y + 108, width, 26);
-        expression.visible = !distorting;
+        expression.visible = !distorting && !simple;
         locateError.bounds = new Rect(x, y + 136, width, 21);
         locateError.visible = active && builds.formulaError() != null;
         if (active && !distorting) {
@@ -257,8 +273,8 @@ final class FormulaInspector extends Widget {
         }
         hollow.bounds = new Rect(x, y + 159, width / 2, 25);
         nodes.bounds = new Rect(x + width / 2, y + 159, width - width / 2, 25);
-        nodes.visible = state.generating();
-        hollow.visible = state.generating();
+        nodes.visible = state.generating() && !simple;
+        hollow.visible = state.generating() && !simple;
         distortScale.bounds = slider(y + 60);
         distortStrength.bounds = slider(y + 90);
         distortSeed.bounds = new Rect(x + 62, y + 122, width - 62 - 94, 26);
@@ -266,18 +282,18 @@ final class FormulaInspector extends Widget {
         distortScale.visible = distortStrength.visible = distortSeed.visible = newSeed.visible = distorting;
         if (distorting && displayedSeed != state.distortSeed) setSeed(state.distortSeed);
         row(deformations, y + 159);
-        for (Button button : deformations) button.visible = state.formulaMode == Formula.Mode.DEFORM;
+        for (Button button : deformations) button.visible = state.formulaMode == Formula.Mode.DEFORM && !simple;
         int count = controlCount();
         for (int i = 0; i < parameters.length; i++) {
             NumberSlider slider = parameters[i];
             slider.visible = i < count;
             if (slider.visible) {
-                slider.bounds = new Rect(x + 84, y + 188 + 30 * i, width - 84, 25);
+                slider.bounds = new Rect(x + 84, y + (simple ? 60 : 188) + 30 * i, width - 84, 25);
                 slider.help = controls.get(i)
                     .name() + " · Drag or enter an exact value";
             }
         }
-        operations.visible = state.generating();
+        operations.visible = state.generating() && !simple;
         if (operations.visible) operations.layout(x, y + 188 + 30 * count, width);
         apply.bounds = action;
         apply.visible = active && !state.formulaBrush;
@@ -317,7 +333,7 @@ final class FormulaInspector extends Widget {
             drawSetting(paint, "Strength", distortStrength);
             drawSetting(paint, "Seed", distortSeed);
         } else {
-            paint.label(
+            if (expression.visible) paint.label(
                 state.generating() ? "Place where expression > 0" : "Source coordinates",
                 new Rect(x, y + 88, bounds.width, 18),
                 Theme.MUTED,
@@ -332,8 +348,12 @@ final class FormulaInspector extends Widget {
                     Face.SMALL,
                     Align.LEFT);
             }
-            if (!locateError.visible)
-                paint.label(hint(), new Rect(x, y + 136, bounds.width, 20), Theme.MUTED, Face.SMALL, Align.LEFT);
+            if (expression.visible && !locateError.visible) paint.label(
+                hint(),
+                new Rect(x, y + 136, bounds.width - (detail.visible ? 108 : 0), 20),
+                Theme.MUTED,
+                Face.SMALL,
+                Align.LEFT);
         }
         if (state.distorting()) {
             paint.label(

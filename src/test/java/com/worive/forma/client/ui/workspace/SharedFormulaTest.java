@@ -79,6 +79,7 @@ public class SharedFormulaTest {
         text = "a different clipboard";
         press(menu, "Load preview");
         assertEquals(original, state.generateExpression);
+        assertTrue(state.formulaControlsOnly);
         assertEquals(Integer.valueOf(12), state.globalMask.minY);
         assertEquals(at, state.selection.activeBox().min);
         assertFalse(input.popupOpen());

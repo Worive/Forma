@@ -59,6 +59,20 @@ final class FormulaGraph extends Widget {
         return index >= first && index < first + PAGE;
     }
 
+    String inputLabel(int index) {
+        String test = stack.steps()
+            .get(index)
+            .test();
+        for (int i = 0; i < index; i++) {
+            if (test.equals(
+                stack.steps()
+                    .get(i)
+                    .name()))
+                return test + " · from " + (i + 1);
+        }
+        return test;
+    }
+
     int height() {
         return FIRST_ROW + STRIDE * Math.min(PAGE, count() - first) + 25;
     }

@@ -1532,6 +1532,24 @@ public final class WorkspaceTests {
                 if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
             })
             .click(FormaUi.help("restore union", "Undo formula edit"))
+            .click(FormaUi.label("1  Union"))
+            .click(
+                FormaUi
+                    .widget("result name", w -> w instanceof TextField f && f.help.startsWith("Optional result name")))
+            .key(Keyboard.KEY_R, 'r')
+            .key(Keyboard.KEY_I, 'i')
+            .key(Keyboard.KEY_M, 'm')
+            .click(FormaUi.label("Union"))
+            .click(FormaUi.label("Use · rim"))
+            .click(FormaUi.label("Cut"))
+            .awaitClient("subtracting the same result clears the plane", c -> {
+                EditorState s = state(c.screen(EditorScreen.class));
+                if (!s.generateExpression.contains("!(rim)") || !s.targetPreviewStatus.equals("0 blocks in preview"))
+                    throw new AssertionError(s.generateExpression + " " + s.targetPreviewStatus);
+            })
+            .capture("reuse-result")
+            .click(FormaUi.help("undo cut", "Undo formula edit"))
+            .click(FormaUi.help("undo name", "Undo formula edit"))
             .click(FormaUi.label("Nodes"))
             .click(FormaUi.help("undo union", "Undo formula edit"))
             .awaitClient("undo restores the circle", c -> {
@@ -1563,6 +1581,10 @@ public final class WorkspaceTests {
                 String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
                 if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
             })
+            .capture("design-controls")
+            .click(FormaUi.label("Edit formula"))
+            .click(FormaUi.label("Controls only"))
+            .click(FormaUi.label("Edit formula"))
             .client(
                 "leave an incomplete expression",
                 c -> state(c.screen(EditorScreen.class)).generateExpression = "x +")

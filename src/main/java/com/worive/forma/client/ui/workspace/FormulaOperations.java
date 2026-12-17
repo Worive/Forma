@@ -36,6 +36,8 @@ final class FormulaOperations extends Widget {
     private final Button forward;
     private final Button example;
     private final TextField test;
+    private final TextField name;
+    private final Button reuse;
     private final Button[] actions = new Button[Operation.values().length];
     private final List<Row> rows = new ArrayList<>();
     private int selected = -1;
@@ -71,6 +73,25 @@ final class FormulaOperations extends Widget {
                 value -> validTest()));
         test.enter = () -> input.focus(null);
         test.help = "Test positions using x, y, z or your parameters · Choose Union, Cut or Keep to apply";
+        name = add(
+            new TextField(
+                new TextEdit("", Expression.MAX_LENGTH, s -> true, clipboard),
+                "Name result",
+                null,
+                value -> validate(),
+                () -> {},
+                value -> value.isEmpty() || validTest()));
+        name.help = "Optional result name · Apply Union, Cut or Keep to save it for later tests";
+        name.enter = () -> input.focus(null);
+        reuse = add(new Button("", null, () -> {
+            test.set(nextInput());
+            validate();
+        }));
+        reuse.face = Face.SMALL;
+        reuse.label = () -> nextInput().isEmpty() ? "Use result" : "Use · " + nextInput();
+        reuse.enabled = () -> !nextInput().isEmpty();
+        reuse.help = "Replace the test with an earlier result · Click again to cycle";
+        reuse.disabledHelp = () -> "Name an earlier operation to use its result here";
         graph = add(new FormulaGraph(state, () -> editBase.accept(stack)));
         for (Operation op : Operation.values()) {
             Button button = add(new Button(op.label, null, () -> {
@@ -96,6 +117,8 @@ final class FormulaOperations extends Widget {
     void toggleNodes() {
         graph.visible = !graph.visible;
         graph.reveal(Math.max(0, selected));
+        resetName();
+        validate();
     }
 
     private Button icon(Icon icon, String help, Runnable action) {
@@ -104,7 +127,33 @@ final class FormulaOperations extends Widget {
         return button;
     }
 
+    private void resetName() {
+        name.set(
+            selected < 0 ? ""
+                : stack.steps()
+                    .get(selected)
+                    .name());
+    }
+
+    private String nextInput() {
+        String first = "";
+        boolean found = false;
+        int limit = selected < 0 ? stack.steps()
+            .size() : selected;
+        for (int i = 0; i < limit; i++) {
+            String result = stack.steps()
+                .get(i)
+                .name();
+            if (result.isEmpty()) continue;
+            if (found) return result;
+            if (first.isEmpty()) first = result;
+            found = result.equals(test.value());
+        }
+        return first;
+    }
+
     private void testExample() {
+        resetName();
         test.set(EXAMPLES[exampleIndex]);
         validate();
     }
@@ -115,7 +164,8 @@ final class FormulaOperations extends Widget {
             test.value(),
             selected < 0 || stack.steps()
                 .get(selected)
-                .enabled());
+                .enabled(),
+            name.value());
     }
 
     private boolean validTest() {
@@ -147,6 +197,7 @@ final class FormulaOperations extends Widget {
         stack = FormulaStack.read(value);
         graph.read(stack);
         selected = -1;
+        resetName();
         validate();
         for (Row row : rows) row.refresh();
     }
@@ -184,14 +235,14 @@ final class FormulaOperations extends Widget {
     }
 
     boolean editing(Input input) {
-        return visible && input.focused(test);
+        return visible && (input.focused(test) || input.focused(name));
     }
 
     int height() {
         sync();
         int count = stack.steps()
             .size();
-        return 90 + (graph.visible ? graph.height() : 30 * count);
+        return 90 + (graph.visible ? 30 + graph.height() : 30 * count);
     }
 
     void layout(int x, int y, int width) {
@@ -202,6 +253,12 @@ final class FormulaOperations extends Widget {
         example.help = selected < 0 ? "Cycle through example tests for normalized coordinates"
             : "Return to adding a new operation";
         test.bounds = new Rect(x + 70, y + 30, width - 70, 25);
+        name.visible = reuse.visible = graph.visible;
+        if (graph.visible) {
+            reuse.bounds = new Rect(x, y + 60, width / 2 - 2, 25);
+            name.bounds = new Rect(x + width / 2 + 2, y + 60, width - width / 2 - 2, 25);
+            y += 30;
+        }
         for (int i = 0; i < actions.length; i++) {
             int left = (width + 3) * i / actions.length;
             int right = (width + 3) * (i + 1) / actions.length;
@@ -237,11 +294,12 @@ final class FormulaOperations extends Widget {
                 "Pause or resume this operation",
                 () -> change(stack.edit(index, step().toggle()), false));
             toggle.active = () -> step().enabled();
-            toggle.label = () -> graph.visible ? step().enabled() ? "On" : "Off" : "";
+            toggle.label = () -> graph.visible ? (step().enabled() ? "On" : "Off") + resultLabel() : "";
             toggle.face = Face.SMALL;
-            toggle.disabledHelp = () -> "Shorten the formula to pause this operation";
+
             Runnable select = () -> {
                 selected = index;
+                resetName();
                 test.set(step().test());
                 validate();
                 if (graph.visible) {
@@ -251,7 +309,7 @@ final class FormulaOperations extends Widget {
             };
             operand = add(new Button("", null, select));
             operand.face = Face.SMALL;
-            operand.label = () -> step().test();
+            operand.label = () -> graph.inputLabel(index);
             operand.help = "Edit this test";
             operand.active = () -> selected == index;
             edit = add(new Button("", null, select));
@@ -260,17 +318,26 @@ final class FormulaOperations extends Widget {
                     + (step().enabled() ? "" : "Off · ")
                     + step().operation().label
                     + " · "
-                    + step().test();
+                    + step().test()
+                    + resultLabel();
             edit.help = "Edit this test or change its operation · Applied from top to bottom";
             edit.face = Face.SMALL;
             edit.active = () -> selected == index;
             up = icon(Icon.UP, "Move operation up", () -> moveStep(-1));
-            up.enabled = () -> index > 0;
             down = icon(Icon.DOWN, "Move operation down", () -> moveStep(1));
-            down.enabled = () -> index + 1 < stack.steps()
-                .size();
             remove = icon(Icon.CLOSE, "Remove operation", () -> change(stack.edit(index, null), false));
             refresh();
+        }
+
+        String resultLabel() {
+            return step().name()
+                .isEmpty() ? "" : " · " + step().name();
+        }
+
+        void guard(Button button, String source) {
+            String problem = stack.problem(source);
+            button.enabled = problem::isEmpty;
+            button.disabledHelp = () -> problem;
         }
 
         void moveStep(int delta) {
@@ -284,9 +351,13 @@ final class FormulaOperations extends Widget {
                 show(false);
                 return;
             }
-            boolean fits = stack.edit(index, step().toggle())
-                .length() <= Expression.MAX_LENGTH;
-            toggle.enabled = () -> fits;
+            guard(toggle, stack.edit(index, step().toggle()));
+            guard(remove, stack.edit(index, null));
+            up.enabled = down.enabled = () -> false;
+            up.disabledHelp = down.disabledHelp = () -> "";
+            if (index > 0) guard(up, stack.move(index, -1));
+            if (index + 1 < stack.steps()
+                .size()) guard(down, stack.move(index, 1));
             toggle.help = step().enabled() ? "Pause this operation" : "Resume this operation";
         }
 
