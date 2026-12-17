@@ -26,6 +26,7 @@
     "client.EntityRendererMixin",
     "client.FramebufferMixin",
     "client.GuiAchievementMixin",
+    "client.GuiScreenMixin",
     "client.ItemRendererMixin",
     "client.RenderBlocksMixin",
     "client.TileEntityRendererDispatcherMixin"

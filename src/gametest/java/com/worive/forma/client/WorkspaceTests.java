@@ -20,7 +20,11 @@ import java.util.function.Predicate;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiIngameMenu;
+import net.minecraft.client.gui.GuiOptions;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiVideoSettings;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -1989,6 +1993,64 @@ public final class WorkspaceTests {
                 if (c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Still paused");
             })
             .succeed();
+    }
+
+    @GameTest(timeoutTicks = 600)
+    public static void viewportGameMenu(GameTestHelper helper) {
+        FormaUi.openWithoutSelection(ClientTest.scenario(helper))
+            .escape()
+            .capture("game-menu")
+            .client("open Minecraft options", c -> {
+                EditorScreen editor = c.screen(EditorScreen.class);
+                GuiScreen menu = GuiIngameMenu.class.cast(editor.menu.screen());
+                clickMenu(editor, menu, menu.width / 2 - 50, menu.height / 4 + 90);
+            })
+            .client("open video settings", c -> {
+                EditorScreen editor = c.screen(EditorScreen.class);
+                GuiScreen options = GuiOptions.class.cast(editor.menu.screen());
+                clickMenu(editor, options, options.width / 2 - 80, options.height / 6 + 100);
+            })
+            .capture("video-settings")
+            .client("video settings remain inside the editor", c -> {
+                GuiScreen video = c.screen(EditorScreen.class).menu.screen();
+                if (video == null || video instanceof GuiOptions || video instanceof GuiIngameMenu)
+                    throw new AssertionError("Expected video settings, got " + video);
+                if (video instanceof GuiVideoSettings) {
+                    EditorScreen editor = c.screen(EditorScreen.class);
+                    var settings = Minecraft.getMinecraft().gameSettings;
+                    boolean clouds = settings.clouds;
+                    // Vanilla omits Advanced OpenGL on unsupported hardware, shifting Clouds left.
+                    int x = video.width / 2 + (OpenGlHelper.field_153197_d ? 80 : -80);
+                    clickMenu(editor, video, x, 146);
+                    if (settings.clouds == clouds) throw new AssertionError("Clouds did not toggle");
+                    clickMenu(editor, video, x, 146);
+                    if (settings.clouds != clouds) throw new AssertionError("Clouds did not restore");
+                }
+            })
+            .escape()
+            .client("return to editing", c -> {
+                EditorScreen editor = c.screen(EditorScreen.class);
+                if (editor.menu.screen() instanceof GuiOptions options)
+                    clickMenu(editor, options, options.width / 2, options.height / 6 + 178);
+                if (!editor.menu.active()) {
+                    LwjglInput.key(editor, Keyboard.KEY_ESCAPE, '\0', true);
+                    LwjglInput.key(editor, Keyboard.KEY_ESCAPE, '\0', false);
+                }
+                GuiScreen menu = GuiIngameMenu.class.cast(editor.menu.screen());
+                clickMenu(editor, menu, menu.width / 2, menu.height / 4 + 18);
+                if (editor.menu.active() || Minecraft.getMinecraft().inGameHasFocus)
+                    throw new AssertionError("Menu retained input or grabbed the cursor");
+            })
+            .succeed();
+    }
+
+    private static void clickMenu(EditorScreen editor, GuiScreen menu, int x, int y) {
+        Workspace workspace = workspace(editor);
+        Rectangle area = FormaUi.toScreen(editor, workspace, workspace.activeViewport());
+        int px = area.x + x * area.width / menu.width;
+        int py = area.y + y * area.height / menu.height;
+        LwjglInput.mouse(editor, px, py, 0, true);
+        LwjglInput.mouse(editor, px, py, 0, false);
     }
 
     @GameTest(timeoutTicks = 600)

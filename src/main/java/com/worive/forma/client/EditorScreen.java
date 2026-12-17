@@ -71,6 +71,7 @@ final class EditorScreen extends GuiScreen {
     private final EditorState state;
     private final BuildActions builds;
     private final Workspace workspace;
+    final ViewportMenu menu = new ViewportMenu();
     private final WorldViewport scene;
     private SchematicFiles schematicFiles;
     private final SchematicThumbnail.Viewer schematicViewer = new SchematicThumbnail.Viewer();
@@ -143,6 +144,11 @@ final class EditorScreen extends GuiScreen {
         @Override
         public String navigate(Navigation.Move move) {
             return camera.navigate(move, state.target == null ? null : state.target.position);
+        }
+
+        @Override
+        public Runnable gameMenu() {
+            return EditorScreen.this::openGameMenu;
         }
 
         @Override
@@ -426,6 +432,7 @@ final class EditorScreen extends GuiScreen {
             game.displayHeight,
             workspace.scale(game.displayWidth, game.displayHeight));
         workspace.layout(metrics.width, metrics.height);
+        if (menu.active()) menu.resize(game, metrics.framebuffer(workspace.activeViewport()));
     }
 
     void prepareFrame(float partialTicks) {
@@ -434,7 +441,7 @@ final class EditorScreen extends GuiScreen {
         camera.select(workspace.views.active());
         camera.prepareFrame(partialTicks);
         state.viewer = camera.block();
-        if (!camera.looking() && !canFly()) {
+        if (menu.active() || !camera.looking() && !canFly()) {
             if (workspace.input.hasFocus()) held.clear();
             return;
         }
@@ -603,7 +610,7 @@ final class EditorScreen extends GuiScreen {
         int x = Mouse.getX();
         int y = Mouse.getY();
         transform.updateGesture(metrics, x, y);
-        boolean over = hadFocus && !transform.dragging()
+        boolean over = !menu.active() && hadFocus && !transform.dragging()
             && workspace.pointsAtWorld(metrics.logicalX(x), metrics.logicalY(y));
         MovingObjectPosition hit = camera.dragging() ? camera.dragHit() : over ? scene.traceBlock(x, y) : null;
         var candidate = workspace
@@ -613,7 +620,7 @@ final class EditorScreen extends GuiScreen {
             x,
             y,
             over,
-            workspace.input.popupOpen(),
+            menu.active() || workspace.input.popupOpen(),
             candidate,
             workspace.previewingTrim(),
             workspace.sectionPreview(),
@@ -636,6 +643,7 @@ final class EditorScreen extends GuiScreen {
         paint.tick();
         com.worive.forma.client.render.MaterialIndex.tick(colorMaterials);
         workspace.tick();
+        menu.tick(game);
     }
 
     @Override
@@ -644,15 +652,16 @@ final class EditorScreen extends GuiScreen {
         int rawY = Mouse.getY();
         int x = metrics.logicalX(rawX);
         int y = metrics.logicalY(rawY);
-        if (hadFocus && !camera.dragging() && !transform.dragging() && state.wand == null) workspace.input.move(x, y);
+        if (!menu.active() && hadFocus && !camera.dragging() && !transform.dragging() && state.wand == null)
+            workspace.input.move(x, y);
         paint.begin(metrics);
         try {
             Rect panel = workspace.activeViewport();
             paint.pushClip(panel);
-            boolean interactive = hadFocus && state.wand == null
+            boolean interactive = !menu.active() && hadFocus && state.wand == null
                 && panel.contains(x, y)
                 && workspace.pointsAtWorld(x, y);
-            if (!workspace.input.popupOpen()) {
+            if (!menu.active() && !workspace.input.popupOpen()) {
                 transform.draw(paint, metrics, panel, rawX, rawY, interactive, isShiftKeyDown());
                 scene.drawLabels(paint, metrics);
             }
@@ -666,6 +675,7 @@ final class EditorScreen extends GuiScreen {
         } finally {
             paint.end();
         }
+        menu.draw(game, rawX, rawY, partialTicks);
     }
 
     private boolean holdingPreview() {
@@ -741,6 +751,10 @@ final class EditorScreen extends GuiScreen {
     @Override
     public void handleMouseInput() {
         if (!usable() || game.currentScreen != this) return;
+        if (menu.active()) {
+            menu.input(game, true);
+            return;
+        }
         int button = Mouse.getEventButton();
         boolean pressed = Mouse.getEventButtonState();
         if (button >= 0 && pressed) pendingKeypadDigit = 0;
@@ -888,6 +902,10 @@ final class EditorScreen extends GuiScreen {
     @Override
     public void handleKeyboardInput() {
         if (!usable() || game.currentScreen != this) return;
+        if (menu.active()) {
+            menu.input(game, false);
+            return;
+        }
         int code = Keyboard.getEventKey();
         if (state.wand != null) state.wand.modifiers(isShiftKeyDown(), EditorShortcut.altDown());
         char digit = keypadDigit(code);
@@ -938,7 +956,7 @@ final class EditorScreen extends GuiScreen {
                 workspace.selectTool(Tool.BOX);
                 state.handles = handles;
             } else if (workspace.input.popupOpen() || !tools.cancelPlacement()) {
-                if (!workspace.dismissInput() && !tools.cancelPreview() && !workspace.cancelRecolorArea()) workspace.pause();
+                if (!workspace.dismissInput() && !tools.cancelPreview() && !workspace.cancelRecolorArea()) openGameMenu();
             }
             return;
         }
@@ -1150,12 +1168,21 @@ final class EditorScreen extends GuiScreen {
         else camera.focus(boxes, hovered);
     }
 
+    private void openGameMenu() {
+        held.clear();
+        previewKeysDown.clear();
+        endPreviewHolds();
+        workspace.input.reset();
+        menu.open(game, metrics.framebuffer(workspace.activeViewport()));
+    }
+
     private void exit() {
         if (game.currentScreen == this) game.displayGuiScreen(null);
     }
 
     @Override
     public void onGuiClosed() {
+        menu.close();
         workspace.close();
         state.wand = null;
         endPreviewHolds();
@@ -1188,6 +1215,6 @@ final class EditorScreen extends GuiScreen {
 
     @Override
     public boolean doesGuiPauseGame() {
-        return workspace != null && workspace.paused();
+        return menu.pausesGame();
     }
 }

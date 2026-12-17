@@ -137,6 +137,10 @@ public final class Workspace {
 
         void exit();
 
+        default Runnable gameMenu() {
+            return null;
+        }
+
         /** Whether a camera drag currently owns the pointer. */
         boolean cameraCaptured();
 
@@ -471,8 +475,6 @@ public final class Workspace {
     private Panel resizedSection;
     private int sectionSpace;
     private int inspectorScroll, inspectorOverflow;
-    private final Widget pause = popup();
-    private final Button resume, leave;
     private final Widget review = popup();
     private final Button confirmReview, cancelReview;
     private Runnable reviewedAction;
@@ -906,10 +908,6 @@ public final class Workspace {
         presets.quiet = sets.quiet = false;
         presets.centerLabel = sets.centerLabel = true;
         presets.face = sets.face = Face.SMALL;
-        resume = pause.add(new Button("Resume editing", null, input::closePopup));
-        resume.primary = resume.centerLabel = true;
-        leave = pause.add(new Button("Close workspace", null, host::exit));
-        leave.centerLabel = true;
         CommandMenu file = new CommandMenu("File", 40);
         file.item("World properties", Icon.WEATHER, weatherButton);
         file.item("Workspace settings", Icon.SETTINGS, openSettings);
@@ -946,7 +944,9 @@ public final class Workspace {
         road.enabled = () -> !guiding() && shapeProblem().isEmpty();
         road.disabledHelp = () -> guiding() ? "End the current guide first" : shapeProblem();
         file.separator();
-        file.item("Pause editor", Icon.CLOCK, this::pause).keycap = () -> keys("Cancel or pause workspace");
+        Runnable gameMenu = host.gameMenu();
+        if (gameMenu != null)
+            file.item("Game menu", Icon.CLOCK, gameMenu).keycap = () -> keys("Cancel or pause workspace");
         file.item("Close workspace", Icon.CLOSE, closeWorkspace);
         CommandMenu edit = new CommandMenu("Edit", 42);
         edit.popupWidth = () -> historyOwner() != HistoryOwner.WORLD ? 260 : 228;
@@ -2130,15 +2130,6 @@ public final class Workspace {
         return input.focused(speed);
     }
 
-    public void pause() {
-        input.openPopup(pause);
-        input.focus(resume);
-    }
-
-    public boolean paused() {
-        return input.popupOpen(pause);
-    }
-
     public boolean dismissInput() {
         if (input.cancelDrag()) return true;
         if (input.popupOpen(schematicBrowser) && schematicBrowser.cancelDelete()) return true;
@@ -2800,10 +2791,6 @@ public final class Workspace {
 
     private void layoutPopovers(int width, int height, int margin) {
         Rect view = activeViewport();
-        int pauseWidth = Math.min(256, view.width);
-        pause.bounds = new Rect(view.x + (view.width - pauseWidth) / 2, view.y + (view.height - 122) / 2, pauseWidth, 122);
-        resume.bounds = new Rect(pause.bounds.x + 12, pause.bounds.y + 40, pauseWidth - 24, 32);
-        leave.bounds = new Rect(resume.bounds.x, resume.bounds.bottom() + 6, pauseWidth - 24, 32);
         int reviewHeight = fillReviewMask == null ? 160 : 184;
         review.bounds = new Rect((width - 500) / 2, (height - reviewHeight) / 2, 500, reviewHeight);
         confirmReview.bounds = new Rect(review.bounds.right() - 132, review.bounds.bottom() - 44, 120, 32);
@@ -2985,10 +2972,6 @@ public final class Workspace {
         state.sectionHighlight = null;
         input.draw(paint);
         if (!input.popupOpen()) docks.drawTargets(paint);
-        if (paused()) {
-            title(paint, pause, "Editor paused");
-            return;
-        }
         drawPopoverLabels(paint);
         if (!input.popupOpen() && !builds.busy() && state.previewTooLarge) {
             Rect area = activeViewport();

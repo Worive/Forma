@@ -13,6 +13,7 @@ import net.minecraft.launchwrapper.Launch;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.client.event.DrawBlockHighlightEvent;
+import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
@@ -82,6 +83,17 @@ public final class EditorHooks {
                 if (screen != null) screen.reloadAssets();
             });
         }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void openMenuChild(GuiOpenEvent event) {
+        EditorScreen editor = active();
+        if (editor != null && mc.theWorld != null && editor.menu.navigate(event.gui)) event.setCanceled(true);
+    }
+
+    public static int menuMouse(int original, boolean horizontal) {
+        EditorScreen editor = active();
+        return editor == null ? original : editor.menu.eventCoordinate(original, horizontal);
     }
 
     private static EditorScreen active() {

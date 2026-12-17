@@ -26,7 +26,7 @@
 | Alt+left-click | Sample a block as a material |
 | H · arrow keys · Page Up / Down | Cycle handles, nudge horizontally or move vertically |
 | Hold O · hold I · Ctrl+I | Compare with the original, show differences or keep differences visible |
-| Enter · Esc | Confirm a placement or cancel the current interaction. When idle, Esc pauses the editor in the viewport. Press Esc again to resume |
+| Enter · Esc | Confirm a placement or cancel the current interaction. When idle, Esc opens Minecraft’s game menu inside the active viewport. Choose Options → Video Settings to change clouds. Back to Game resumes editing |
 | Ctrl+Z · Ctrl+Y | Undo or redo in the active editing context |
 
 Use **View → Orthographic** to check alignment without perspective. Save a useful angle under **Navigate → Camera views…**. At 100% scale, use a window of at least 960 × 540. Press **Ctrl+−** to reduce the interface scale or **Ctrl+=** to increase it.
