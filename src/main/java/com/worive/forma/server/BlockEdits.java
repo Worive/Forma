@@ -1454,7 +1454,8 @@ public final class BlockEdits {
             int[][] reshaped = new int[1][];
             job.each(columns, column -> heights[column] = surface(job, world, area, column, request.naturalOnly()));
             job.then(
-                () -> reshaped[0] = Terrain.reshape(area, heights, mode, strength, dabs.get(0).y, request.falloff()));
+                () -> reshaped[0] = Terrain
+                    .reshape(area, heights, mode, strength, dabs.get(0).y, request.falloff(), request.taper()));
             job.each(
                 columns,
                 column -> reshapeColumn(

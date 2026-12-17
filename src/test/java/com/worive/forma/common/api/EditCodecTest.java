@@ -253,6 +253,34 @@ public class EditCodecTest {
     }
 
     @Test
+    public void sculptTaperHasItsOwnTagAndRejectsInvalidWidths() throws IOException {
+        for (var curve : List.of(Terrain.Falloff.ROUND, Terrain.Falloff.SOFT)) {
+            var request = new BuildRequest.Sculpt(
+                List.of(new BlockPos(-5, 64, 3)),
+                7,
+                Brush.Footprint.SPHERE,
+                Terrain.Mode.RAISE,
+                4,
+                true,
+                List.of(),
+                Terrain.Intent.KEEP,
+                Symmetry.OFF,
+                curve,
+                45);
+            assertEquals(54, input(request).readUnsignedByte());
+            assertEquals(request, new EditCodec.Reader(input(request)).request());
+            DataInputStream encoded = input(request);
+            byte[] bytes = new byte[encoded.available()];
+            encoded.readFully(bytes);
+            for (int invalid : new int[] { 0, 101, 255 }) {
+                bytes[bytes.length - 1] = (byte) invalid;
+                var reader = new EditCodec.Reader(new DataInputStream(new ByteArrayInputStream(bytes)));
+                org.junit.Assert.assertThrows(IOException.class, reader::request);
+            }
+        }
+    }
+
+    @Test
     public void stackRunAndFixedStepHaveDistinctWireTagsAndKeepTheirOffsets() throws IOException {
         BlockPos pin = new BlockPos(-5, 60, 0);
         for (boolean distributed : new boolean[] { false, true }) {

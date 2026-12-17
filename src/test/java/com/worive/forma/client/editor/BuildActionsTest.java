@@ -710,6 +710,7 @@ public class BuildActionsTest {
         backend.finish(new BuildResult("Changed 3 blocks", BuildTimeline.EMPTY, null, true));
         state.tool(Tool.SCULPT);
         state.sculptMode = Terrain.Mode.LOWER;
+        state.sculptTaper = 42;
         state.sculptFalloff = Terrain.Falloff.FLAT;
         actions.sculpt(dabs);
         state.sculptFalloff = Terrain.Falloff.ROUND;
@@ -717,6 +718,12 @@ public class BuildActionsTest {
         assertEquals(Terrain.Mode.LOWER, lower.mode());
         assertEquals(Terrain.Falloff.FLAT, lower.falloff());
         assertEquals(state.sculptStrength, lower.strength());
+        assertEquals(100, lower.taper());
+
+        backend.finish(new BuildResult("Changed 3 blocks", BuildTimeline.EMPTY, null, true));
+        actions.sculpt(dabs);
+        state.sculptTaper = 100;
+        assertEquals(42, ((BuildRequest.Sculpt) backend.request).taper());
     }
 
     @Test

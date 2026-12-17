@@ -16,6 +16,12 @@ import com.worive.forma.client.ui.widget.Theme;
 final class SlotMenu extends Widget {
 
     private final String title;
+    private Widget footer;
+
+    void footer(Widget extra) {
+        footer = add(extra);
+    }
+
     private final IntFunction<String> label;
     private final Button[] saves;
     private final Button[] loads;
@@ -50,8 +56,10 @@ final class SlotMenu extends Widget {
 
     void layout(int width, int height) {
         int menuWidth = Math.min(350, width - 12);
-        int menuHeight = 46 + saves.length * 31;
+        int extra = footer != null && footer.visible ? 34 : 0;
+        int menuHeight = 46 + saves.length * 31 + extra;
         bounds = new Rect((width - menuWidth) / 2, (height - menuHeight) / 2, menuWidth, menuHeight);
+        if (extra > 0) footer.bounds = new Rect(bounds.x + 10, bounds.bottom() - 36, menuWidth - 20, 26);
         close.bounds = new Rect(bounds.right() - 34, bounds.y + 6, 26, 24);
         for (int i = 0; i < saves.length; i++) {
             int top = bounds.y + 38 + i * 31;

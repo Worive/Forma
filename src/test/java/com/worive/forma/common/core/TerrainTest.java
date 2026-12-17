@@ -100,6 +100,26 @@ public class TerrainTest {
     }
 
     @Test
+    public void narrowerTaperWidensTheCenterAndStillGradesTheRim() {
+        Area area = Terrain.area(DAB, 5, Footprint.CUBE);
+        int[] heights = new int[area.columns()];
+        int center = column(area, 10, -3);
+        int shoulder = column(area, 11, -3);
+        int rim = column(area, 12, -3);
+        for (Mode mode : List.of(Mode.RAISE, Mode.LOWER, Mode.BLEND, Mode.RIVERBED)) {
+            int sign = mode == Mode.LOWER || mode == Mode.RIVERBED ? -1 : 1;
+            int target = mode == Mode.BLEND ? 5 : 0;
+            int[] half = Terrain.reshape(area, heights, mode, 5, target, Terrain.Falloff.LINEAR, 50);
+            assertEquals(5 * sign, half[center]);
+            assertEquals(5 * sign, half[shoulder]);
+            assertEquals(2 * sign, half[rim]);
+            assertEquals(0, half[0]);
+        }
+        assertEquals(3, Terrain.reshape(area, heights, Mode.RAISE, 5, 0, Terrain.Falloff.ROUND, 50)[rim]);
+        assertEquals(5, Terrain.reshape(area, heights, Mode.RAISE, 5, 0, Terrain.Falloff.SOFT, 1)[rim]);
+    }
+
+    @Test
     public void blendGradesBothSidesOfAFoundationWithoutOvershooting() {
         Area area = Terrain.area(DAB, 5, Footprint.CUBE);
         int[] heights = new int[area.columns()];

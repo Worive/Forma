@@ -436,6 +436,7 @@ public final class Workspace {
     private final SelectionLibrary library;
     private final SavedBuilds savedBuilds;
     private final SlotMenu toolPresets;
+    private final SharedFormula sharedFormula;
     private final SlotMenu layoutSlots;
     private final WorkspaceDocks docks;
     private final CommandMenu view;
@@ -627,6 +628,8 @@ public final class Workspace {
             slot -> toolPreferences.savePreset(slot, state),
             this::recallPreset,
             () -> ToolPreferences.canSavePreset(state));
+        sharedFormula = new SharedFormula(state, input, toasts);
+        toolPresets.footer(sharedFormula.actions);
         inspectorBar = inspectorContent.add(
             new ScrollBar(
                 () -> inspectorScroll,
@@ -2723,7 +2726,9 @@ public final class Workspace {
         heightmaps.layout(width, height);
         library.layout(width, height);
         savedBuilds.layout(width, height);
+        sharedFormula.actions.visible = state.tool == Tool.DEFORM;
         toolPresets.layout(width, height);
+        sharedFormula.layout(width, height);
         layoutSlots.layout(width, height);
 
         layoutSettings();

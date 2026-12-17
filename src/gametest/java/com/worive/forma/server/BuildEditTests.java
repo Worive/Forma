@@ -945,6 +945,36 @@ public final class BuildEditTests {
     }
 
     @GameTest(timeoutTicks = 300)
+    public static void softTaperRaisesALevelCenterAndUndoesTheStroke(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        edits.setBox(0, 1, 0, 4, 1, 4, Blocks.stone);
+        edits.start(
+            new BuildRequest.Sculpt(
+                List.of(edits.pos(2, 1, 2)),
+                5,
+                Brush.Footprint.CUBE,
+                Terrain.Mode.RAISE,
+                3,
+                true,
+                List.of(),
+                Terrain.Intent.KEEP,
+                Symmetry.OFF,
+                Terrain.Falloff.SOFT,
+                35));
+        edits.finishNow();
+        helper.assertEquals(BuildResult.Outcome.COMPLETED, edits.result.outcome(), edits.result.message());
+        edits.assertBox(1, 2, 1, 3, 4, 3, Blocks.stone);
+        helper.assertBlockPresent(Blocks.stone, 0, 3, 2);
+        helper.assertBlockPresent(Blocks.air, 0, 4, 2);
+        helper.assertBlockPresent(Blocks.air, 0, 2, 0);
+        edits.start(new BuildRequest.Navigate(0));
+        edits.finishNow();
+        edits.assertBox(0, 1, 0, 4, 1, 4, Blocks.stone);
+        edits.assertBox(0, 2, 0, 4, 4, 4, Blocks.air);
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
     public static void riverbedAndBlendUndoEachStroke(GameTestHelper helper) {
         Edits edits = new Edits(helper);
         edits.setBox(0, 1, 0, 4, 3, 4, Blocks.stone);

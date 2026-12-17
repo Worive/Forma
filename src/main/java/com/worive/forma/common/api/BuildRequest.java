@@ -819,8 +819,8 @@ public sealed interface BuildRequest {
 
     /** Reshapes the terrain under the dabs of a finished brush stroke. An empty mask allows every block. */
     record Sculpt(List<BlockPos> dabs, int size, Brush.Footprint footprint, Terrain.Mode mode, int strength,
-        boolean naturalOnly, List<Cuboid> mask, Terrain.Intent intent, Symmetry symmetry, Terrain.Falloff falloff)
-        implements BuildRequest {
+        boolean naturalOnly, List<Cuboid> mask, Terrain.Intent intent, Symmetry symmetry, Terrain.Falloff falloff,
+        int taper) implements BuildRequest {
 
         public static final int MAX_DABS = 4096;
         public static final int MAX_REACH = 256;
@@ -836,8 +836,25 @@ public sealed interface BuildRequest {
             this(dabs, size, footprint, mode, strength, naturalOnly, mask, intent, symmetry, Terrain.Falloff.ROUND);
         }
 
+        public Sculpt(List<BlockPos> dabs, int size, Brush.Footprint footprint, Terrain.Mode mode, int strength,
+            boolean naturalOnly, List<Cuboid> mask, Terrain.Intent intent, Symmetry symmetry, Terrain.Falloff falloff) {
+            this(
+                dabs,
+                size,
+                footprint,
+                mode,
+                strength,
+                naturalOnly,
+                mask,
+                intent,
+                symmetry,
+                falloff,
+                Terrain.FULL_TAPER);
+        }
+
         public Sculpt {
             Objects.requireNonNull(falloff);
+            if (taper < 1 || taper > Terrain.FULL_TAPER) throw new IllegalArgumentException("Invalid brush taper");
             dabs = Collections.unmodifiableList(new ArrayList<>(dabs));
             mask = Collections.unmodifiableList(new ArrayList<>(mask));
             Objects.requireNonNull(footprint);

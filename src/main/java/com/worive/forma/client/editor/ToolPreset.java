@@ -108,8 +108,11 @@ final class ToolPreset {
                     Boolean.toString(state.naturalTerrain)));
         }
         if (state.tool == Tool.SMOOTH) values.add(state.smoothIntent.name());
-        if (state.tool == Tool.SCULPT && state.sculptFalloff != Terrain.Falloff.ROUND)
-            values.add(state.sculptFalloff.name());
+        if (state.tool == Tool.SCULPT) {
+            boolean tapered = state.sculptTaper != Terrain.FULL_TAPER;
+            if (tapered || state.sculptFalloff != Terrain.Falloff.ROUND) values.add(state.sculptFalloff.name());
+            if (tapered) values.add(Integer.toString(state.sculptTaper));
+        }
         if (state.tool == Tool.PAINT) {
             values.add(state.patternMode.name());
             values.add(Long.toString(state.patternSeed));
@@ -152,10 +155,14 @@ final class ToolPreset {
             Consumer<EditorState> settings = tool == Tool.SHAPE ? shape(parts, materials) : brush(parts);
             if (tool == Tool.PAINT) {
                 settings = settings.andThen(paint(parts, materials));
-            } else if (tool == Tool.SCULPT && parts.length <= 11) {
+            } else if (tool == Tool.SCULPT && parts.length <= 12) {
                 Terrain.Falloff falloff = parts.length == 10 ? Terrain.Falloff.ROUND
                     : Terrain.Falloff.valueOf(parts[10]);
-                settings = settings.andThen(editor -> editor.sculptFalloff = falloff);
+                int taper = parts.length == 12 ? integer(parts[11], 1, Terrain.FULL_TAPER) : Terrain.FULL_TAPER;
+                settings = settings.andThen(editor -> {
+                    editor.sculptFalloff = falloff;
+                    editor.sculptTaper = taper;
+                });
             } else if (tool == Tool.SMOOTH && parts.length <= 11) {
                 Terrain.Intent intent = parts.length == 10 ? Terrain.Intent.KEEP : Terrain.Intent.valueOf(parts[10]);
                 settings = settings.andThen(editor -> editor.smoothIntent = intent);

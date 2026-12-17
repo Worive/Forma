@@ -260,8 +260,9 @@ public final class EditCodec {
                 }
                 case BuildRequest.Sculpt value -> {
                     // Older peers must reject unsupported curves before applying an edit with a different footprint.
-                    boolean custom = value.falloff() != Terrain.Falloff.ROUND;
-                    out.writeByte(custom ? 35 : 25);
+                    boolean tapered = value.taper() != Terrain.FULL_TAPER;
+                    boolean custom = tapered || value.falloff() != Terrain.Falloff.ROUND;
+                    out.writeByte(tapered ? 54 : custom ? 35 : 25);
                     list(value.dabs(), this::pos);
                     out.writeInt(value.size());
                     ordinal(value.footprint());
@@ -272,6 +273,7 @@ public final class EditCodec {
                     ordinal(value.intent());
                     symmetry(value.symmetry());
                     if (custom) ordinal(value.falloff());
+                    if (tapered) out.writeByte(value.taper());
                 }
                 case BuildRequest.Formula value -> {
                     out.writeByte(26);
@@ -562,6 +564,12 @@ public final class EditCodec {
             this.in = in;
         }
 
+        private int taper() throws IOException {
+            int value = in.readUnsignedByte();
+            if (value < 1 || value > Terrain.FULL_TAPER) throw new IOException("Invalid brush taper");
+            return value;
+        }
+
         public BuildRequest request() throws IOException {
             if (++depth > 3) throw new IOException("Too many edit wrappers");
             try {
@@ -685,7 +693,7 @@ public final class EditCodec {
                         ordinal(BuildRequest.Entities.values()));
                     case 23 -> new BuildRequest.PlaceShape(list(this::pos), material(), map(this::pos, this::variant));
                     case 24 -> new BuildRequest.PaintStroke(set(this::pos), pattern(), in.readBoolean());
-                    case 25, 35 -> new BuildRequest.Sculpt(
+                    case 25, 35, 54 -> new BuildRequest.Sculpt(
                         list(this::pos),
                         in.readInt(),
                         ordinal(Brush.Footprint.values()),
@@ -695,7 +703,8 @@ public final class EditCodec {
                         list(this::box),
                         ordinal(Terrain.Intent.values()),
                         symmetry(),
-                        tag == 35 ? ordinal(Terrain.Falloff.values()) : Terrain.Falloff.ROUND);
+                        tag == 25 ? Terrain.Falloff.ROUND : ordinal(Terrain.Falloff.values()),
+                        tag == 54 ? taper() : Terrain.FULL_TAPER);
                     case 26 -> new BuildRequest.Formula(
                         list(this::box),
                         ordinal(BuildRequest.Formula.Mode.values()),

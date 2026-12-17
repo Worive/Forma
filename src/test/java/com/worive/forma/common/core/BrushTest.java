@@ -19,10 +19,14 @@ public class BrushTest {
 
     @Test
     public void highlightedFalloffMatchesOverlappingDabsOnLevelGround() {
+        for (int taper : new int[] { 1, 45, 100 }) checkHighlights(taper);
+    }
+
+    private void checkHighlights(int taper) {
         List<BlockPos> dabs = List.of(new BlockPos(-5, 64, 3), new BlockPos(-3, 64, 3), new BlockPos(-3, 64, 4));
         for (Footprint footprint : Footprint.values()) for (Terrain.Falloff curve : Terrain.Falloff.values()) {
             for (Terrain.Mode mode : List.of(Terrain.Mode.RAISE, Terrain.Mode.LOWER, Terrain.Mode.ROUGHEN)) {
-                Terrain.Profile profile = new Terrain.Profile(mode, 3, curve);
+                Terrain.Profile profile = new Terrain.Profile(mode, 3, curve, taper);
                 Set<BlockPos> highlighted = new HashSet<>();
                 BlockPos prior = null;
                 for (BlockPos dab : dabs) {
@@ -41,7 +45,7 @@ public class BrushTest {
                     prior = dab;
                 }
                 Terrain.Area area = Terrain.area(dabs, 7, footprint);
-                int[] changes = Terrain.reshape(area, new int[area.columns()], mode, 3, 0, curve);
+                int[] changes = Terrain.reshape(area, new int[area.columns()], mode, 3, 0, curve, taper);
                 Set<BlockPos> affected = new HashSet<>();
                 for (int i = 0; i < changes.length; i++) {
                     if (changes[i] != 0) affected.add(new BlockPos(area.x(i), 64, area.z(i)));

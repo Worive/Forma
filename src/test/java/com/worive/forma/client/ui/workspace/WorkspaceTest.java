@@ -2400,6 +2400,30 @@ public class WorkspaceTest {
     }
 
     @Test
+    public void sculptTaperChangesThePreviewAndHidesForFlat() {
+        workspace.selectTool(Tool.SCULPT);
+        workspace.layout(1280, 900);
+        Predicate<Widget> taper = widget -> widget instanceof NumberSlider slider
+            && slider.help.startsWith("Share of the brush radius");
+        Rect slider = controls(workspace, taper).get(0);
+        click(slider.x + 6, slider.y + 12);
+        assertEquals(
+            1,
+            state.sculptProfile()
+                .taper());
+        clickControl(workspace, label("Flat"), 0);
+        workspace.layout(1280, 900);
+        assertTrue(controls(workspace, taper).isEmpty());
+        clickControl(workspace, label("Soft"), 0);
+        workspace.layout(1280, 900);
+        assertEquals(
+            1,
+            state.sculptProfile()
+                .taper());
+        assertEquals(1, controls(workspace, taper).size());
+    }
+
+    @Test
     public void falloffOnlyAppearsForVariableHeightBrushes() {
         workspace.selectTool(Tool.SCULPT);
         workspace.layout(1280, 900);

@@ -36,6 +36,7 @@ final class FormulaInspector extends Widget {
     private final FormulaOperations operations;
     private final Button locateError;
     private final Button hollow;
+    private final Button nodes;
     private final Button[] targets = new Button[2];
     private final FormulaControls controls = new FormulaControls();
     private final NumberSlider[] parameters = new NumberSlider[FormulaControls.LIMIT];
@@ -45,6 +46,7 @@ final class FormulaInspector extends Widget {
     private final TextField distortSeed;
     private final Button newSeed;
     private int displayedSeed;
+    private final Button[] deformations = new Button[DeformExample.values().length];
     private final Button apply;
 
     FormulaInspector(EditorState state, BuildActions builds, NumberFormat numbers, Input input,
@@ -115,7 +117,18 @@ final class FormulaInspector extends Widget {
                     value -> adjust(index, value),
                     false));
         }
-        operations = add(new FormulaOperations(state, expression, input, clipboard));
+        operations = add(new FormulaOperations(state, expression, input, clipboard, stack -> {
+            input.focus(expression);
+            edit.select(stack.baseStart(), false);
+            edit.select(
+                stack.baseStart() + stack.base()
+                    .length(),
+                true);
+        }));
+        nodes = add(new Button("Nodes", null, operations::toggleNodes));
+        nodes.checkbox = true;
+        nodes.active = operations::showingNodes;
+        nodes.help = "Show how the base and each test combine to produce the output";
         distortScale = add(new NumberSlider(Distort.MAX_SCALE, () -> state.distortScale, v -> state.distortScale = v));
         distortScale.help = "Distance between noise samples in blocks";
         distortStrength = add(
@@ -137,6 +150,17 @@ final class FormulaInspector extends Widget {
                 null,
                 () -> setSeed((int) ((state.distortSeed * 7919L + 104_729) % (Distort.MAX_SEED + 1)))));
         newSeed.centerLabel = true;
+        for (DeformExample example : DeformExample.values()) {
+            Button button = add(new Button(example.label, null, () -> {
+                state.coordinates = Coordinates.NORMALIZED;
+                state.deformExpression = example.source;
+                expression.set(example.source);
+            }));
+            button.centerLabel = true;
+            button.face = Face.SMALL;
+            button.help = example.help + "\nLoad a normalized formula · Set the slider to 0 for no change";
+            deformations[example.ordinal()] = button;
+        }
         this.apply = apply;
         apply.icon = Icon.GENERATE;
         apply.primary = true;
@@ -231,7 +255,9 @@ final class FormulaInspector extends Widget {
                 : "y += 1 samples one block above in World or Center mode" + "\n+ − * / % ^ · sin, sqrt, abs, min, max")
                 + "\nStart with up to 3 values like width=4; for adjustable controls (0–256).";
         }
-        hollow.bounds = new Rect(x, y + 159, width, 25);
+        hollow.bounds = new Rect(x, y + 159, width / 2, 25);
+        nodes.bounds = new Rect(x + width / 2, y + 159, width - width / 2, 25);
+        nodes.visible = state.generating();
         hollow.visible = state.generating();
         distortScale.bounds = slider(y + 60);
         distortStrength.bounds = slider(y + 90);
@@ -239,6 +265,8 @@ final class FormulaInspector extends Widget {
         newSeed.bounds = new Rect(x + width - 90, y + 122, 87, 25);
         distortScale.visible = distortStrength.visible = distortSeed.visible = newSeed.visible = distorting;
         if (distorting && displayedSeed != state.distortSeed) setSeed(state.distortSeed);
+        row(deformations, y + 159);
+        for (Button button : deformations) button.visible = state.formulaMode == Formula.Mode.DEFORM;
         int count = controlCount();
         for (int i = 0; i < parameters.length; i++) {
             NumberSlider slider = parameters[i];
@@ -307,9 +335,9 @@ final class FormulaInspector extends Widget {
             if (!locateError.visible)
                 paint.label(hint(), new Rect(x, y + 136, bounds.width, 20), Theme.MUTED, Face.SMALL, Align.LEFT);
         }
-        if (!state.generating()) {
+        if (state.distorting()) {
             paint.label(
-                state.distorting() ? "Larger scale gives smoother offsets" : "Samples the original blocks",
+                "Larger scale gives smoother offsets",
                 new Rect(x, y + 159, bounds.width, 25),
                 Theme.MUTED,
                 Face.SMALL,

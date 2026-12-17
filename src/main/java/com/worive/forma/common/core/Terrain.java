@@ -55,6 +55,9 @@ public final class Terrain {
         }
     }
 
+    /** Percentage of the radius over which strength fades. Older brushes taper across the full radius. */
+    public static final int FULL_TAPER = 100;
+
     public enum Falloff {
 
         ROUND("Round"),
@@ -68,29 +71,36 @@ public final class Terrain {
             this.label = label;
         }
 
-        private double scale(double weight) {
+        private double scale(double weight, int taper) {
+            // Keep the original squared distance for Round, including exact half-block ties.
+            if (this == ROUND && taper == FULL_TAPER) return weight;
+            // Distance inward from the rim, normalized to the width of the taper.
+            double t = 1 - Math.sqrt(1 - weight);
+            if (taper < FULL_TAPER) t = Math.min(1, t * FULL_TAPER / taper);
             return switch (this) {
-                case ROUND -> weight;
-                case LINEAR -> 1 - Math.sqrt(1 - weight);
+                case ROUND -> t * (2 - t);
+                case LINEAR -> t;
+                case SOFT -> t * t * (3 - 2 * t);
                 case FLAT -> 1;
-                case SOFT -> {
-                    double t = 1 - Math.sqrt(1 - weight);
-                    yield t * t * (3 - 2 * t);
-                }
             };
         }
     }
 
     /** Signed height changes shared by the brush overlay and the accumulated server stroke. */
-    public record Profile(Mode mode, int strength, Falloff falloff) {
+    public record Profile(Mode mode, int strength, Falloff falloff, int taper) {
+
+        public Profile(Mode mode, int strength, Falloff falloff) {
+            this(mode, strength, falloff, FULL_TAPER);
+        }
 
         public Profile {
             if (!mode.usesFalloff()) throw new IllegalArgumentException(mode.label);
             Objects.requireNonNull(falloff);
+            if (taper < 1 || taper > FULL_TAPER) throw new IllegalArgumentException("Invalid brush taper");
         }
 
         private int displacement(int x, int z, double weight) {
-            double height = strength * falloff.scale(weight);
+            double height = strength * falloff.scale(weight, taper);
             if (mode == Mode.ROUGHEN) {
                 double noise = 0.7 * Distort.noise(41, x / 5.0, 0, z / 5.0)
                     + 0.3 * Distort.noise(42, x / 2.0, 0, z / 2.0);
@@ -227,7 +237,12 @@ public final class Terrain {
      * cuts toward a floor at the chosen depth below that level. Missing surfaces stay put.
      */
     public static int[] reshape(Area area, int[] heights, Mode mode, int strength, int target, Falloff falloff) {
-        Profile profile = mode.usesFalloff() ? new Profile(mode, strength, falloff) : null;
+        return reshape(area, heights, mode, strength, target, falloff, FULL_TAPER);
+    }
+
+    public static int[] reshape(Area area, int[] heights, Mode mode, int strength, int target, Falloff falloff,
+        int taper) {
+        Profile profile = mode.usesFalloff() ? new Profile(mode, strength, falloff, taper) : null;
         int[] result = heights.clone();
         for (int column = 0; column < result.length; column++) {
             if (!area.inside[column] || heights[column] == NONE) continue;
@@ -238,7 +253,7 @@ public final class Terrain {
                     int delta = mode == Mode.BLEND ? target - height : Math.min(0, target - strength - height);
                     // Bound cuts even if the stroke crosses a cliff. Repeated river strokes stop at the same floor.
                     int distance = Math.min(strength, Math.abs(delta));
-                    result[column] += Integer.signum(delta) * (int) Math.round(distance * falloff.scale(weight));
+                    result[column] += Integer.signum(delta) * (int) Math.round(distance * falloff.scale(weight, taper));
                 } else result[column] += profile.displacement(area.x(column), area.z(column), weight);
                 continue;
             }

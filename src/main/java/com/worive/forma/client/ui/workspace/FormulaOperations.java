@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.Consumer;
 
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.ui.core.Input;
@@ -27,6 +28,8 @@ final class FormulaOperations extends Widget {
     private static final String[] EXAMPLES = { "y>=0", "x^2+z^2<0.16", "abs(y)<0.2", "sin(x*12)>0", "x>z" };
     private final EditorState state;
     private final TextField expression;
+    private final Input input;
+    private final FormulaGraph graph;
     private final Deque<String> undo = new ArrayDeque<>();
     private final Deque<String> redo = new ArrayDeque<>();
     private final Button back;
@@ -41,7 +44,9 @@ final class FormulaOperations extends Widget {
     private FormulaStack stack;
     private boolean typing;
 
-    FormulaOperations(EditorState state, TextField expression, Input input, TextEdit.Clipboard clipboard) {
+    FormulaOperations(EditorState state, TextField expression, Input input, TextEdit.Clipboard clipboard,
+        Consumer<FormulaStack> editBase) {
+        this.input = input;
         this.state = state;
         this.expression = expression;
         back = icon(Icon.UNDO, "Undo formula edit", () -> restore(undo, redo));
@@ -66,8 +71,14 @@ final class FormulaOperations extends Widget {
                 value -> validTest()));
         test.enter = () -> input.focus(null);
         test.help = "Test positions using x, y, z or your parameters · Choose Union, Cut or Keep to apply";
+        graph = add(new FormulaGraph(state, () -> editBase.accept(stack)));
         for (Operation op : Operation.values()) {
-            Button button = add(new Button(op.label, null, () -> change(stack.edit(selected, candidate(op)), false)));
+            Button button = add(new Button(op.label, null, () -> {
+                graph.reveal(
+                    selected < 0 ? stack.steps()
+                        .size() : selected);
+                change(stack.edit(selected, candidate(op)), false);
+            }));
             button.centerLabel = true;
             button.help = op.help;
             button.active = () -> selected >= 0 && stack.steps()
@@ -76,6 +87,15 @@ final class FormulaOperations extends Widget {
             actions[op.ordinal()] = button;
         }
         sync();
+    }
+
+    boolean showingNodes() {
+        return graph.visible;
+    }
+
+    void toggleNodes() {
+        graph.visible = !graph.visible;
+        graph.reveal(Math.max(0, selected));
     }
 
     private Button icon(Icon icon, String help, Runnable action) {
@@ -118,12 +138,14 @@ final class FormulaOperations extends Widget {
         undo.clear();
         redo.clear();
         typing = false;
+        graph.reveal(0);
         read(state.generateExpression);
     }
 
     private void read(String value) {
         source = value;
         stack = FormulaStack.read(value);
+        graph.read(stack);
         selected = -1;
         validate();
         for (Row row : rows) row.refresh();
@@ -167,8 +189,9 @@ final class FormulaOperations extends Widget {
 
     int height() {
         sync();
-        return 90 + 30 * stack.steps()
+        int count = stack.steps()
             .size();
+        return 90 + (graph.visible ? graph.height() : 30 * count);
     }
 
     void layout(int x, int y, int width) {
@@ -184,10 +207,11 @@ final class FormulaOperations extends Widget {
             int right = (width + 3) * (i + 1) / actions.length;
             actions[i].bounds = new Rect(x + left, y + 60, right - left - 3, 25);
         }
+        if (graph.visible) graph.layout(x, y + 90, width);
         while (rows.size() < stack.steps()
             .size()) rows.add(new Row(rows.size()));
         for (int i = 0; i < rows.size(); i++) rows.get(i)
-            .layout(x, y + 90 + 30 * i, width);
+            .layout(x, y + 90, width);
     }
 
     @Override
@@ -201,6 +225,7 @@ final class FormulaOperations extends Widget {
         final int index;
         final Button toggle;
         final Button edit;
+        final Button operand;
         final Button up;
         final Button down;
         final Button remove;
@@ -212,33 +237,53 @@ final class FormulaOperations extends Widget {
                 "Pause or resume this operation",
                 () -> change(stack.edit(index, step().toggle()), false));
             toggle.active = () -> step().enabled();
+            toggle.label = () -> graph.visible ? step().enabled() ? "On" : "Off" : "";
+            toggle.face = Face.SMALL;
             toggle.disabledHelp = () -> "Shorten the formula to pause this operation";
-            edit = add(new Button("", null, () -> {
+            Runnable select = () -> {
                 selected = index;
                 test.set(step().test());
                 validate();
-            }));
-            edit.label = () -> (index + 1) + "  "
-                + (step().enabled() ? "" : "Off · ")
-                + step().operation().label
-                + " · "
-                + step().test();
+                if (graph.visible) {
+                    input.focus(test);
+                    test.selectAll();
+                }
+            };
+            operand = add(new Button("", null, select));
+            operand.face = Face.SMALL;
+            operand.label = () -> step().test();
+            operand.help = "Edit this test";
+            operand.active = () -> selected == index;
+            edit = add(new Button("", null, select));
+            edit.label = () -> graph.visible ? (index + 1) + "  " + step().operation().label
+                : (index + 1) + "  "
+                    + (step().enabled() ? "" : "Off · ")
+                    + step().operation().label
+                    + " · "
+                    + step().test();
             edit.help = "Edit this test or change its operation · Applied from top to bottom";
             edit.face = Face.SMALL;
             edit.active = () -> selected == index;
-            up = icon(Icon.UP, "Move operation up", () -> change(stack.move(index, -1), false));
+            up = icon(Icon.UP, "Move operation up", () -> moveStep(-1));
             up.enabled = () -> index > 0;
-            down = icon(Icon.DOWN, "Move operation down", () -> change(stack.move(index, 1), false));
+            down = icon(Icon.DOWN, "Move operation down", () -> moveStep(1));
             down.enabled = () -> index + 1 < stack.steps()
                 .size();
             remove = icon(Icon.CLOSE, "Remove operation", () -> change(stack.edit(index, null), false));
             refresh();
         }
 
+        void moveStep(int delta) {
+            graph.reveal(index + delta);
+            change(stack.move(index, delta), false);
+        }
+
         void refresh() {
-            toggle.visible = edit.visible = up.visible = down.visible = remove.visible = index < stack.steps()
-                .size();
-            if (!toggle.visible) return;
+            if (index >= stack.steps()
+                .size()) {
+                show(false);
+                return;
+            }
             boolean fits = stack.edit(index, step().toggle())
                 .length() <= Expression.MAX_LENGTH;
             toggle.enabled = () -> fits;
@@ -250,7 +295,21 @@ final class FormulaOperations extends Widget {
                 .get(index);
         }
 
+        void show(boolean visible) {
+            toggle.visible = edit.visible = up.visible = down.visible = remove.visible = visible;
+            operand.visible = visible && graph.visible;
+        }
+
         void layout(int x, int y, int width) {
+            show(
+                index < stack.steps()
+                    .size() && (!graph.visible || graph.containsStep(index)));
+            if (!edit.visible) return;
+            if (graph.visible) {
+                graph.layoutStep(index, edit, operand, toggle, up, down, remove);
+                return;
+            }
+            y += 30 * index;
             toggle.bounds = new Rect(x, y, 25, 25);
             edit.bounds = new Rect(x + 28, y, width - 112, 25);
             up.bounds = new Rect(x + width - 81, y, 25, 25);

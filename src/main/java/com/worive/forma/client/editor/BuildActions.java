@@ -777,6 +777,7 @@ public final class BuildActions {
             return;
         }
         boolean smoothing = state.tool == Tool.SMOOTH;
+        Terrain.Profile profile = state.sculptProfile();
         submit(
             new BuildRequest.Sculpt(
                 dabs,
@@ -788,7 +789,8 @@ public final class BuildActions {
                 state.selection.disjointSnapshot(),
                 state.smoothIntent,
                 smoothing ? state.symmetry : Symmetry.OFF,
-                !smoothing && state.sculptMode.usesFalloff() ? state.sculptFalloff : Terrain.Falloff.ROUND));
+                profile == null ? Terrain.Falloff.ROUND : profile.falloff(),
+                profile == null ? Terrain.FULL_TAPER : profile.taper()));
     }
 
     public boolean canSmoothSelection() {

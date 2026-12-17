@@ -1288,6 +1288,19 @@ public final class WorkspaceTests {
                     throw new AssertionError("Waiting for compact layout");
             })
             .capture("raise-compact")
+            .click(FormaUi.label("Soft"))
+            .client("widen the level center", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                int old = state.sculptTaper;
+                int size = state.brushSize;
+                c.afterTest(() -> {
+                    state.sculptTaper = old;
+                    state.brushSize = size;
+                });
+                state.brushSize = 5;
+                state.sculptTaper = 35;
+            })
+            .capture("soft-taper")
             .click(FormaUi.label("Linear"))
             .awaitClient("linear falloff", c -> FormaUi.assertSelected(c.mainWindow(), "Linear"))
             .click(FormaUi.label("Flat"))
@@ -1405,6 +1418,75 @@ public final class WorkspaceTests {
     }
 
     @GameTest(timeoutTicks = 900)
+    public static void twistSelection(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        Cuboid tower = new Cuboid(platform.first.add(new BlockPos(0, 1, 0)), platform.last.add(new BlockPos(0, 6, 0)));
+        lookingDownAtPlatform(helper).server("striped tower", () -> {
+            helper.afterTest(() -> {
+                for (int y = 1; y <= 6; y++)
+                    for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++) helper.setBlock(x, y, z, Blocks.air);
+            });
+            for (int y = 1; y <= 6; y++) for (int x = 0; x < 5; x++)
+                for (int z = 0; z < 5; z++) helper.setBlock(x, y, z, x == 3 ? Blocks.gold_block : Blocks.stonebrick);
+        })
+            .awaitClient("tower arrives", c -> {
+                BlockPos p = tower.max;
+                if (Minecraft.getMinecraft().theWorld.getBlock(p.x - 1, p.y, p.z) != Blocks.gold_block)
+                    throw new AssertionError("Waiting for stripe");
+            })
+            .client("frame the stripe", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                var prior = state.deformExpression;
+                var mode = state.formulaMode;
+                var coords = state.coordinates;
+                boolean brush = state.formulaBrush;
+                c.afterTest(() -> {
+                    state.deformExpression = prior;
+                    state.formulaMode = mode;
+                    state.coordinates = coords;
+                    state.formulaBrush = brush;
+                });
+                state.selection.commit(tower, false);
+                camera(screen).lookAlong(-35, 24);
+                camera(screen).frame(List.of(tower), null);
+                workspace(screen).selectTool(Tool.DEFORM);
+                state.formulaBrush = false;
+                state.deformExpression = "x=x";
+            })
+            .click(FormaUi.label("Deform"))
+            .capture("tower-before")
+            .click(FormaUi.label("Twist"))
+            .awaitClient("stripe moves in preview", c -> {
+                var state = state(c.screen(EditorScreen.class));
+                if (!state.targetPreviewStatus.endsWith(" blocks in preview")
+                    || state.targetPreviewStatus.startsWith("0 ")) throw new AssertionError(state.targetPreviewStatus);
+            })
+            .capture("tower-preview")
+            .server("preview left the stripe untouched", () -> helper.assertBlockPresent(Blocks.gold_block, 3, 6, 1))
+            .key(Keyboard.KEY_RETURN, '\r')
+            .awaitServer("only the top turns a full quarter", () -> {
+                for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++) {
+                    helper.assertBlockPresent(x == 3 ? Blocks.gold_block : Blocks.stonebrick, x, 1, z);
+                    helper.assertBlockPresent(z == 3 ? Blocks.gold_block : Blocks.stonebrick, x, 6, z);
+                }
+            })
+            .awaitClient("turned stripe reaches client", c -> {
+                BlockPos p = tower.max;
+                if (Minecraft.getMinecraft().theWorld.getBlock(p.x, p.y, p.z - 1) != Blocks.gold_block)
+                    throw new AssertionError("Waiting for updated blocks");
+            })
+            .client("inspect placed tower", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.BOX))
+            .capture("tower-turned")
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo restores the vertical stripe", () -> {
+                for (int y = 1; y <= 6; y++) for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++)
+                    helper.assertBlockPresent(x == 3 ? Blocks.gold_block : Blocks.stonebrick, x, y, z);
+            })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
     public static void expressionPreviews(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);
         selectPlatform(lookingDownAtPlatform(helper), platform).client("generate bricks inside a circle", c -> {
@@ -1442,8 +1524,42 @@ public final class WorkspaceTests {
                 if (!status.equals("25 blocks in preview")) throw new AssertionError(status);
             })
             .capture("formula-union")
+            .click(FormaUi.label("Nodes"))
+            .capture("formula-nodes")
+            .click(FormaUi.label("On"))
+            .awaitClient("paused union restores the circle", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
+            })
+            .click(FormaUi.help("restore union", "Undo formula edit"))
+            .click(FormaUi.label("Nodes"))
             .click(FormaUi.help("undo union", "Undo formula edit"))
             .awaitClient("undo restores the circle", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
+            })
+            .client("preserve clipboard", c -> {
+                var clipboard = workspace(c.screen(EditorScreen.class)).input.clipboard;
+                String before = clipboard.read();
+                c.afterTest(() -> clipboard.write(before));
+            })
+            .click(FormaUi.label("Presets"))
+            .click(FormaUi.label("Copy design"))
+            .client("prepare another draft", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!java.awt.GraphicsEnvironment.isHeadless() && !workspace(screen).input.clipboard.read()
+                    .startsWith("Forma/")) throw new AssertionError("Missing design on the system clipboard");
+                state(screen).generateExpression = "x>0";
+            })
+            .click(FormaUi.label("Presets"))
+            .click(FormaUi.label("Paste design…"))
+            .capture("shared-design")
+            .client("review does not overwrite the draft", c -> {
+                if (!state(c.screen(EditorScreen.class)).generateExpression.equals("x>0"))
+                    throw new AssertionError("Premature load");
+            })
+            .click(FormaUi.label("Load preview"))
+            .awaitClient("shared circle restores the same ghost", c -> {
                 String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
                 if (!status.equals("9 blocks in preview")) throw new AssertionError(status);
             })
@@ -1471,6 +1587,13 @@ public final class WorkspaceTests {
                     throw new AssertionError("Preview changed the platform");
             })
             .capture("deform")
+            .click(FormaUi.label("Twist"))
+            .capture("deform-twist")
+            .client("return to the air sampling test", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.deformExpression.startsWith("degrees=90;")) throw new AssertionError(state.deformExpression);
+                state.deformExpression = "y += 1";
+            })
             .click(FormaUi.label("Brush"))
             .client("hold a single Deform dab", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);

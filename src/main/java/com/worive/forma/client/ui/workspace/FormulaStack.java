@@ -89,6 +89,11 @@ record FormulaStack(String prefix, String base, String suffix, List<Step> steps)
         return -1;
     }
 
+    /** Each enclosing operation contributes one opening parenthesis before the base. */
+    int baseStart() {
+        return prefix.length() + steps.size();
+    }
+
     String edit(int index, Step step) {
         List<Step> next = new ArrayList<>(steps);
         if (step == null) next.remove(index);

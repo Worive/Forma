@@ -151,7 +151,7 @@ A successful paste clears its adjustment history. With **Keep placing** or **Sta
 
 Start with a short stretch of hillside. For brush strokes, **release to apply** or press **Esc** while dragging to discard the stroke.
 
-1. In **Sculpt & Raise**, use **Lower** for the valley floor and **Raise** along the banks. Try **Round** falloff for a softer edge. Use **Terrace** for stepped slopes or **Riverbed** for a channel.
+1. In **Sculpt & Raise**, use **Lower** for the valley floor and **Raise** along the banks. Try **Soft** falloff with **Taper** at 35% for a broad, level center. At 100% the strength fades across the whole radius. **Flat** uses full strength throughout. Use **Terrace** for stepped slopes or **Riverbed** for a channel.
 2. Run **Smooth Brush** across sharp transitions. **Erode** favors cutting back protrusions. **Build up** favors filling gaps. Check both sides of narrow ridges.
 3. Use **Paint** to break up uniform surfaces. In **Vegetation**, choose **Plants** for meadow or woodland patches. For custom trees, select the ground and the air above it, then use **Scatter** with a schematic or clipboard. Density controls how often a column is tried. Spacing sets the minimum distance between centers.
 4. To reuse the landscape, **Schematics → Heightmap…** saves the top solid blocks as a PNG. East is right and south is down. Previewing an imported heightmap replaces the clipboard.
@@ -167,6 +167,12 @@ For procedural work, **Generate / Deform** can place blocks where an expression 
 For a reusable radius, choose centered coordinates and enter `radius=4; x^2 + z^2 < radius^2`. Up to three leading integer assignments from 0 to 256 become sliders. Save the expression in **Presets** to reuse it with the current material, selection and mask.
 
 To cut a vertical opening from the center of that shape, enter `x^2 + z^2 < 1` under **Add operation** and choose **Cut**. **Union** adds matching positions and **Keep** narrows the current result. Operations run from top to bottom. Pause a row to compare, or move it to change the order. The undo arrow beside the operations changes the formula draft. The complete expression, including paused rows, must fit in 256 characters.
+
+Turn on **Nodes** beside **Hollow** to follow the same operations from inputs to output. Click the base or a test to edit it. Use the arrows to page through longer designs, three operations at a time.
+
+For an existing build, select the build and some air around it. Choose **Deform** and try **Twist**. Adjust the degrees slider to turn the upper layers while keeping the base fixed. **Taper**, **Shear** and **Bend** work the same way. Zero restores the original sampling. These examples use normalized coordinates and repeat edge blocks where the source would fall outside the selection.
+
+To share a formula, choose **Presets → Copy design** and send the copied text. The recipient can use **Paste design…**, adjust named sliders and choose **Load preview** to replace the current draft. The selection, mask, materials and saved slots stay local. Loading writes no blocks. If Forma reports a local copy, the text did not reach the system clipboard.
 
 ## Schematics
 

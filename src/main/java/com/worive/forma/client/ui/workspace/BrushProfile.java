@@ -70,8 +70,14 @@ final class BrushProfile {
             : Terrain.Mode.RAISE;
         if (heights == null || !current.equals(profile)) {
             profile = current;
-            heights = Terrain
-                .reshape(area, new int[area.columns()], directionMode, profile.strength(), 0, profile.falloff());
+            heights = Terrain.reshape(
+                area,
+                new int[area.columns()],
+                directionMode,
+                profile.strength(),
+                0,
+                profile.falloff(),
+                profile.taper());
         }
         int direction = directionMode == Terrain.Mode.LOWER ? -1 : 1;
         int baseline = y + direction * 7;

@@ -857,11 +857,16 @@ public final class EditorState {
     public Terrain.Intent smoothIntent = Terrain.Intent.KEEP;
     public Terrain.Mode sculptMode = Terrain.Mode.RAISE;
     public Terrain.Falloff sculptFalloff = Terrain.Falloff.ROUND;
+    public int sculptTaper = Terrain.FULL_TAPER;
+
+    public boolean usesSculptTaper() {
+        return tool == Tool.SCULPT && sculptMode.usesFalloff() && sculptFalloff != Terrain.Falloff.FLAT;
+    }
 
     public Terrain.Profile sculptProfile() {
-        return tool == Tool.SCULPT && sculptMode.usesFalloff()
-            ? new Terrain.Profile(sculptMode, sculptStrength, sculptFalloff)
-            : null;
+        if (tool != Tool.SCULPT || !sculptMode.usesFalloff()) return null;
+        int taper = usesSculptTaper() ? sculptTaper : Terrain.FULL_TAPER;
+        return new Terrain.Profile(sculptMode, sculptStrength, sculptFalloff, taper);
     }
 
     public int sculptStrength = 3;

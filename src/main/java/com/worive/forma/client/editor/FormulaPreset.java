@@ -9,7 +9,41 @@ import com.worive.forma.common.core.Distort;
 import com.worive.forma.common.core.Expression;
 
 /** Portable operation settings. A new site supplies its own selection, mask and output palette. */
-final class FormulaPreset {
+public final class FormulaPreset {
+
+    private static final String PREFIX = "Forma/";
+    private static final int MAX_CODE = 1200;
+
+    /** Only operation settings travel. Selection, palette and world data stay at the destination. */
+    public static String share(EditorState state) {
+        if (state.tool != Tool.DEFORM || !valid(state)) throw new IllegalArgumentException("Invalid formula settings");
+        return PREFIX + capture(state);
+    }
+
+    /** Parse into a separate draft. Require the exact versioned encoding produced by share. */
+    public static EditorState preview(String code) {
+        if (code == null || code.length() > MAX_CODE) return null;
+        String token = code.trim();
+        if (!token.startsWith(PREFIX + "DEFORM|1|")) return null;
+        EditorState draft = new EditorState();
+        draft.tool(Tool.DEFORM);
+        try {
+            if (apply(
+                token.substring(PREFIX.length())
+                    .split("[|]", -1),
+                draft) && token.equals(share(draft))) return draft;
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+        return null;
+    }
+
+    public static void load(EditorState draft, EditorState state) {
+        if (state.tool != Tool.DEFORM || draft.tool != Tool.DEFORM
+            || !valid(draft)
+            || !apply(capture(draft).split("[|]", -1), state))
+            throw new IllegalArgumentException("Invalid formula settings");
+    }
 
     private FormulaPreset() {}
 

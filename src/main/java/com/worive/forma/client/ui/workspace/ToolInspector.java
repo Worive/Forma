@@ -79,6 +79,7 @@ final class ToolInspector extends Widget {
     private static final int WIDE_SCULPT = 316;
     private final Button[] sculptModes = new Button[SCULPT_MODES.length];
     private final NumberSlider sculptStrength;
+    private final NumberSlider sculptTaper;
     private final NumberSlider terraceStep;
     private final Button[] falloffs = new Button[Terrain.Falloff.values().length];
     private final Button naturalTerrain;
@@ -340,6 +341,10 @@ final class ToolInspector extends Widget {
                 BuildRequest.Sculpt.MAX_STRENGTH,
                 () -> state.sculptStrength,
                 strength -> state.sculptStrength = strength));
+        sculptTaper = add(
+            new NumberSlider(Terrain.FULL_TAPER, () -> state.sculptTaper, taper -> state.sculptTaper = taper)
+                .format(1, "%"));
+        sculptTaper.help = "Share of the brush radius that fades toward the edge. Reduce for a wider flat center";
         terraceStep = add(
             new NumberSlider(
                 2,
@@ -589,6 +594,7 @@ final class ToolInspector extends Widget {
             || brushSize.editing()
             || smoothPasses.editing()
             || sculptStrength.editing()
+            || sculptTaper.editing()
             || terraceStep.editing()
             || formula.editingText()
             || biome.editingText();
@@ -657,8 +663,9 @@ final class ToolInspector extends Widget {
             case CLIPBOARD -> placing() ? transform.contentHeight() : 89;
             case PAINT -> 89;
             case SMOOTH -> INTENT_ROW + 120;
-            case SCULPT -> sculptHeight(width) + (state.sculptMode.usesFalloff() ? 150
-                : shiftsSurface() ? 120 : state.sculptMode == Terrain.Mode.FLATTEN ? 90 : 60);
+            case SCULPT -> sculptHeight(width) + (state.usesSculptTaper() ? 180
+                : state.sculptMode.usesFalloff() ? 150
+                    : shiftsSurface() ? 120 : state.sculptMode == Terrain.Mode.FLATTEN ? 90 : 60);
             default -> 0;
         };
     }
@@ -951,6 +958,7 @@ final class ToolInspector extends Widget {
             default -> "Maximum height change in blocks";
         };
         Theme.row(falloffs, bounds, sizeY + 120, 56, sculpting && state.sculptMode.usesFalloff());
+        sculptTaper.layout(new Rect(x + 84, sizeY + 150, w - 84, 25), state.usesSculptTaper());
         terraceStep.bounds = sculptStrength.bounds = new Rect(x + 84, sizeY + 90, w - 84, 25);
         naturalTerrain.visible = smoothing
             || sculpting && (shiftsSurface() || state.sculptMode == Terrain.Mode.FLATTEN);
@@ -1094,6 +1102,7 @@ final class ToolInspector extends Widget {
                     case RIVERBED -> "Depth";
                     default -> "Height";
                 }, sculptStrength);
+                if (sculptTaper.visible) drawSlider(paint, "Taper", sculptTaper);
                 if (falloffs[0].visible) paint.label(
                     "Falloff",
                     new Rect(bounds.x, falloffs[0].bounds.y, 56, 25),
