@@ -8,7 +8,7 @@ Before editing, check `git status --short --branch` and preserve existing change
 - [Tool catalog](../docs/TOOL-CATALOG.md) for tools. Update the [player guide](../docs/PLAYER-GUIDE.md) when behavior changes.
 - [Testing](../docs/TESTING.md) for profiles and Gradle tasks. Use supported GTNH convention and RetroFuturaGradle properties or addon scripts and mapped Minecraft 1.7.10 APIs.
 
-Implement Forma independently. Research other editors through public documentation, videos and written observations. Exclude their source code, binaries and assets.
+Implement Forma independently. When researching other editors, exclude their binaries and assets.
 
 ## Longer tasks
 

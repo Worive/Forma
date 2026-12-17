@@ -171,8 +171,8 @@ final class ToolInspector extends Widget {
                 case TOP -> "Fill the top layer of each box";
                 case BOTTOM -> "Fill the bottom layer of each box";
                 case CENTER -> "Fill the middle block, or two per axis on an even span, of each box";
-                case OVERLAY -> "Fill the block above the highest non-air block of each column";
-                case NEAREST -> "Fill selected air from the nearest adjoining material";
+                case OVERLAY -> "Place one layer above the surface, even under liquids";
+                case NEAREST -> "Fill air and liquids from the nearest adjoining material";
             };
             fillModes[mode.ordinal()] = button;
         }
@@ -843,7 +843,7 @@ final class ToolInspector extends Widget {
         if (showMask && state.globalMask.active())
             return prefix + (state.usesMask() ? "Mask · " + state.globalMask.label()
                 : state.mask() == null ? "Mask ignored" : "Reserved areas protected");
-        if (state.fillingNearest()) return prefix + "Air → nearest material";
+        if (state.fillingNearest()) return prefix + "Air and liquids → nearest material";
         String output = state.pairOutputs() ? "Paired"
             : state.usesFillMix() ? state.patternMode.label : state.material.name;
         String source = fillMode() == Mode.VOLUME ? "Selection" : fillMode().title;

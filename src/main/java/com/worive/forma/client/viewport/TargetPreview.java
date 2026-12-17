@@ -33,6 +33,7 @@ import com.worive.forma.common.core.LiquidColumn;
 import com.worive.forma.common.core.SelectionBoundary;
 import com.worive.forma.common.core.Terrain;
 import com.worive.forma.common.world.BlockOrientation;
+import com.worive.forma.common.world.FillCells;
 import com.worive.forma.common.world.PaintSurface;
 import com.worive.forma.common.world.TerrainColumns;
 import com.worive.forma.common.world.WorldMask;
@@ -276,7 +277,7 @@ final class TargetPreview {
             if (nearest != null) nearest.seed(cell);
             else if (request.mode() == BuildRequest.Fill.Mode.OVERLAY) {
                 if (read(cell) != null) {
-                    int y = SelectionBoundary.overlayY(fillBox, cy -> !world.isAirBlock(cell.x, cy, cell.z));
+                    int y = FillCells.overlayY(world, fillBox, cell);
                     if (y >= 0) output(request, new BlockPos(cell.x, y, cell.z));
                 }
             } else if (switch (request.mode()) {
@@ -325,14 +326,16 @@ final class TargetPreview {
         final ArrayDeque<Step> queue = new ArrayDeque<>();
 
         void seed(BlockPos pos) {
-            if (read(pos) == null || !world.isAirBlock(pos.x, pos.y, pos.z)) return;
+            if (!inWorld(pos)) return;
+            BlockVariant before = read(pos);
+            if (before == null || !FillCells.open(world, pos, lastBlock) || lastBlock.hasTileEntity(before.metadata()))
+                return;
             for (BlockPos offset : SIDES) {
                 BlockPos n = pos.add(offset);
                 if (!inWorld(n)) continue;
                 BlockVariant source = read(n);
-                if (source != null && !world.isAirBlock(n.x, n.y, n.z)
-                    && !world.getBlock(n.x, n.y, n.z)
-                        .hasTileEntity(source.metadata())) {
+                if (source != null && !FillCells.open(world, n, lastBlock)
+                    && !lastBlock.hasTileEntity(source.metadata())) {
                     queue.add(new Step(pos, source));
                     return;
                 }
@@ -342,7 +345,8 @@ final class TargetPreview {
 
         void spread() {
             Step step = queue.remove();
-            add(step.pos(), AIR, step.source());
+            BlockVariant before = read(step.pos());
+            if (before != null) add(step.pos(), before, step.source());
             for (BlockPos offset : SIDES) {
                 BlockPos next = step.pos()
                     .add(offset);

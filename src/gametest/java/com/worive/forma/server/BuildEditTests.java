@@ -1019,6 +1019,75 @@ public final class BuildEditTests {
     }
 
     @GameTest(timeoutTicks = 300)
+    public static void raiseAndFlattenThroughWaterAndUndoAtShore(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        edits.setBox(0, 1, 0, 4, 1, 4, Blocks.stone);
+        helper.setBlock(3, 1, 2, Blocks.bedrock);
+        // Avoid neighbor updates turning still water into flowing water during setup.
+        for (int x = 2; x <= 4; x++) for (int y = 2; y <= 4; y++) for (int z = 0; z <= 4; z++) {
+            BlockPos pos = edits.pos(x, y, z);
+            Block water = x == 2 && y == 2 && z == 2 ? Blocks.flowing_water : Blocks.water;
+            edits.world.setBlock(pos.x, pos.y, pos.z, water, 0, 2);
+        }
+        for (Terrain.Mode mode : List.of(Terrain.Mode.RAISE, Terrain.Mode.FLATTEN)) {
+            int target = mode == Terrain.Mode.FLATTEN ? 3 : 1;
+            edits.start(
+                new BuildRequest.Sculpt(
+                    List.of(edits.pos(1, target, 2)),
+                    5,
+                    Brush.Footprint.CUBE,
+                    mode,
+                    2,
+                    true,
+                    List.of(),
+                    Terrain.Intent.KEEP,
+                    Symmetry.OFF,
+                    Terrain.Falloff.FLAT));
+            edits.finishNow();
+            helper.assertEquals(BuildResult.Outcome.COMPLETED, edits.result.outcome(), edits.result.message());
+            edits.assertBox(0, 2, 0, 2, 3, 4, Blocks.stone);
+            helper.assertBlockPresent(Blocks.water, 3, 2, 2);
+            edits.assertBox(2, 4, 0, 4, 4, 4, Blocks.water);
+            edits.assertBox(4, 2, 0, 4, 3, 4, Blocks.water);
+            edits.start(new BuildRequest.Navigate(0));
+            edits.finishNow();
+            edits.assertBox(0, 2, 0, 1, 3, 4, Blocks.air);
+            edits.assertBox(2, 3, 0, 3, 4, 4, Blocks.water);
+            helper.assertBlockPresent(Blocks.flowing_water, 2, 2, 2);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
+    public static void overlayAndNearestFillUnderwater(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        helper.setBlock(2, 1, 2, Blocks.stone);
+        BlockPos bottom = edits.pos(2, 2, 2);
+        edits.world.setBlock(bottom.x, bottom.y, bottom.z, Blocks.water, 0, 2);
+        edits.world.setBlock(bottom.x, bottom.y + 1, bottom.z, Blocks.flowing_water, 3, 2);
+        List<Cuboid> column = List.of(edits.box(2, 1, 2, 2, 4, 2));
+        for (BuildRequest.Fill.Mode mode : List.of(BuildRequest.Fill.Mode.OVERLAY, BuildRequest.Fill.Mode.NEAREST)) {
+            edits.start(new BuildRequest.Fill(column, GLASS, mode));
+            edits.finishNow();
+            helper.assertEquals(BuildResult.Outcome.COMPLETED, edits.result.outcome(), edits.result.message());
+            if (mode == BuildRequest.Fill.Mode.OVERLAY) {
+                helper.assertBlockPresent(Blocks.glass, 2, 2, 2);
+                helper.assertBlockPresent(Blocks.flowing_water, 2, 3, 2);
+                helper.assertBlockPresent(Blocks.air, 2, 4, 2);
+            } else {
+                edits.assertBox(2, 1, 2, 2, 4, 2, Blocks.stone);
+            }
+            edits.start(new BuildRequest.Navigate(0));
+            edits.finishNow();
+            helper.assertBlockPresent(Blocks.water, 2, 2, 2);
+            helper.assertBlockPresent(Blocks.flowing_water, 2, 3, 2);
+            helper.assertEquals(3, edits.world.getBlockMetadata(bottom.x, bottom.y + 1, bottom.z), "water level");
+            helper.assertBlockPresent(Blocks.air, 2, 4, 2);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
     public static void meadowMatchesPlantPreviewAndUndoKeepsTheSoil(GameTestHelper helper) {
         Edits edits = new Edits(helper);
         edits.setBox(0, 1, 0, 4, 1, 4, Blocks.grass);

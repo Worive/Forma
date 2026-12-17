@@ -64,7 +64,7 @@ final class MaterialPalette extends Widget {
     private final TextField search;
     private final PaletteGrid grid;
     private final MaterialSetList setList;
-    private final Button colorsTab, sample;
+    private final Button matchColor, sample;
     private final TextField color;
     private boolean colors;
     private final ColorFilters filters;
@@ -73,8 +73,8 @@ final class MaterialPalette extends Widget {
     final RecolorBrowser recolor;
     private final ColorControls controls;
     private final Button group;
-    private final Button blocksTab;
-    private final Button setsTab;
+    private final Button backToBlocks;
+    private final Button savedSets;
     private final Runnable openPicker;
     private final Runnable onPick;
     private final List<Material> recent = new ArrayList<>();
@@ -123,14 +123,12 @@ final class MaterialPalette extends Widget {
         add(grid);
         group = add(grid.groupButton());
         setList = add(new MaterialSetList(sets, this::resolve, this::validDesignMaterial, clipboard, toasts, onPick));
-        colorsTab = add(new Button("Color", null, () -> {
+        matchColor = add(new Button("Color", null, () -> {
             colors = true;
             showSets = false;
             sampleColor();
             input.focus(colorField());
         }));
-        colorsTab.centerLabel = true;
-        colorsTab.active = () -> colors;
         color = add(
             new TextField(
                 new TextEdit("", 32, v -> true, clipboard),
@@ -172,17 +170,21 @@ final class MaterialPalette extends Widget {
         sample.centerLabel = true;
         sample.face = Face.SMALL;
         sample.padding = 3;
-        blocksTab = add(new Button("Blocks", null, () -> {
+        backToBlocks = add(new Button("Blocks", Icon.CUBE, () -> {
             showSets = colors = false;
             grid.filter(search.value());
             focusSearch();
         }));
-        blocksTab.active = () -> !showSets && !colors;
-        blocksTab.centerLabel = true;
-        setsTab = add(new Button("Sets", null, this::showSets));
-        setsTab.active = () -> showSets;
-        setsTab.centerLabel = true;
-        setsTab.help = "Saved materials and weighted mixes";
+        savedSets = add(new Button("Sets", null, this::showSets));
+        for (Button action : List.of(matchColor, savedSets, backToBlocks)) {
+            action.centerLabel = true;
+            action.padding = 4;
+            action.face = Face.SMALL;
+        }
+        backToBlocks.quiet = true;
+        matchColor.help = "Find blocks by color and pattern";
+        backToBlocks.help = "Return to block search";
+        savedSets.help = "Saved materials and weighted mixes";
         for (int i = 0; i < recentTiles.length; i++) {
             int index = i;
             Button tile = add(new Button("", null, () -> chosen(recent.get(index))));
@@ -290,42 +292,59 @@ final class MaterialPalette extends Widget {
 
     void layout(Rect area) {
         bounds = area;
-        setsTab.bounds = new Rect(area.right() - 30 - 70, area.y - 2, 70, 24);
-        blocksTab.bounds = new Rect(setsTab.bounds.x - 72, area.y - 2, 70, 24);
-        colorsTab.bounds = new Rect(blocksTab.bounds.x - 68, area.y - 2, 66, 24);
+        backToBlocks.visible = colors || showSets;
+        matchColor.visible = savedSets.visible = !backToBlocks.visible;
+        int right = area.right() - 30;
+        boolean inline = area.width >= 460;
+        int toolsRight = inline ? area.right() : right;
+        int toolsY = inline ? area.y + 26 : area.y - 2;
+        int toolsHeight = inline ? 30 : 24;
+        savedSets.bounds = new Rect(toolsRight - 54, toolsY, 54, toolsHeight);
+        matchColor.bounds = new Rect(toolsRight - 118, toolsY, 60, toolsHeight);
+        backToBlocks.bounds = new Rect(right - 78, area.y - 2, 78, 24);
+
+        boolean wide = colors && area.width >= 620;
+        int panel = wide ? (area.width - 16) / 2 : area.width;
+        int panelRight = area.x + panel;
         grid.visible = !showSets;
         search.visible = !showSets && !colors;
         color.visible = sample.visible = filters.visible = colors;
-        color.bounds = new Rect(area.x + 30, area.y + 26, area.width - 124, 30);
-        sample.bounds = new Rect(area.right() - 90, area.y + 26, 90, 30);
+        color.bounds = new Rect(area.x + 30, area.y + 26, panel - 124, 30);
+        sample.bounds = new Rect(panelRight - 90, area.y + 26, 90, 30);
         generate.visible = colors && output && state.tool == Tool.FILL && !state.fillingNearest()
             && state.selection.count() > 1 && current.get() != null && current.get().sample != null
             && MaterialColors.parse(color.value()) != null && area.height >= 310;
-        generate.bounds = new Rect(area.right() - 112, area.y + 26, 112, 30);
+        generate.bounds = new Rect(panelRight - 112, area.y + 26, 112, 30);
         if (generate.visible) {
-            sample.bounds = new Rect(area.right() - 182, area.y + 26, 66, 30);
-            color.bounds = new Rect(area.x + 30, area.y + 26, area.width - 216, 30);
+            sample.bounds = new Rect(panelRight - 182, area.y + 26, 66, 30);
+            color.bounds = new Rect(area.x + 30, area.y + 26, panel - 216, 30);
         }
         grid.colorTiles = colors;
-        boolean compact = !colors || area.height < (filters.expanded() ? 425 : 310);
-        int start = controls.layout(area.x, area.y + 60, area.width, compact) - area.y;
+        // Leave at least one row of matches below the controls when the window is shortened.
+        int fullHeight = wide ? 310 : filters.expanded() ? 438 : 370;
+        boolean compact = !colors || area.height < fullHeight;
+        int start = controls.layout(area.x, area.y + 60, panel, compact) - area.y;
         setList.visible = showSets;
         group.visible = search.visible;
-        group.bounds = new Rect(area.right() - 60, area.y + 26, 60, 30);
-        search.bounds = new Rect(area.x, area.y + 26, area.width - 64, 30);
+        int groupRight = inline ? matchColor.bounds.x - 4 : area.right();
+        group.bounds = new Rect(groupRight - 60, area.y + 26, 60, 30);
+        search.bounds = new Rect(area.x, area.y + 26, group.bounds.x - area.x - 4, 30);
         refreshRecent();
         int gridTop = !colors && browse != null && recent.isEmpty() ? 91 : 123;
         if (colors) {
             Material source = current.get();
-            gridTop = filters.layout(
-                area.x,
-                area.y + start,
-                area.width,
-                area.height - start - 80,
+            int filterX = wide ? panelRight + 16 : area.x;
+            int filterTop = wide ? 26 : start;
+            int filterBottom = filters.layout(
+                filterX,
+                area.y + filterTop,
+                area.right() - filterX,
+                area.height - filterTop - 80,
                 source != null && source.sample != null,
-                state.tool == Tool.RECOLOR) - area.y + 33;
+                state.tool == Tool.RECOLOR);
+            gridTop = Math.max(start, filterBottom - area.y) + 33;
         }
-        grid.bounds = new Rect(area.x, area.y + gridTop, area.width, Math.max(0, area.height - gridTop));
+        grid.bounds = new Rect(area.x, area.y + gridTop, area.width, area.height - gridTop);
         setList.layout(new Rect(area.x, area.y + 28, area.width, Math.max(0, area.height - 28)));
         for (int i = 0; i < recentTiles.length; i++) {
             Button tile = recentTiles[i];
@@ -338,12 +357,19 @@ final class MaterialPalette extends Widget {
         }
     }
 
+    Rect titleBounds() {
+        int end = backToBlocks.visible ? backToBlocks.bounds.x
+            : matchColor.bounds.y < bounds.y ? matchColor.bounds.x : bounds.right() - 30;
+        return new Rect(bounds.x, bounds.y - 2, end - bounds.x - 4, 24);
+    }
+
     @Override
     protected void draw(Paint paint, Input input) {
+        Rect header = titleBounds();
         Material preview = browse == null ? null : browse.shown;
         paint.label(
             preview == null ? title : "Preview",
-            new Rect(bounds.x, bounds.y - 2, Math.max(0, bounds.width - 248), 24),
+            new Rect(header.x + 16, header.y, header.width - 16, header.height),
             Theme.TEXT,
             Face.DIALOG_TITLE,
             Align.LEFT);
@@ -373,8 +399,8 @@ final class MaterialPalette extends Widget {
         Material selected = preview != null ? preview : suggesting ? grid.candidate() : current.get();
         grid.detailed = null;
         if (selected != null) {
-            paint.image(selected.icon, new Rect(bounds.x, top, 22, 22));
-            int nameX = bounds.x + 28;
+            paint.image(selected.icon, new Rect(grid.bounds.x, top, 22, 22));
+            int nameX = grid.bounds.x + 28;
             boolean nameFits = paint.label(
                 selected.name,
                 new Rect(nameX, top - 4, countX - nameX - 8, 17),

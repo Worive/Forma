@@ -13,7 +13,7 @@ import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
 import com.worive.forma.client.ui.widget.Theme;
 
-/** The sidebar and the floating Color tab use the same controls. Keep the results visible while editing rules. */
+/** The sidebar and the floating color picker use the same controls. Keep the results visible while editing rules. */
 final class ColorFilters extends Widget {
 
     private static final int INCLUDE = 0xff70d59d;

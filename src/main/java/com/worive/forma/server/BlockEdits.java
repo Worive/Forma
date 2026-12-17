@@ -76,6 +76,7 @@ import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.Symmetry;
 import com.worive.forma.common.core.Terrain;
 import com.worive.forma.common.world.BlockOrientation;
+import com.worive.forma.common.world.FillCells;
 import com.worive.forma.common.world.GregTechOrientation;
 import com.worive.forma.common.world.PaintSurface;
 import com.worive.forma.common.world.PartMaterials;
@@ -233,7 +234,7 @@ public final class BlockEdits {
             true);
     }
 
-    /** Plans the cell above the highest non-air block of each column of a box, when it is still inside the box. */
+    /** Place one layer on the surface within each selected column, including underwater. */
     private static void overlay(EditJob job, WorldServer world, Placement placement, Function<BlockPos, State> output,
         Cuboid box) {
         Cuboid footprint = new Cuboid(
@@ -244,9 +245,7 @@ public final class BlockEdits {
                 job.finish("Selection includes unloaded chunks");
                 return;
             }
-            int y = SelectionBoundary.overlayY(
-                box,
-                cy -> !read(world, new BlockPos(column.x, cy, column.z)).block.isAir(world, column.x, cy, column.z));
+            int y = FillCells.overlayY(world, box, column);
             if (y < 0) return;
             BlockPos pos = new BlockPos(column.x, y, column.z);
             State before = read(world, pos);
@@ -281,19 +280,19 @@ public final class BlockEdits {
                 return;
             }
             State before = read(world, pos);
-            if (!before.block.isAir(world, pos.x, pos.y, pos.z)) return;
+            if (!FillCells.open(world, pos, before.block) || hasTile(before)) return;
             for (BlockPos offset : ADJACENT) {
                 BlockPos neighbor = pos.add(offset);
                 if (!inBounds(world, neighbor) || !loaded(world, neighbor)) continue;
                 State source = read(world, neighbor);
-                if (validPlacementMaterial(source) && !source.block.isAir(world, neighbor.x, neighbor.y, neighbor.z)) {
+                if (validPlacementMaterial(source) && !FillCells.open(world, neighbor, source.block)) {
                     frontier.addLast(new Change(pos, before, source));
                     return;
                 }
             }
             unassigned.put(pos, before);
         });
-        // All distance-one cells are queued first. Each subsequent step spreads one layer through selected air.
+        // Queue distance-one cells first, then spread through selected air and liquids one layer at a time.
         job.drain(frontier, change -> {
             placement.planned.add(change);
             for (BlockPos offset : ADJACENT) {
@@ -302,7 +301,7 @@ public final class BlockEdits {
                 if (before != null) frontier.addLast(new Change(neighbor, before, change.after));
             }
         });
-        placement.apply("No selected air reaches a supported material", true);
+        placement.apply("No selected air or liquid reaches a supported material", true);
     }
 
     private void recolor(EditJob job, WorldServer world, BuildRequest.Recolor request) {

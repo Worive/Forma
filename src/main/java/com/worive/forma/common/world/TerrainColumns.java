@@ -45,7 +45,7 @@ public final class TerrainColumns {
         for (int y = top; y >= bottom; y--) {
             Block block = world.getBlock(x, y, z);
             if (block.getMaterial()
-                .isLiquid()) return Terrain.NONE;
+                .isLiquid()) continue;
             if (!block.isOpaqueCube() || naturalOnly && !natural(block)) continue;
             return y <= high && !block.hasTileEntity(world.getBlockMetadata(x, y, z)) ? y : Terrain.NONE;
         }
@@ -66,7 +66,7 @@ public final class TerrainColumns {
             Block cell = world.getBlock(x, y, z);
             if (cell == Blocks.air) continue;
             if (cell.hasTileEntity(world.getBlockMetadata(x, y, z)) || cell == Blocks.bedrock
-                || cell.getMaterial()
+                || next < height && cell.getMaterial()
                     .isLiquid()
                 || naturalOnly && cell.isOpaqueCube() && !natural(cell)) return;
         }

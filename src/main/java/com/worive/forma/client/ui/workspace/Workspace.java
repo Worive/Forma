@@ -418,6 +418,7 @@ public final class Workspace {
     private final SelectionBlocks selectionBlocks;
     private Rect blockRows = Rect.EMPTY;
     private final Widget pickerMenu = popup();
+    private final PickerFrame pickerFrame;
     private final Button weatherButton;
     private final Button closeWorld;
     private final Toasts toasts = new Toasts();
@@ -603,6 +604,7 @@ public final class Workspace {
         after.active = () -> !state.original && !state.fillDifferences;
         before.centerLabel = after.centerLabel = true;
         before.help = "Show the original building. Hold the comparison key for a temporary look.";
+        pickerFrame = new PickerFrame(pickerMenu);
         closePicker = action(pickerMenu, "", Icon.CLOSE, "Close block picker", input::closePopup);
         schematicBrowser = new SchematicBrowser(
             host,
@@ -2807,11 +2809,12 @@ public final class Workspace {
         confirmReview.bounds = new Rect(review.bounds.right() - 132, review.bounds.bottom() - 44, 120, 32);
         cancelReview.bounds = new Rect(confirmReview.bounds.x - 108, confirmReview.bounds.y, 100, 32);
         int below = utilities.bounds.bottom() + GAP;
-        int pickerWidth = Math.min(560, width - 2 * margin);
-        int pickerHeight = Math.min(452, height - 2 * below);
+        int pickerWidth = Math.min(clamp(width * 4 / 5, 560, 960), width - 2 * margin);
+        int pickerHeight = Math.min(680, height - 2 * below);
         int pickerX = (width - pickerWidth) / 2;
         int pickerY = (height - pickerHeight) / 2;
-        if (input.popupOpen(pickerMenu) && palette.browsingOutput()) {
+        boolean browsing = input.popupOpen(pickerMenu) && palette.browsingOutput();
+        if (browsing) {
             // Cover the committed action and count while the world shows a provisional material.
             int space = width < 900 && sidebar.visible ? sidebar.bounds.width - 2 * margin
                 : width - margin - (view.x + view.width * 3 / 4);
@@ -2820,10 +2823,12 @@ public final class Workspace {
             pickerX = width - margin - pickerWidth;
             pickerY = height - BAR_HEIGHT - GAP - pickerHeight;
         }
-        pickerMenu.bounds = new Rect(pickerX, pickerY, pickerWidth, pickerHeight);
+        Rect initial = new Rect(pickerX, pickerY, pickerWidth, pickerHeight);
+        pickerMenu.bounds = pickerFrame.layout(docks.layout, root.bounds, initial, browsing);
         Rect picker = pickerMenu.bounds;
-        closePicker.bounds = new Rect(picker.right() - 34, picker.y + 6, 26, 24);
+        closePicker.bounds = new Rect(picker.right() - 34, picker.y + 8, 26, 24);
         palette.layout(new Rect(picker.x + 12, picker.y + 12, picker.width - 24, picker.height - 24));
+        pickerFrame.title(palette.titleBounds());
         int worldWidth = sidebar.visible ? sidebar.bounds.width : Math.min(356, width - 2 * margin);
         int available = sidebar.visible ? sidebar.bounds.height : height - below - margin;
         int worldHeight = worldProperties.contentHeight(worldWidth - 24, available - 45);

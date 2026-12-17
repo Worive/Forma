@@ -2400,7 +2400,10 @@ public final class WorkspaceTests {
         ClientScenario scenario = FormaUi.openWithoutSelection(ClientTest.scenario(helper))
             .client("set output to stone bricks", WorkspaceTests::armChips)
             .click(FILL_OUTPUT)
-            .capture("picker-initial");
+            .capture("picker-initial")
+            .click(FormaUi.label("Color"));
+        type(scenario, "7a7a7a").capture("picker-color")
+            .click(FormaUi.label("Blocks"));
         type(scenario, "stonebrick").key(Keyboard.KEY_TAB, '\0')
             .key(Keyboard.KEY_HOME, '\0')
             .capture("picker-focus")

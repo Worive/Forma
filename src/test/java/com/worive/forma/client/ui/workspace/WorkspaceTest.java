@@ -1606,6 +1606,68 @@ public class WorkspaceTest {
     }
 
     @Test
+    public void pickerMovesResizesAndStaysReachableAfterScreenChanges() {
+        workspace.selectTool(Tool.FILL);
+        workspace.layout(1280, 720);
+        clickControl(workspace, help("Choose a block from the palette"), 0);
+        workspace.layout(1280, 720);
+        Widget picker = workspace.input.clickable();
+        Rect start = picker.bounds;
+        dragPicker(start.x + 40, start.y + 20, -60, -15);
+        Rect moved = picker.bounds;
+        assertEquals(start.x - 60, moved.x);
+        assertEquals(start.y - 15, moved.y);
+        dragPicker(moved.right() - 4, moved.bottom() - 4, -180, -80);
+        Rect resized = picker.bounds;
+        assertEquals(start.width - 180, resized.width);
+        assertEquals(start.height - 80, resized.height);
+        dragPicker(resized.x + 2, resized.y + 100, 25, 0);
+        assertEquals(resized.right(), picker.bounds.right());
+        assertEquals(resized.x + 25, picker.bounds.x);
+        Rect saved = picker.bounds;
+        workspace.input.closePopup();
+        workspace.saveInterface();
+        Workspace reopened = withLayout(WorkspaceLayout.decode(preferences.layout(0), 7));
+        reopened.selectTool(Tool.FILL);
+        reopened.layout(1280, 720);
+        clickControl(reopened, help("Choose a block from the palette"), 0);
+        reopened.layout(1280, 720);
+        Rect restored = reopened.input.clickable().bounds;
+        assertEquals(saved.x, restored.x);
+        assertEquals(saved.y, restored.y);
+        assertEquals(saved.width, restored.width);
+        assertEquals(saved.height, restored.height);
+        reopened.input.closePopup();
+        workspace.layout(1280, 720);
+        clickControl(workspace, help("Choose a block from the palette"), 0);
+        workspace.layout(600, 400);
+        assertTrue(picker.bounds.right() <= 600 && picker.bounds.bottom() <= 400);
+        workspace.layout(1280, 720);
+        assertEquals(saved.x, picker.bounds.x);
+        assertEquals(saved.y, picker.bounds.y);
+        assertEquals(saved.width, picker.bounds.width);
+        assertEquals(saved.height, picker.bounds.height);
+        dragPicker(saved.x + 40, saved.y + 20, -2000, -2000);
+        assertEquals(0, picker.bounds.x);
+        assertEquals(0, picker.bounds.y);
+        dragPicker(picker.bounds.right() - 3, picker.bounds.bottom() - 3, -2000, -2000);
+        clickControl(workspace, label("Color"), 0);
+        workspace.layout(1280, 720);
+        assertTrue(controls(workspace, PaletteGrid.class::isInstance).get(0).height >= 46);
+        clickControl(workspace, help("Close block picker"), 0);
+        assertFalse(workspace.input.popupOpen());
+    }
+
+    private void dragPicker(int x, int y, int dx, int dy) {
+        workspace.input.down(x, y, 0);
+        workspace.input.move(x + dx, y + dy);
+        workspace.layout(1280, 720);
+        workspace.input.up(x + dx, y + dy, 0);
+        workspace.layout(1280, 720);
+        assertTrue(workspace.input.popupOpen());
+    }
+
+    @Test
     public void toolMaterialPickerFocusesSearchAndReturnsToTheToolAfterAChoice() {
         workspace.selectTool(Tool.FILL);
         workspace.layout(1280, 720);
@@ -1613,7 +1675,7 @@ public class WorkspaceTest {
         assertTrue(workspace.input.popupOpen());
         assertTrue(workspace.editingText());
 
-        click(380, 279);
+        clickPickerBlock(0, false);
         assertSame(material, state.material);
         assertFalse(workspace.input.popupOpen());
         assertFalse(workspace.editingText());
@@ -2204,7 +2266,7 @@ public class WorkspaceTest {
         assertEquals(1, controls(workspace, label("Replace nearby").and(help("Add a block to match"))).size());
         clickControl(workspace, label("Add block"), 0);
         assertTrue(workspace.editingText());
-        click(380, 279);
+        clickPickerBlock(0, false);
         workspace.layout(1280, 720);
         assertSame(material, state.replaceSources.get(0).material);
         assertSame(bricks, state.material);
@@ -2352,7 +2414,7 @@ public class WorkspaceTest {
         workspace.layout(1280, 720);
         clickControl(workspace, label("Add block"), 0);
         assertTrue(workspace.editingText());
-        click(380, 279);
+        clickPickerBlock(0, false);
         assertSame(material, state.replaceSources.get(0).material);
         assertSame(output, state.material);
         assertFalse(workspace.input.popupOpen());
@@ -2371,8 +2433,7 @@ public class WorkspaceTest {
 
         clickControl(workspace, label("Add block"), 0);
         assertTrue(workspace.editingText());
-        workspace.input.down(380, 279, 0);
-        workspace.input.up(380, 279, 0, true);
+        clickPickerBlock(0, true);
         assertTrue(workspace.input.popupOpen());
         workspace.dismissInput();
         workspace.layout(1280, 720);
@@ -2404,7 +2465,7 @@ public class WorkspaceTest {
 
         clickControl(workspace, help("Change this block variant and keep its weight"), 1);
         assertTrue(workspace.editingText());
-        click(426, 279);
+        clickPickerBlock(1, false);
         assertSame(mossy, state.fillMix.get(1).material);
         assertEquals(3, state.fillMix.get(1).weight);
 
@@ -3364,9 +3425,13 @@ public class WorkspaceTest {
         pack.selectTool(Tool.FILL);
         pack.layout(1280, 720);
         clickControl(pack, help("Choose a block from the palette"), 0);
-        clickOn(pack, 840, 155);
-        clickOn(pack, 600, 190);
-        clickOn(pack, 450, 525);
+        pack.layout(1280, 720);
+        clickControl(pack, label("Sets"), 0);
+        pack.layout(1280, 720);
+        Rect list = controls(pack, MaterialSetList.class::isInstance).get(0);
+        pack.input.down(list.x + 10, list.y + 10, 0);
+        pack.input.up(list.x + 10, list.y + 10, 0);
+        clickControl(pack, label("Load"), 0);
 
         assertSame(material, state.material);
         assertFalse(pack.input.popupOpen());
@@ -3377,10 +3442,12 @@ public class WorkspaceTest {
                 .size());
     }
 
-    private void clickOn(Workspace target, int x, int y) {
-        target.layout(1280, 720);
-        target.input.down(x, y, 0);
-        target.input.up(x, y, 0);
+    private void clickPickerBlock(int column, boolean shift) {
+        workspace.layout(1280, 720);
+        Rect grid = controls(workspace, PaletteGrid.class::isInstance).get(0);
+        int x = grid.x + 10 + column * 46;
+        workspace.input.down(x, grid.y + 10, 0);
+        workspace.input.up(x, grid.y + 10, 0, shift);
     }
 
     private void click(int x, int y) {

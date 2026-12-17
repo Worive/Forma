@@ -258,11 +258,27 @@ public class WorkspaceLayoutTest {
     }
 
     @Test
+    public void olderLayoutsKeepTheirSettingsAndStartWithAutomaticPickerPlacement() {
+        WorkspaceLayout saved = new WorkspaceLayout(7);
+        saved.inspector = 410;
+        String encoded = saved.encode();
+        String legacy = "v1" + encoded.substring(2, encoded.length() - ",0,0,0,0,0,0,0,0".length());
+        WorkspaceLayout restored = WorkspaceLayout.decode(legacy, 7);
+        assertEquals(410, restored.inspector);
+        assertNull(restored.picker);
+        assertNull(restored.previewPicker);
+        assertNull(WorkspaceLayout.decode(encoded + ",0", 7));
+        assertNull(WorkspaceLayout.decode(encoded.substring(0, encoded.length() - 1) + "-1", 7));
+    }
+
+    @Test
     public void restoringCurrentLayoutKeepsIndependentSlotsAndManualCollapse() {
         WorkspaceLayout saved = new WorkspaceLayout(7);
         saved.mode = "GRID";
         saved.collapsed = true;
         saved.inspector = 392;
+        saved.picker = new Rect(80, 120, 640, 500);
+        saved.previewPicker = new Rect(900, 20, 380, 420);
         saved.visible.add(Resource.MASK);
         String[][] disk = { null };
         prefs.layouts(new String[0], values -> disk[0] = values);

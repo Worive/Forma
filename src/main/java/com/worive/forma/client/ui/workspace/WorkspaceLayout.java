@@ -41,6 +41,7 @@ final class WorkspaceLayout {
     final Map<Resource, Integer> weights = new EnumMap<>(Resource.class);
     final int[] heights;
     int left = 284, right = 284;
+    Rect picker, previewPicker;
     Rect floating = new Rect(0, 0, 300, 340);
     int inspector = 356, sections = 7, resized = -1, recolorWidth;
     boolean showInspector = true, collapsed;
@@ -139,7 +140,7 @@ final class WorkspaceLayout {
 
     String encode() {
         StringJoiner out = new StringJoiner(",");
-        out.add("v1")
+        out.add("v2")
             .add(mode)
             .add(collapsed ? "1" : "0")
             .add(showInspector ? "1" : "0");
@@ -156,14 +157,33 @@ final class WorkspaceLayout {
                     weights.get(key)
                         .toString());
         }
+        appendPicker(out, picker);
+        appendPicker(out, previewPicker);
         return out.toString();
+    }
+
+    private static void appendPicker(StringJoiner out, Rect bounds) {
+        Rect r = bounds == null ? Rect.EMPTY : bounds;
+        for (int n : new int[] { r.x, r.y, r.width, r.height }) out.add(Integer.toString(n));
+    }
+
+    private static Rect readPicker(List<String> fields, int i) {
+        int x = number(fields.get(i), 0, 65535);
+        int y = number(fields.get(i + 1), 0, 65535);
+        int width = number(fields.get(i + 2), 0, 65535);
+        int height = number(fields.get(i + 3), 0, 65535);
+        if (x == 0 && y == 0 && width == 0 && height == 0) return null;
+        if (width == 0 || height == 0) throw new IllegalArgumentException();
+        return new Rect(x, y, width, height);
     }
 
     /** Reject an entire malformed slot before changing any live widgets. */
     static WorkspaceLayout decode(String value, int sectionCount) {
-        if (!value.startsWith("v1,") || value.length() > 1024) return null;
+        boolean hasPickers = value.startsWith("v2,");
+        if ((!hasPickers && !value.startsWith("v1,")) || value.length() > 1024) return null;
         List<String> fields = List.of(value.split(",", -1));
-        if (fields.size() != 14 + sectionCount + 4 * Resource.values().length || !MODES.contains(fields.get(1)))
+        int end = 14 + sectionCount + 4 * Resource.values().length;
+        if (fields.size() != end + (hasPickers ? 8 : 0) || !MODES.contains(fields.get(1)))
             return null;
         WorkspaceLayout layout = new WorkspaceLayout(sectionCount);
         try {
@@ -185,7 +205,7 @@ final class WorkspaceLayout {
             for (int j = 0; j < sectionCount; j++) layout.heights[j] = number(fields.get(i++), 0, 65535);
             layout.order.clear();
             boolean floating = false;
-            while (i < fields.size()) {
+            while (i < end) {
                 Resource resource = Resource.valueOf(fields.get(i++));
                 Side side = Side.valueOf(fields.get(i++));
                 if (layout.order.contains(resource) || side == Side.FLOAT && floating) return null;
@@ -194,6 +214,10 @@ final class WorkspaceLayout {
                 layout.sides.put(resource, side);
                 if (number(fields.get(i++), 0, 1) == 1) layout.visible.add(resource);
                 layout.weights.put(resource, number(fields.get(i++), 1, 65535));
+            }
+            if (hasPickers) {
+                layout.picker = readPicker(fields, end);
+                layout.previewPicker = readPicker(fields, end + 4);
             }
             return layout;
         } catch (IllegalArgumentException invalid) {

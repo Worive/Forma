@@ -49,7 +49,7 @@ Select a building and choose **Recolor**. Pick a group, then click its texture t
 
 Use **Shape & Path** for roofs, stairs, arches and roads. Choose a second block for arch rings, lintels and window sills under **Placement**. Use **Repeat** to [edit several shapes together](PLAYER-GUIDE.md#repeat-an-editable-shape). **Leave opening** reserves one bay for a custom detail. Drag pins to adjust the preview. Switch tools and return to resume an unfinished path.
 
-Release a brush stroke to apply it or press **Esc** while dragging to discard it. Height brushes skip columns where edits would cross liquids, bedrock or block entities.
+Release a brush stroke to apply it or press **Esc** while dragging to discard it. Height brushes find the ground beneath liquids and replace liquid blocks as the ground rises. Bedrock and block entities still stop the brush.
 
 [Player guide](PLAYER-GUIDE.md) · [Controls](PLAYER-GUIDE.md#everyday-controls) · [Panels and layouts](PLAYER-GUIDE.md#arrange-the-workspace)
 

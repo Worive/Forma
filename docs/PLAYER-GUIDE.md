@@ -62,9 +62,13 @@ In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer, Implosion
 
 ## Change a building
 
+**Fill underwater.** Overlay places one layer directly on the highest block in each selected column, looking through air and liquids. Nearest fills selected air and liquids with surrounding materials. It never copies water or lava into empty space.
+
 **Check preview size.** Forma can preview up to 262,144 cells for a fill. A warning over the viewport means the full edit cannot be shown. Reduce the selection or review the fill before continuing. Editable groups have a separate size limit.
 
 **Pick a variant.** Click a recent swatch to reuse a block. In the block picker, search for `wool`. Turn on **Group** to collect variants by registry ID, open the numbered tile and choose a color. For red wool, search for `minecraft:wool:14` directly.
+
+Use **Color** to find similar blocks or **Sets** to browse saved materials. Choose **Blocks** to return to your search. Drag the title to move the picker, or drag an edge or corner to resize it. Each workspace layout remembers the size and position across sessions, separately for live previews. **View → Reset workspace layout** restores the default placement.
 
 **Build a mix quickly.** Choose **Weighted → Add block**. Hold Left Shift and click several variants to add them without closing the picker. Release Shift and click the last block, or press Esc to finish with the blocks already added.
 
@@ -180,6 +184,8 @@ A successful paste clears its adjustment history. With **Keep placing** or **Sta
 ## Shape a valley
 
 Start with a short stretch of hillside. Aim before clicking. Height brushes show the new surface and mark removals in red. Drag to extend the preview, release to apply one stroke or press Esc to cancel. Smooth, Gravity and Naturalize show their working footprint.
+
+At a shoreline, **Raise** and **Flatten** can build up the ground beneath water. Only the liquid blocks occupied by the new terrain are replaced. Undo restores them.
 
 **Build or carve a sphere.** In **Sculpt & Raise**, choose **Sphere brush · Material / Air**. You can also search for **Sphere brush**. This switches to **Paint** with **Fill volume** on. Size is the width in blocks. A one-block brush starts at five blocks when you choose the shortcut. Aim at a block to center the sphere there. Choose a material to replace the volume, including empty cells, or search for **Air** (`minecraft:air`) to carve. Volume strokes skip bedrock and block entities. Turn off **Fill volume** for ordinary surface painting. Air also works as an explicit Fill or Replace output. Check the removal preview before applying. Undo restores one stroke or edit at a time.
 

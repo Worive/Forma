@@ -535,6 +535,35 @@ public class MaterialPaletteTest {
     }
 
     @Test
+    public void colorFiltersShareTheHeaderAndKeepResultsFullWidth() {
+        state.material = stone;
+        palette.openOutput();
+        assertTrue(button("Color").press());
+        Rect wide = new Rect(12, 12, 800, 428);
+        palette.layout(wide);
+        Widget results = palette.childrenView()
+            .stream()
+            .filter(PaletteGrid.class::isInstance)
+            .findFirst()
+            .orElseThrow();
+        Rect grid = results.bounds;
+        Widget filters = palette.childrenView().stream().filter(ColorFilters.class::isInstance).findFirst().orElseThrow();
+        assertTrue(filters.bounds.x > wide.x && filters.bounds.bottom() < results.bounds.y);
+        assertEquals(wide.width, grid.width);
+        assertTrue(grid.height >= 210);
+        assertTrue(button("Block filters").press());
+        palette.layout(wide);
+        assertTrue(filters.bounds.bottom() <= wide.bottom());
+        assertTrue(filters.bounds.x > wide.x && filters.bounds.bottom() < results.bounds.y);
+        palette.layout(new Rect(12, 12, 320, 428));
+        Rect stacked = results.bounds;
+        assertTrue(filters.bounds.bottom() < stacked.y);
+        assertEquals(320, stacked.width);
+        assertTrue(button("Blocks").press());
+        assertTrue(palette.editingText());
+    }
+
+    @Test
     public void switchingFromSetsToBlocksAddsRecentVariantsToTheVisibleMix() {
         state.tool = Tool.PAINT;
         state.weightedFill = true;
@@ -542,7 +571,8 @@ public class MaterialPaletteTest {
         output.addMaterial(white);
         sets.usedAll(List.of(white.block(), red.block()));
         output.openSets();
-        assertTrue(button("Sets").active.getAsBoolean());
+        layout();
+        assertFalse(buttons(palette).anyMatch(b -> "Sets".equals(b.label.get())));
         assertTrue(button("Blocks").press());
         layout();
         List<Button> tiles = buttons(input.clickable()).filter(b -> b.help.startsWith("Recent"))
@@ -575,7 +605,8 @@ public class MaterialPaletteTest {
         state.tool = Tool.FILL;
         assertTrue(state.usesFillMix());
         assertTrue(button("Red").press());
-        assertTrue(button("Blocks").active.getAsBoolean());
+        layout();
+        assertFalse(buttons(palette).anyMatch(b -> "Blocks".equals(b.label.get())));
         assertTrue(button("Sets").press());
         selectSet(2);
         assertFalse(button("Load").press());
