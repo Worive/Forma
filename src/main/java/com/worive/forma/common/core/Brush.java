@@ -152,6 +152,19 @@ public final class Brush {
             .paintable() ? neighborFaces(x, y, z, world) : 0;
     }
 
+    /** Count opaque blocks bordering the open space just outside a face, excluding the face's own axis. */
+    public static int faceOcclusion(BlockPos pos, int side, ReadCells world) {
+        int[] normal = OFFSETS[side];
+        int count = 0;
+        for (int i = 0; i < OFFSETS.length; i++) {
+            if (i / 2 == side / 2) continue;
+            int[] edge = OFFSETS[i];
+            Cell cell = world.at(pos.x + normal[0] + edge[0], pos.y + normal[1] + edge[1], pos.z + normal[2] + edge[2]);
+            if (cell == Cell.FULL || cell == Cell.UNSUPPORTED) count++;
+        }
+        return count;
+    }
+
     private static int neighborFaces(int x, int y, int z, ReadCells world) {
         int faces = 0;
         for (int side = 0; side < OFFSETS.length; side++) {

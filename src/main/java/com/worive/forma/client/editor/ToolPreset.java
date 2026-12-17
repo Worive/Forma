@@ -119,7 +119,7 @@ final class ToolPreset {
             values.add(Integer.toString(state.clusterScale));
             values.add(Boolean.toString(state.gradientSpherical));
             values.add(Integer.toString(state.gradientDither));
-            if (state.patternMode == PatternMode.DAMP) values.add(Integer.toString(state.dampStrength));
+            if (state.patternMode.hasStrength()) values.add(Integer.toString(state.patternStrength()));
             values.add(Integer.toString(state.weightedFill ? state.fillMix.size() : 0));
             if (state.weightedFill) {
                 for (MixEntry row : state.fillMix) {
@@ -191,7 +191,7 @@ final class ToolPreset {
         // Original ten-field presets always represented a single block.
         boolean legacy = parts.length == 10;
         PatternMode mode = legacy ? PatternMode.RANDOM : PatternMode.valueOf(parts[10]);
-        int start = mode == PatternMode.DAMP ? 17 : 16;
+        int start = mode.hasStrength() ? 17 : 16;
         if (!legacy && (parts.length < start || (parts.length - start) % 3 != 0))
             throw new IllegalArgumentException("Incomplete Paint preset");
         long seed = legacy ? 0 : Long.parseLong(parts[11]);
@@ -199,7 +199,7 @@ final class ToolPreset {
         boolean spherical = !legacy && flag(parts[13]);
         int dither = legacy ? 0 : integer(parts[14], 0, OutputPattern.MAX_DITHER);
         List<MixEntry> rows = new ArrayList<>();
-        int strength = mode == PatternMode.DAMP ? integer(parts[15], 0, 100) : OutputPattern.DEFAULT_DAMP_STRENGTH;
+        int strength = mode.hasStrength() ? integer(parts[15], 0, 100) : OutputPattern.DEFAULT_DAMP_STRENGTH;
         for (int i = start; i < parts.length; i += 3) {
             Material material = resolve(materials, parts[i], integer(parts[i + 1], 0, 15));
             for (MixEntry row : rows) {
@@ -221,7 +221,7 @@ final class ToolPreset {
             state.clusterScale = scale;
             state.gradientSpherical = spherical;
             state.gradientDither = dither;
-            if (mode == PatternMode.DAMP) state.dampStrength = strength;
+            state.patternStrength(strength);
             state.gradientFrom = state.gradientTo = null;
             state.gradientPicking = 0;
         };

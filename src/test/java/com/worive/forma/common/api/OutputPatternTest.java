@@ -63,6 +63,42 @@ public class OutputPatternTest {
     }
 
     @Test
+    public void shadeUsesTheBrightestExposedFaceAndSeededCoverage() {
+        var shade = pattern(new OutputPattern.Shade(100));
+        var partial = pattern(new OutputPattern.Shade(40));
+        var off = pattern(new OutputPattern.Shade(0));
+        Brush.ReadCells south = (x, y, z) -> z > 0 ? Brush.Cell.AIR : Brush.Cell.FULL;
+        int covered = 0;
+        for (int x = -100; x < 100; x++) {
+            BlockPos pos = new BlockPos(x, 10, 0);
+            assertEquals(1, shade.index(pos, south));
+            assertEquals(0, shade.index(pos, (a, b, c) -> c < 0 ? Brush.Cell.AIR : Brush.Cell.FULL));
+            assertEquals(0, shade.index(pos, (a, b, c) -> c > 0 || b > 10 ? Brush.Cell.AIR : Brush.Cell.FULL));
+            assertEquals(0, off.index(pos, south));
+            assertEquals(partial.index(pos, south), partial.index(pos, south));
+            covered += partial.index(pos, south);
+        }
+        assertTrue(covered > 0 && covered < 200);
+        assertThrows(IllegalArgumentException.class, () -> new OutputPattern.Shade(-1));
+    }
+
+    @Test
+    public void occlusionRequiresOpaqueNeighborsOutsideAnExposedFace() {
+        BlockPos pos = new BlockPos(0, 10, 0);
+        var shadow = pattern(new OutputPattern.Occlusion(100));
+        Brush.ReadCells corner = (x, y, z) -> y <= 10 || x < 0 || z < 0 ? Brush.Cell.FULL : Brush.Cell.AIR;
+        assertEquals(1, shadow.index(pos, corner));
+        assertEquals(0, pattern(new OutputPattern.Occlusion(0)).index(pos, corner));
+        for (Brush.Cell cell : List.of(Brush.Cell.AIR, Brush.Cell.UNAVAILABLE, Brush.Cell.TRANSPARENT_FULL)) {
+            assertEquals(
+                0,
+                shadow.index(pos, (x, y, z) -> y <= 10 ? Brush.Cell.FULL : x < 0 || z < 0 ? cell : Brush.Cell.AIR));
+        }
+        for (Brush.Cell cell : Brush.Cell.values()) assertEquals(0, shadow.index(pos, (x, y, z) -> cell));
+        assertThrows(IllegalArgumentException.class, () -> new OutputPattern.Occlusion(101));
+    }
+
+    @Test
     public void dampTracksTheNearestGroundBesideEachWallColumn() {
         var damp = pattern(new OutputPattern.Damp(4, 100));
         Brush.ReadCells wall = (x, y, z) -> z == 0 || y <= (z < 0 ? 2 : 10 + x) ? Brush.Cell.FULL : Brush.Cell.AIR;

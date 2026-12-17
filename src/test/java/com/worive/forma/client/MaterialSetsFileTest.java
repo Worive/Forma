@@ -112,6 +112,15 @@ public class MaterialSetsFileTest {
         Pattern gradient = new Pattern(PatternMode.GRADIENT, Long.MIN_VALUE, 64, true, 32);
         Pattern damp = new Pattern(PatternMode.DAMP, -7, 5, false, 0, 49);
         sets.save("Footing", mix, damp);
+        for (PatternMode mode : List.of(PatternMode.SHADE, PatternMode.OCCLUSION)) {
+            Pattern pattern = new Pattern(mode, -8, 6, false, 0, 37);
+            sets.save(mode.name(), mix, pattern);
+            assertEquals(
+                pattern,
+                EditorPreferences.materialSets(file)
+                    .find(mode.name())
+                    .pattern());
+        }
         var saved = sets.save("Shading", mix, gradient);
         sets.rename(saved, "Wall:fade");
         MaterialSets read = EditorPreferences.materialSets(file);

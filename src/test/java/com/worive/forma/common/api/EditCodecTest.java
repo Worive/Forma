@@ -183,8 +183,12 @@ public class EditCodecTest {
         assertEquals(52, input(protectedRim).readUnsignedByte());
         assertEquals(protectedRim, new EditCodec.Reader(input(protectedRim)).request());
         assertEquals(masked, new EditCodec.Reader(input(masked)).request());
-        for (var layout : List
-            .of(new OutputPattern.Depth(6), new OutputPattern.Wear(4), new OutputPattern.Damp(8, 61))) {
+        for (var layout : List.of(
+            new OutputPattern.Depth(6),
+            new OutputPattern.Wear(4),
+            new OutputPattern.Damp(8, 61),
+            new OutputPattern.Shade(42),
+            new OutputPattern.Occlusion(84))) {
             var replace = new BuildRequest.Replace(List.of(), List.of(a), new OutputPattern(rows, 7, layout));
             assertEquals(2, input(replace).readUnsignedByte());
             assertEquals(replace, new EditCodec.Reader(input(replace)).request());

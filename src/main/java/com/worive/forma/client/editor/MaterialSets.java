@@ -50,7 +50,7 @@ public final class MaterialSets {
                 state.clusterScale,
                 state.gradientSpherical,
                 state.gradientDither,
-                state.patternMode == PatternMode.DAMP ? state.dampStrength : OutputPattern.DEFAULT_DAMP_STRENGTH);
+                state.patternStrength());
         }
 
         public void restore(EditorState state) {
@@ -59,7 +59,7 @@ public final class MaterialSets {
             state.clusterScale = scale;
             state.gradientSpherical = spherical;
             state.gradientDither = dither;
-            if (mode == PatternMode.DAMP) state.dampStrength = strength;
+            state.patternStrength(strength);
             state.gradientPicking = 0;
             state.gradientFrom = state.gradientTo = null;
         }
@@ -260,7 +260,7 @@ public final class MaterialSets {
             .append(pattern.spherical ? 1 : 0)
             .append(':')
             .append(pattern.dither)
-            .append(pattern.mode == PatternMode.DAMP ? ":" + pattern.strength : "")
+            .append(pattern.mode.hasStrength() ? ":" + pattern.strength : "")
             .append('\t');
         return line.append(set.name)
             .toString();
@@ -277,7 +277,8 @@ public final class MaterialSets {
         try {
             if (end % 3 == 1) {
                 String[] options = parts[--end].split(":", -1);
-                if (options.length < 6 || options.length != (options[1].equals("DAMP") ? 7 : 6)
+                if (options.length < 6 || options.length != (PatternMode.valueOf(options[1])
+                    .hasStrength() ? 7 : 6)
                     || !options[0].equals("p1")
                     || !options[4].equals("0") && !options[4].equals("1")) return null;
                 pattern = new Pattern(

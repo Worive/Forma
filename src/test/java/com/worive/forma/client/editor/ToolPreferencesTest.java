@@ -67,15 +67,21 @@ public class ToolPreferencesTest {
     }
 
     @Test
-    public void paintPresetRestoresDampHeightAndStrength() {
+    public void paintPresetRestoresSurfaceStrength() {
+        for (var mode : List
+            .of(EditorState.PatternMode.DAMP, EditorState.PatternMode.SHADE, EditorState.PatternMode.OCCLUSION))
+            checkStrengthPreset(mode);
+    }
+
+    private void checkStrengthPreset(EditorState.PatternMode mode) {
         EditorState source = new EditorState();
         source.tool(Tool.PAINT);
         source.material = new Material("Panel", "example:panel", 2, null);
         source.weightedFill = true;
         source.fillMix.add(new EditorState.MixEntry(source.material));
-        source.patternMode = EditorState.PatternMode.DAMP;
+        source.patternMode = mode;
         source.clusterScale = 4;
-        source.dampStrength = 63;
+        source.patternStrength(63);
         String preset = ToolPreset.capture(source);
         EditorState target = new EditorState();
         target.tool(Tool.PAINT);

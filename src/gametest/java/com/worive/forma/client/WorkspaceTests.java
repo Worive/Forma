@@ -5279,6 +5279,7 @@ public final class WorkspaceTests {
                 boolean priorWeighted = state.weightedFill, priorStarted = state.fillMixStarted;
                 List<EditorState.MixEntry> priorMix = List.copyOf(state.fillMix);
                 c.afterTest(() -> {
+                    state.globalMask.clear();
                     state.patternMode = priorMode;
                     state.gradientFrom = priorFrom;
                     state.gradientTo = priorTo;
@@ -5293,6 +5294,40 @@ public final class WorkspaceTests {
                 state.fillMix.add(new EditorState.MixEntry(new Material("Red wool", "minecraft:wool", 14, null)));
                 state.fillMixStarted = true;
                 state.weightedFill = true;
+            })
+            .click(FormaUi.label("Shade"))
+            .capture("shade")
+            .server("build a recess", () -> {
+                helper.setBlock(1, 1, 1, Blocks.stonebrick);
+                helper.setBlock(3, 1, 1, Blocks.stonebrick);
+            })
+            .awaitClient("both pillars are visible", c -> {
+                for (int x : new int[] { 1, 3 }) {
+                    var at = platform.at(x, 1);
+                    if (Minecraft.getMinecraft().theWorld.getBlock(at.x, at.y, at.z) != Blocks.stonebrick)
+                        throw new AssertionError("Waiting for stone bricks");
+                }
+            })
+            .click(FormaUi.label("Occlusion"))
+            .capture("occlusion")
+            .click(FormaUi.label("Fill 25"))
+            .awaitServer("recess darkens while open ground stays light", () -> {
+                for (int z : new int[] { 1, 3 }) {
+                    helper.assertBlockPresent(Blocks.wool, 2, 0, z);
+                    TestPos at = helper.absolute(2, 0, z);
+                    helper.assertEquals(
+                        z == 1 ? 14 : 0,
+                        helper.getWorld()
+                            .getBlockMetadata(at.x(), at.y(), at.z()),
+                        "occlusion at " + z);
+                }
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("undo shading", () -> helper.assertBlockPresent(Blocks.stone, 2, 0, 1))
+            .click(FormaUi.label("Show result"))
+            .server("clear pillars", () -> {
+                helper.setBlock(1, 1, 1, Blocks.air);
+                helper.setBlock(3, 1, 1, Blocks.air);
             })
             .click(FormaUi.label("Gradient"))
             .awaitClient("pins default to the selection's long side", c -> {

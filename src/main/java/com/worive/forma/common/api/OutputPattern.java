@@ -27,7 +27,7 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
     public record Entry(Material material, int weight) {}
 
     /** How positions pick a row: each row's weight is its expected share of the cells, or of the gradient's span. */
-    public sealed interface Layout permits Uniform,Clustered,Gradient,Depth,Wear,Damp {
+    public sealed interface Layout permits Uniform,Clustered,Gradient,Depth,Wear,Damp,Shade,Occlusion {
     }
 
     /** Every position draws independently. */
@@ -80,6 +80,26 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
         }
     }
 
+    /** Light from above and the northwest. The brightest exposed face determines the block's row. */
+    public record Shade(int strength) implements Layout {
+
+        public Shade {
+            checkStrength(strength);
+        }
+    }
+
+    /** Later rows collect in recesses beside exposed faces. */
+    public record Occlusion(int strength) implements Layout {
+
+        public Occlusion {
+            checkStrength(strength);
+        }
+    }
+
+    private static void checkStrength(int strength) {
+        if (strength < 0 || strength > 100) throw new IllegalArgumentException("Invalid strength");
+    }
+
     public OutputPattern {
         entries = Collections.unmodifiableList(new ArrayList<>(entries));
         Objects.requireNonNull(layout);
@@ -107,6 +127,8 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
             case Uniform uniform -> mix;
             case Clustered clustered -> mix + " · clustered";
             case Depth depth -> mix + " · depth";
+            case Shade shade -> mix + " · shade";
+            case Occlusion occlusion -> mix + " · occlusion";
             case Damp damp -> mix + " · damp";
             case Wear wear -> mix + " · wear";
             case Gradient gradient -> mix + " · gradient";
@@ -126,6 +148,8 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
             case Uniform uniform -> Long.remainderUnsigned(hash(seed, pos.x, pos.y, pos.z), total);
             case Clustered clustered -> scaled(unit(hash(seed, cell(clustered.scale, pos), 0, 0)), total);
             case Depth depth -> scaled(depth(pos, surface, depth.scale), total);
+            case Shade shade -> scaled(shadow(pos, surface, shade.strength, false), total);
+            case Occlusion occlusion -> scaled(shadow(pos, surface, occlusion.strength, true), total);
             case Damp damp -> scaled(damp(pos, surface, damp), total);
             case Wear wear -> scaled(wear(pos, surface, wear.scale), total);
             case Gradient gradient -> scaled(gradient(gradient, pos), total);
@@ -153,6 +177,28 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
         double patch = unit(hash(seed, cell(scale, pos), 0, 0));
         double grain = unit(hash(seed, pos.x, pos.y, pos.z));
         return 0.4 * patch + 0.2 * grain + 0.2 * Math.min(2, faces - 1);
+    }
+
+    private double shadow(BlockPos pos, Brush.ReadCells surface, int strength, boolean occlusion) {
+        if (unit(hash(seed, pos.x, pos.y, pos.z)) >= strength / 100.0) return 0;
+        if (surface == null) return Math.max(0, Math.min(1, pos.x / 100.0));
+        int faces = Brush.exposedFaces(pos.x, pos.y, pos.z, surface);
+        if (faces == 0) return 0;
+        if (!occlusion) {
+            // Brush face bits in order: down, up, north, south, west, east.
+            if ((faces & 2) != 0) return 0;
+            if ((faces & 4) != 0) return 0.2;
+            if ((faces & 16) != 0) return 0.4;
+            if ((faces & 32) != 0) return 0.6;
+            if ((faces & 8) != 0) return 0.8;
+            return 1;
+        }
+        int blocked = 0;
+        while (faces != 0 && blocked < 2) {
+            blocked = Math.max(blocked, Brush.faceOcclusion(pos, Integer.numberOfTrailingZeros(faces), surface));
+            faces &= faces - 1;
+        }
+        return Math.min(1, blocked / 2.0);
     }
 
     private double damp(BlockPos pos, Brush.ReadCells surface, Damp damp) {

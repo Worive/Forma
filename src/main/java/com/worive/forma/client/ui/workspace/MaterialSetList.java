@@ -406,6 +406,7 @@ final class MaterialSetList extends Widget {
         if (pattern != null && target.selection() != null) text.append(switch (pattern.mode()) {
             case RANDOM -> "Random";
             case DEPTH -> "Depth · " + pattern.scale() + " blocks";
+            case SHADE, OCCLUSION -> pattern.mode().label + " · " + pattern.strength() + "%";
             case DAMP -> "Damp · Height " + pattern.scale() + " · " + pattern.strength() + "%";
             case WEAR -> "Wear · Scale " + pattern.scale();
             case CLUSTERED -> "Clustered · Scale " + pattern.scale();

@@ -877,6 +877,8 @@ public final class EditorState {
     public final List<MixEntry> fillMix = new ArrayList<>();
     public PatternMode patternMode = PatternMode.RANDOM;
     public int clusterScale = 6;
+    public int shadeStrength = 100;
+    public int occlusionStrength = 100;
     public int dampStrength = OutputPattern.DEFAULT_DAMP_STRENGTH;
     /** The gradient's pinned start and end, null until picked. */
     public BlockPos gradientFrom, gradientTo;
@@ -954,7 +956,13 @@ public final class EditorState {
         GRADIENT("Gradient"),
         DEPTH("Depth"),
         WEAR("Wear"),
-        DAMP("Damp");
+        DAMP("Damp"),
+        SHADE("Shade"),
+        OCCLUSION("Occlusion");
+
+        public boolean hasStrength() {
+            return this == DAMP || this == SHADE || this == OCCLUSION;
+        }
 
         public final String label;
 
@@ -1006,6 +1014,24 @@ public final class EditorState {
         return usesMask() ? globalMask.mask() : null;
     }
 
+    public int patternStrength() {
+        return switch (patternMode) {
+            case SHADE -> shadeStrength;
+            case OCCLUSION -> occlusionStrength;
+            case DAMP -> dampStrength;
+            default -> OutputPattern.DEFAULT_DAMP_STRENGTH;
+        };
+    }
+
+    public void patternStrength(int value) {
+        switch (patternMode) {
+            case SHADE -> shadeStrength = value;
+            case OCCLUSION -> occlusionStrength = value;
+            case DAMP -> dampStrength = value;
+            default -> {}
+        }
+    }
+
     public boolean supportsFillMix() {
         return tool == Tool.FILL || tool == Tool.PAINT || generating();
     }
@@ -1033,6 +1059,8 @@ public final class EditorState {
             return new OutputPattern(entries, patternSeed, switch (patternMode) {
                 case RANDOM -> new OutputPattern.Uniform();
                 case DEPTH -> new OutputPattern.Depth(clusterScale);
+                case SHADE -> new OutputPattern.Shade(shadeStrength);
+                case OCCLUSION -> new OutputPattern.Occlusion(occlusionStrength);
                 case DAMP -> new OutputPattern.Damp(clusterScale, dampStrength);
                 case WEAR -> new OutputPattern.Wear(clusterScale);
                 case CLUSTERED -> new OutputPattern.Clustered(clusterScale);

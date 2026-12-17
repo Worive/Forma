@@ -478,6 +478,14 @@ public final class EditCodec {
                     out.writeByte(4);
                     out.writeInt(wear.scale());
                 }
+                case OutputPattern.Shade shade -> {
+                    out.writeByte(6);
+                    out.writeInt(shade.strength());
+                }
+                case OutputPattern.Occlusion occlusion -> {
+                    out.writeByte(7);
+                    out.writeInt(occlusion.strength());
+                }
                 case OutputPattern.Damp damp -> {
                     out.writeByte(5);
                     out.writeInt(damp.height());
@@ -904,6 +912,8 @@ public final class EditCodec {
                 case 1 -> new OutputPattern.Clustered(in.readInt());
                 case 3 -> new OutputPattern.Depth(in.readInt());
                 case 4 -> new OutputPattern.Wear(in.readInt());
+                case 6 -> new OutputPattern.Shade(in.readInt());
+                case 7 -> new OutputPattern.Occlusion(in.readInt());
                 case 5 -> new OutputPattern.Damp(in.readInt(), in.readInt());
                 case 2 -> new OutputPattern.Gradient(pos(), pos(), in.readBoolean(), in.readInt());
                 default -> throw new IOException("Unknown output pattern");

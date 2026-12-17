@@ -291,6 +291,21 @@ public class MaterialPaletteTest {
             new OutputPattern.Damp(state.clusterScale, 47),
             state.outputPattern()
                 .layout());
+        assertTrue(button("Shade").press());
+        state.patternStrength(38);
+        var shade = MaterialSets.Pattern.capture(state);
+        assertTrue(button("Occlusion").press());
+        state.patternStrength(64);
+        assertEquals(
+            new OutputPattern.Occlusion(64),
+            state.outputPattern()
+                .layout());
+        state.shadeStrength = 0;
+        shade.restore(state);
+        assertEquals(
+            new OutputPattern.Shade(38),
+            state.outputPattern()
+                .layout());
         assertTrue(button("Wear").press());
         assertEquals(
             PatternMode.WEAR,
