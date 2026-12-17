@@ -358,13 +358,13 @@ final class BuildHistory {
         private void replay(Change change, int index, boolean retry) {
             if (!change.needsMove(forward) || !checkLoaded(change.pos)) return;
             BlockPos pos = change.pos;
-            if (!snapshot(world, pos).sameSaved(change.expected)) {
+            State previous = snapshot(world, pos);
+            if (!previous.matchesWorld(change.expected)) {
                 conflict(pos);
                 return;
             }
             State desired = forward ? change.after : change.before;
             interruptedAction = index;
-            State previous = change.expected;
             State actual = WorldBlocks.restore(job, world, pos, previous, desired);
             change.expected = actual;
             if (actual.matchesPlacement(desired, pos)) {

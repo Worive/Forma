@@ -28,6 +28,7 @@ import com.worive.forma.Forma;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.world.PartMaterials;
+import com.worive.forma.common.world.TerrainColumns;
 
 final class WorldBlocks {
 
@@ -102,7 +103,7 @@ final class WorldBlocks {
 
     /** Matches ground by material, like WorldEdit's natural-terrain filter, so modded stone and soil count too. */
     static boolean natural(State state) {
-        return com.worive.forma.common.world.TerrainColumns.natural(state.block);
+        return TerrainColumns.natural(state.block);
     }
 
     static State air() {
@@ -399,8 +400,13 @@ final class WorldBlocks {
             return same(other) && recoverable == other.recoverable && Objects.equals(tile, other.tile);
         }
 
+        boolean matchesWorld(State expected) {
+            return sameSaved(expected) || recoverable && expected.recoverable && tile == null && expected.tile == null
+                && TerrainColumns.grassTransition(expected.block, expected.metadata, block, metadata);
+        }
+
         boolean matchesPlacement(State desired, BlockPos pos) {
-            return recoverable && same(desired)
+            return recoverable && (same(desired) || matchesWorld(desired))
                 && (desired.tile == null || tile != null && tile.equals(at(desired.tile, pos)));
         }
     }

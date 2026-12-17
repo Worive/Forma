@@ -195,11 +195,14 @@ final class TargetPreview {
                                 substitutions.computeIfAbsent(pos, p -> new LinkedHashMap<>()).put(from, to);
                             continue;
                         }
-                        if (!from.equals(read(pos))) {
+                        BlockVariant current = read(pos);
+                        if (current == null || !from.equals(current)
+                            && (current == AIR || !TerrainColumns.grassTransition(
+                                source, from.metadata(), lastBlock, current.metadata()))) {
                             uncertain = true;
                             continue;
                         }
-                        add(pos, from, after);
+                        add(pos, current, after);
                     }
                 }
                 for (var entry : substitutions.entrySet()) {

@@ -331,11 +331,12 @@ public final class BlockEdits {
                 return;
             }
             job.each(row.positions()::iterator, pos -> {
-                if (!WorldBlocks.inBounds(world, pos) || !loaded(world, pos) || !source.same(read(world, pos))) {
+                State current = WorldBlocks.inBounds(world, pos) && loaded(world, pos) ? read(world, pos) : null;
+                if (current == null || !current.matchesWorld(source)) {
                     job.finish("Recolor source changed or unloaded at " + pos + " · rescan the build");
                     return;
                 }
-                if (!source.same(after)) placement.planned.add(new Change(pos, source, after));
+                if (!current.same(after)) placement.planned.add(new Change(pos, current, after));
             });
         }
         job.each(parts.entrySet()::iterator, entry -> {
@@ -1490,7 +1491,8 @@ public final class BlockEdits {
                     request.naturalOnly(),
                     (pos, source) -> planTerrain(placement, mask, pos, source == null ? air() : read(world, source))));
         }
-        placement.apply("Terrain already matches the brush", false);
+        // Terrace columns are independent. Report skipped cells without stopping the whole stroke.
+        placement.apply("Terrain already matches the brush", mode == Terrain.Mode.TERRACE);
     }
 
     /**
@@ -2000,7 +2002,7 @@ public final class BlockEdits {
 
     private static boolean unchanged(EditJob job, WorldServer world, Change old) {
         if (!loaded(world, old.pos)) job.blockedAt("Unloaded chunk at " + old.pos, old.pos);
-        else if (!snapshot(world, old.pos).sameSaved(old.after)) job.blockedAt("Block changed at " + old.pos, old.pos);
+        else if (!snapshot(world, old.pos).matchesWorld(old.after)) job.blockedAt("Block changed at " + old.pos, old.pos);
         else return true;
         return false;
     }
@@ -2322,7 +2324,12 @@ public final class BlockEdits {
         private void write(Change change, boolean fill) {
             BlockPos pos = change.pos;
             State current = loaded(world, pos) ? read(world, pos, change.before) : null;
-            if (current != null && current.same(change.before)) {
+            boolean drift = current != null && !current.same(change.before) && current.matchesWorld(change.before);
+            if (drift && !allowed(pos, current)) {
+                masked++;
+                return;
+            }
+            if (current != null && (current.same(change.before) || drift)) {
                 // Saved now rather than when planned, so undo restores the block entity as the write found it.
                 State before = snapshot(world, pos, current);
                 if (recoloring && change.before.tile != null && !before.sameSaved(change.before)) {

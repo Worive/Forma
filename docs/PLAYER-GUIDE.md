@@ -244,3 +244,4 @@ If a file contains an unsupported block variant, hover over its entry to see the
 - **Leaving the world?** Undo unwanted **Session only** edits first. History is per player and dimension. A save retains up to 64 steps within a size budget.
 
 If a preview is incomplete near unloaded chunks, move closer or reduce the selection before applying. If something goes wrong, [report a bug](https://github.com/Worive/Forma/issues/new?template=bug_report.md) with the Forma and GTNH versions, the tool settings and the steps that reproduced it.
+- **Grass turned to dirt?** Undo, Redo and Recolor accept changes between vanilla grass and ordinary dirt in either direction. A deliberate swap between those blocks looks the same as natural growth or decay. Other dirt variants remain distinct.

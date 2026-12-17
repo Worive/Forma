@@ -16,6 +16,12 @@ public final class TerrainColumns {
 
     private TerrainColumns() {}
 
+    /** Vanilla ticks can cover grass or spread it back onto ordinary dirt between edit phases. */
+    public static boolean grassTransition(Block from, int before, Block to, int after) {
+        return before == 0 && after == 0
+            && (from == Blocks.grass && to == Blocks.dirt || from == Blocks.dirt && to == Blocks.grass);
+    }
+
     public static boolean natural(Block block) {
         Material m = block.getMaterial();
         return m == Material.grass || m == Material.ground

@@ -459,6 +459,29 @@ public final class BuildEditTests {
     }
 
     @GameTest(timeoutTicks = 300)
+    public static void grassDecaySurvivesRecolorAndUndo(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        helper.setBlock(0, 1, 0, Blocks.stone);
+        var grass = new BlockVariant("minecraft:grass", 0);
+        var stone = new BlockVariant("minecraft:stone", 0);
+        var cells = List.of(edits.pos(0, 1, 0));
+        edits.start(new BuildRequest.Recolor(List.of(new BuildRequest.Recolor.Row(stone, grass, cells))));
+        edits.finishNow();
+        helper.assertBlockPresent(Blocks.grass, 0, 1, 0);
+        helper.setBlock(0, 1, 0, Blocks.dirt);
+        edits.start(new BuildRequest.Recolor(List.of(new BuildRequest.Recolor.Row(grass, GLASS.block(), cells))));
+        edits.finishNow();
+        helper.assertBlockPresent(Blocks.glass, 0, 1, 0);
+        edits.start(new BuildRequest.Navigate(1));
+        edits.finishNow();
+        helper.assertBlockPresent(Blocks.dirt, 0, 1, 0);
+        edits.start(new BuildRequest.Navigate(0));
+        edits.finishNow();
+        helper.assertBlockPresent(Blocks.stone, 0, 1, 0);
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
     public static void recolorChecksSourceBeforeWriting(GameTestHelper helper) {
         Edits edits = new Edits(helper);
         helper.setBlock(0, 1, 0, Blocks.stone);
