@@ -17,6 +17,7 @@ import com.worive.forma.client.editor.BuildActions;
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.Material;
 import com.worive.forma.client.editor.SchematicImport;
+import com.worive.forma.client.editor.SharedSection;
 import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.editor.ToolPreferences;
 import com.worive.forma.client.editor.ToolPreferences.ViewportPart;
@@ -1097,6 +1098,15 @@ public final class Workspace {
         architecture.help = "Switch the clipboard for Paste and Save. Omit block entities, GT machines and entities. "
             + "Paste protects existing devices, even when pasting air. "
             + "Restore before copying or loading another build.";
+        Button shareSection = schematics.item("Copy section code", Icon.COPY, this::copySectionCode);
+        shareSection.enabled = () -> input.clipboard != null && state.editingSection() && !state.detaching();
+        shareSection.disabledHelp = () -> "Open an editable section with Repeat selection or Saved builds";
+        shareSection.help = "Copy the section, material roles and spacing as text without world coordinates";
+        Button receiveSection = schematics.item("Preview section code", Icon.SHAPE, this::pasteSectionCode);
+        receiveSection.enabled = () -> input.clipboard != null && sectionProblem().isEmpty()
+            && state.selection.activeBox() != null;
+        receiveSection.disabledHelp = this::sectionProblem;
+        receiveSection.help = "Start an independent editable group at the minimum corner of your active selection";
         Button heightmap = schematics.item("Heightmap…", Icon.FRAME, heightmaps::open);
         heightmap.enabled = () -> guideProblem().isEmpty();
         heightmap.disabledHelp = this::guideProblem;
@@ -1483,6 +1493,46 @@ public final class Workspace {
 
     public void close() {
         closed = true;
+    }
+
+    private void copySectionCode() {
+        String code = SharedSection.copy(state);
+        if (code.isEmpty()) {
+            toasts.push(Toasts.Kind.WARNING, "Section too complex to share", null, null);
+            return;
+        }
+        try {
+            input.clipboard.write(code);
+            if (code.equals(input.clipboard.read())) {
+                toasts.push(Toasts.Kind.SUCCESS, "Section code copied · Send the text to another builder", null, null);
+                return;
+            }
+        } catch (RuntimeException unavailable) {
+            // Minecraft can also silently ignore writes. Both failures need the same feedback.
+        }
+        toasts.push(Toasts.Kind.WARNING, "Clipboard unavailable · Section code not copied", null, null);
+    }
+
+    private void pasteSectionCode() {
+        String text;
+        try {
+            text = input.clipboard.read();
+        } catch (RuntimeException unavailable) {
+            toasts.push(Toasts.Kind.WARNING, "Clipboard unavailable", null, null);
+            return;
+        }
+        try {
+            SharedSection.preview(
+                text,
+                state.selection.activeBox().min,
+                materials,
+                builds.worldHeight(),
+                state,
+                () -> selectTool(Tool.SHAPE));
+            host.frameBox(state.shapeBounds(state.shapePin));
+        } catch (IllegalArgumentException invalid) {
+            toasts.push(Toasts.Kind.ERROR, invalid.getMessage(), null, null);
+        }
     }
 
     private String sectionProblem() {

@@ -11,9 +11,11 @@ import com.worive.forma.client.ui.core.Paint;
 import com.worive.forma.client.ui.core.Paint.Align;
 import com.worive.forma.client.ui.core.Paint.Face;
 import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.TextEdit;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
 import com.worive.forma.client.ui.widget.Icon;
+import com.worive.forma.client.ui.widget.TextField;
 import com.worive.forma.client.ui.widget.Theme;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.BuildSection;
@@ -24,15 +26,22 @@ final class SectionMaterials extends Widget {
     private static final int PAGE = 5, STEP = 30;
     private final EditorState state;
     private final MaterialPalette palette;
-    private final Button previous, next, reset;
+    private final Button previous, next, reset, names;
+    private boolean naming;
     private final Row[] rows = new Row[PAGE];
     private List<BlockVariant> sources = List.of();
     private BuildSection shown;
     private int page, occupied;
 
-    SectionMaterials(EditorState state, MaterialPalette palette) {
+    SectionMaterials(EditorState state, MaterialPalette palette, TextEdit.Clipboard clipboard) {
         this.state = state;
         this.palette = palette;
+        names = add(new Button("Names", null, () -> naming = !naming));
+        names.label = () -> naming ? "Done" : "Names";
+        names.active = () -> naming;
+        names.face = Face.SMALL;
+        names.centerLabel = true;
+        names.help = "Edit material role names · Clear a name to show the block again";
         reset = add(new Button("Reset all", null, state::resetSectionMaterials));
         reset.face = Face.SMALL;
         reset.centerLabel = true;
@@ -43,7 +52,7 @@ final class SectionMaterials extends Widget {
         next.help = "Next section materials";
         previous.enabled = () -> page > 0;
         next.enabled = () -> (page + 1) * PAGE < sources.size();
-        for (int i = 0; i < PAGE; i++) rows[i] = new Row();
+        for (int i = 0; i < PAGE; i++) rows[i] = new Row(clipboard);
     }
 
     int height() {
@@ -62,6 +71,7 @@ final class SectionMaterials extends Widget {
         boolean changed = shown != section || occupied != state.shapeRepeat.occupied();
         if (shown == null || shown.source() != section.source()) {
             page = 0;
+            naming = false;
             sources = new ArrayList<>(
                 section.counts()
                     .keySet());
@@ -74,9 +84,10 @@ final class SectionMaterials extends Widget {
         }
         shown = section;
         occupied = state.shapeRepeat.occupied();
-        reset.visible = !section.substitutions()
+        reset.visible = !naming && !section.substitutions()
             .isEmpty();
-        reset.bounds = new Rect(x + width - 78, y, 78, 25);
+        names.bounds = new Rect(x + width - 64, y, 64, 25);
+        reset.bounds = new Rect(x + width - 146, y, 78, 25);
         int top = y + STEP;
         for (int i = 0; i < PAGE; i++) {
             int index = page * PAGE + i;
@@ -95,7 +106,7 @@ final class SectionMaterials extends Widget {
     protected void draw(Paint paint, Input input) {
         paint.label(
             "Materials",
-            new Rect(bounds.x, bounds.y, bounds.width - 80, 26),
+            new Rect(bounds.x, bounds.y, bounds.width - (reset.visible ? 150 : 68), 26),
             Theme.MUTED,
             Face.SMALL,
             Align.LEFT);
@@ -105,11 +116,15 @@ final class SectionMaterials extends Widget {
             Theme.MUTED,
             Face.SMALL,
             Align.CENTER);
-        for (Row row : rows) if (row.pick.visible) {
+        for (Row row : rows) if (row.source != null) {
             if (!input.popupOpen() && (input.hovered(row.pick) || input.focusVisible(row.pick)
+                || input.hovered(row.name)
+                || input.focused(row.name)
                 || row.restore.visible && (input.hovered(row.restore) || input.focusVisible(row.restore))))
                 state.sectionHighlight = row.source;
-            if (row.restore.visible) {
+            if (naming) {
+                paint.image(row.original.icon, new Rect(bounds.x, row.name.bounds.y + 3, 20, 20));
+            } else if (row.restore.visible) {
                 paint.image(row.original.icon, new Rect(bounds.x, row.pick.bounds.y + 3, 20, 20));
                 paint.label(
                     "→",
@@ -134,7 +149,17 @@ final class SectionMaterials extends Widget {
         private String count;
         private final Button pick, restore;
 
-        Row() {
+        private final TextField name;
+
+        Row(TextEdit.Clipboard clipboard) {
+            name = add(
+                new TextField(
+                    new TextEdit("", BuildSection.MAX_ROLE_LENGTH, BuildSection::validRole, clipboard),
+                    "Role name",
+                    null,
+                    value -> {},
+                    this::commit,
+                    BuildSection::validRole));
             pick = add(
                 MaterialPalette.pickerButton(
                     () -> palette.openSectionMaterial(source),
@@ -143,7 +168,18 @@ final class SectionMaterials extends Widget {
                     m -> palette.validDesignMaterial(m),
                     m -> state.changeSectionMaterial(source, m.block())));
             pick.face = Face.SMALL;
+            pick.label = () -> shown.roles()
+                .getOrDefault(source, output.name);
             restore = add(new Button("", Icon.UNDO, () -> state.changeSectionMaterial(source, source)));
+        }
+
+        void commit() {
+            if (source == null || shown != state.section()) return;
+            state.renameSectionRole(source, name.value());
+            name.set(
+                state.section()
+                    .roles()
+                    .getOrDefault(source, ""));
         }
 
         void bind(BlockVariant key) {
@@ -151,15 +187,23 @@ final class SectionMaterials extends Widget {
             if (key == null) return;
             original = palette.resolve(key);
             output = palette.resolve(shown.output(key));
-            String name = palette.blockName(key);
+            String block = palette.blockName(key);
+            name.set(
+                shown.roles()
+                    .getOrDefault(key, ""));
+            name.help = "Name " + block + " · Leave blank to use the block name";
             count = "×" + ((long) shown.counts()
                 .get(key) * occupied);
-            pick.help = "Change " + name + " across the group · " + key.registry() + " · " + key.metadata();
-            restore.help = "Restore " + name + " in this group";
+            pick.help = "Change " + block + " across the group · " + key.registry() + " · " + key.metadata();
+            if (shown.roles()
+                .containsKey(key)) pick.help += " · " + name.value() + " → " + output.name;
+            restore.help = "Restore " + block + " in this group";
         }
 
         void layout(int x, int y, int width) {
-            pick.visible = source != null;
+            name.visible = source != null && naming;
+            name.bounds = new Rect(x + 26, y, width - 82, 26);
+            pick.visible = source != null && !naming;
             restore.visible = pick.visible && shown.substitutions()
                 .containsKey(source);
             restore.bounds = new Rect(x + width - 84, y, 28, 26);

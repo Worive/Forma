@@ -239,6 +239,41 @@ public class BuildActionsTest {
     }
 
     @Test
+    public void renamedRoleReopensAtTheNewVersionWithoutTerrainChanges() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        BlockClipboard source = new BlockClipboard(zero, List.of(new BlockClipboard.Cell(zero, brick.block())));
+        state.selection.commit(new Cuboid(zero, zero), false);
+        actions.repeatSelection(List.of(brick), () -> true, () -> state.tool(Tool.SHAPE), bounds -> {});
+        backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+        actions.placeShape();
+        var original = (BuildRequest.PlaceShape) backend.request;
+        backend.finish(new BuildResult("Placed", BuildTimeline.EMPTY, null, true));
+        actions.reopenShape();
+        state.renameSectionRole(brick.block(), "Wall");
+        actions.placeShape();
+        var rename = (BuildRequest.PlaceShape) backend.request;
+        assertEquals(original.shapeId(), rename.revisionOf());
+        assertEquals(original.blocks(), rename.blocks());
+        assertFalse(
+            original.recipe()
+                .equals(rename.recipe()));
+        var timeline = new BuildTimeline(List.of(new BuildTimeline.Entry("Update recipe", 0)), 1, -1);
+        backend.finish(new BuildResult("Updated", timeline, null, false, BuildResult.Outcome.COMPLETED));
+        assertFalse(actions.terrainChanged());
+        assertTrue(actions.canRecoverResult());
+        assertFalse(state.shapePinned());
+        actions.reopenShape();
+        assertEquals(
+            "Wall",
+            state.section()
+                .roles()
+                .get(brick.block()));
+        actions.placeShape();
+        assertEquals(rename.shapeId(), ((BuildRequest.PlaceShape) backend.request).revisionOf());
+    }
+
+    @Test
     public void linkedStackKeepsEveryPreviewDestinationIncludingEmptyMargins() {
         BuildActions builds = new BuildActions(state, backend, () -> 256);
         Material brick = new Material("Brick", "minecraft:brick_block", 0, null);

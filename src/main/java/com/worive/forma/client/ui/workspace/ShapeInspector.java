@@ -104,7 +104,7 @@ final class ShapeInspector extends Widget {
         Button placeButton) {
         this.state = state;
         this.input = input;
-        sectionMaterials = add(new SectionMaterials(state, palette));
+        sectionMaterials = add(new SectionMaterials(state, palette, clipboard));
         shapeMode = mode("Shape", false);
         pathMode = mode("Path", true);
         curve = new Choice<>(

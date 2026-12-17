@@ -14,6 +14,8 @@ import com.worive.forma.common.core.BlockClipboard.Cell;
 public final class BuildSection {
 
     public static final int MAX_BLOCKS = 8192;
+    public static final int MAX_ROLE_LENGTH = 24;
+    private final Map<BlockVariant, String> roles;
     private static final int EDGE = 30_000_000;
     private final BlockClipboard source;
     private final Map<BlockVariant, Integer> counts;
@@ -48,9 +50,12 @@ public final class BuildSection {
             : new BlockClipboard(extent, occupied, source.region);
         this.counts = Collections.unmodifiableMap(counts);
         this.substitutions = Map.of();
+        roles = Map.of();
     }
 
-    private BuildSection(BuildSection template, Map<BlockVariant, BlockVariant> substitutions) {
+    private BuildSection(BuildSection template, Map<BlockVariant, BlockVariant> substitutions,
+        Map<BlockVariant, String> roles) {
+        this.roles = Map.copyOf(roles);
         source = template.source;
         counts = template.counts;
         this.substitutions = Collections.unmodifiableMap(substitutions);
@@ -73,6 +78,34 @@ public final class BuildSection {
 
     public Map<BlockVariant, BlockVariant> substitutions() {
         return substitutions;
+    }
+
+    public Map<BlockVariant, String> roles() {
+        return roles;
+    }
+
+    public static boolean validRole(String name) {
+        return name.length() <= MAX_ROLE_LENGTH && name.codePoints()
+            .noneMatch(c -> Character.isISOControl(c) || c == '§' || Character.getType(c) == Character.SURROGATE);
+    }
+
+    public BuildSection withRole(BlockVariant original, String name) {
+        if (!counts.containsKey(original)) throw new IllegalArgumentException("Unknown section material " + original);
+        String trimmed = name.strip();
+        if (roles.getOrDefault(original, "")
+            .equals(trimmed)) return this;
+        Map<BlockVariant, String> next = new LinkedHashMap<>(roles);
+        if (trimmed.isEmpty()) next.remove(original);
+        else next.put(original, trimmed);
+        return withRoles(next);
+    }
+
+    public BuildSection withRoles(Map<BlockVariant, String> names) {
+        names.forEach((original, name) -> {
+            if (!counts.containsKey(original) || name.isBlank() || !name.equals(name.strip()) || !validRole(name))
+                throw new IllegalArgumentException("Invalid section role");
+        });
+        return roles.equals(names) ? this : new BuildSection(this, substitutions, names);
     }
 
     public BlockVariant output(BlockVariant original) {
@@ -98,7 +131,7 @@ public final class BuildSection {
             if ("minecraft:air".equals(output.registry())) throw new IllegalArgumentException("Cannot substitute air");
             if (!original.equals(output)) next.put(original, output);
         });
-        return this.substitutions.equals(next) ? this : new BuildSection(this, next);
+        return this.substitutions.equals(next) ? this : new BuildSection(this, next, roles);
     }
 
     private BlockPos origin(BlockPos pin, ShapeRepeat repeat, int index) {

@@ -86,6 +86,53 @@ public class BuildRecipeTest {
     }
 
     @Test
+    public void roleEditsAreIndependentAcrossRestoresAndShareMaterialHistory() {
+        var source = new BlockClipboard(
+            new BlockPos(0, 0, 0),
+            List.of(new BlockClipboard.Cell(new BlockPos(0, 0, 0), STONE.block())));
+        var palette = List.of(STONE, EDGE);
+        var state = new EditorState();
+        BuildRecipe.sectionDraft(source, A, new ShapeRepeat(3, Direction.EAST, 1), palette, 256, Set.of())
+            .restore(state);
+        String plain = BuildRecipe.encode(state, 256);
+        state.renameSectionRole(STONE.block(), " Wall ");
+        state.changeSectionMaterial(STONE.block(), EDGE.block());
+        var saved = BuildRecipe.decode(new Design(92, BuildRecipe.encode(state, 256), List.of()), palette, 256);
+        var copy = new EditorState();
+        saved.restore(copy);
+        saved.restore(state);
+        assertEquals(
+            "Wall",
+            copy.section()
+                .roles()
+                .get(STONE.block()));
+        copy.renameSectionRole(STONE.block(), "Trim");
+        assertFalse(
+            copy.detachProblem()
+                .isEmpty());
+        copy.navigateMaterials(true);
+        assertEquals("", copy.detachProblem());
+        copy.navigateMaterials(false);
+        copy.resetSectionMaterials();
+        assertEquals(
+            "Trim",
+            copy.section()
+                .roles()
+                .get(STONE.block()));
+        copy.renameSectionRole(STONE.block(), " ");
+        assertEquals(plain, BuildRecipe.encode(copy, 256));
+        assertEquals(
+            "Wall",
+            state.section()
+                .roles()
+                .get(STONE.block()));
+        assertEquals(
+            EDGE.block(),
+            state.section()
+                .output(STONE.block()));
+    }
+
+    @Test
     public void versionOneAlwaysRestoresASingleShape() {
         String old = "AQBkU0hBUEV8bWluZWNyYWZ0OnN0b25lfDB8Qk9YfFNPTElEfEJBU0VfQ0VOVEVSfDN8M3wzfGZhbHNlfGZhbHNlfDB8"
             + "ZmFsc2V8ZmFsc2V8U1RSQUlHSFR8MHxmYWxzZXxmYWxzZQECAwD////wAAAATQAAACA=";

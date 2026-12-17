@@ -32,7 +32,7 @@ public class BuildHistoryTest {
         var before = new BuildHistory.ShapeLayer(1, Map.of(left.pos, left, right.pos, right), "both", 2);
         var after = new BuildHistory.ShapeLayer(2, Map.of(left.pos, left), "left", 1);
         history.designs.put(before.id(), before);
-        history.detach(before, after);
+        history.updateDesign("Detach section", before, after);
 
         assertEquals(Map.of(2L, after), history.designs);
         assertTrue(history.hasVersion(1));

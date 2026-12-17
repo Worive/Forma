@@ -1431,6 +1431,10 @@ public final class EditorState {
         if (section != null && !detaching()) updateSection(section.withMaterial(source, replacement));
     }
 
+    public void renameSectionRole(BlockVariant source, String name) {
+        if (section != null && !detaching()) updateSection(section.withRole(source, name));
+    }
+
     public void resetSectionMaterials() {
         if (section != null && !detaching()) updateSection(section.withMaterials(Map.of()));
     }
@@ -1443,6 +1447,8 @@ public final class EditorState {
         // Restoring the saved palette must make the group eligible for detachment again.
         BuildSection saved = reopened == null ? null : reopened.section();
         section = saved != null && saved.source() == changed.source()
+            && saved.roles()
+                .equals(changed.roles())
             && saved.substitutions()
                 .equals(changed.substitutions()) ? saved : changed;
     }

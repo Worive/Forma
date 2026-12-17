@@ -2015,7 +2015,8 @@ public final class BlockEdits {
             } else if (history.designs.get(original.id()) != original || history.hasVersion(section.shapeId())) {
                 job.finish("Build has changed");
             } else {
-                history.detach(
+                history.updateDesign(
+                    "Detach section",
                     original,
                     new BuildHistory.ShapeLayer(section.shapeId(), retained, section.recipe(), cost[0]));
                 job.finish("Bay detached · " + blockCount(detached.size()) + " kept in place", Outcome.COMPLETED);
@@ -2076,6 +2077,7 @@ public final class BlockEdits {
             placement.previousLayer = previousLayer;
             placement.footprint = new HashMap<>();
         }
+        int[] matching = { 0 };
         job.each(blocks::iterator, pos -> {
             BlockVariant variant = shape.variants()
                 .get(pos);
@@ -2090,6 +2092,7 @@ public final class BlockEdits {
                 State before = previous == null ? read(world, pos) : previous.after;
                 State terrain = previous == null ? before : previous.before;
                 Change cell = new Change(pos, terrain, still(target));
+                if (previous != null && previous.after.sameSaved(cell.after)) matching[0]++;
                 placement.footprintCost += Changes.cost(cell);
                 if (placement.footprint.put(pos, cell) != null) {
                     job.finish("Duplicate shape cell");
@@ -2106,6 +2109,35 @@ public final class BlockEdits {
                         placement.planned.add(new Change(old.pos, old.after, old.before));
                     }
                 });
+            // Only a new recipe for exactly the same owned cells can bypass world writes.
+            // Reuse the server snapshots, including the original terrain for future revisions.
+            if (!shape.recipe()
+                .isEmpty()
+                && !previousLayer.recipe()
+                    .isEmpty()
+                && !shape.recipe()
+                    .equals(previousLayer.recipe())
+                && blocks.size() == original.size()) {
+                job.then(() -> {
+                    if (matching[0] != original.size() || !placement.planned.isEmpty()) return;
+                    if (history.designs.get(previousLayer.id()) != previousLayer
+                        || history.hasVersion(shape.shapeId())) {
+                        job.finish("Build has changed");
+                    } else if (2 * previousLayer.cost() > BuildJournal.MAX_COST) {
+                        job.finish("Build revision exceeds the saved history limit");
+                    } else {
+                        history.updateDesign(
+                            "Update recipe",
+                            previousLayer,
+                            new BuildHistory.ShapeLayer(
+                                shape.shapeId(),
+                                original,
+                                shape.recipe(),
+                                previousLayer.cost()));
+                        job.finish("Build recipe updated", Outcome.COMPLETED);
+                    }
+                });
+            }
         }
         placement.apply("Destination already matches the shape", false);
     }

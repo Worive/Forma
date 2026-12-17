@@ -1217,14 +1217,15 @@ public final class BuildActions {
                 && state.shapePin == pin
                 && !state.pathMode
                 && result.outcome() == Outcome.BLOCKED) state.shapeConflict = result.conflict();
-            if (result.outcome() == Outcome.COMPLETED && result.placementChanged()) {
+            boolean saved = result.outcome() == Outcome.COMPLETED && (result.placementChanged() || shape.revise());
+            if (saved) {
                 lastShape = draft;
                 lastShapeId = id;
                 if (state.revisingShape && draft != null) state.revisionAir = draft.air();
             }
             if (road && result.outcome() == Outcome.COMPLETED && result.placementChanged())
                 completedRoadSerial = resultSerial;
-            if (result.placementChanged()) state.finishPlacement(pin, points);
+            if (result.placementChanged() || saved) state.finishPlacement(pin, points);
         });
     }
 
@@ -1567,7 +1568,8 @@ public final class BuildActions {
             copied = !sectionCapture && request instanceof BuildRequest.Copy && outcome == Outcome.COMPLETED;
             resultSerial++;
             boolean recorded = result.placementChanged()
-                || edit instanceof BuildRequest.DetachSection && outcome == Outcome.COMPLETED;
+                || outcome == Outcome.COMPLETED && (edit instanceof BuildRequest.DetachSection
+                    || edit instanceof BuildRequest.PlaceShape shape && shape.revise());
             recentEdit = !(request instanceof BuildRequest.Navigate) && recorded && result.timeline().position > 0;
             if (recorded || edit instanceof BuildRequest.Navigate || edit instanceof BuildRequest.ClearHistory) {
                 lastShape = null;

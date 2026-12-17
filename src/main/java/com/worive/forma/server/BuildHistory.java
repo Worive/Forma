@@ -163,8 +163,8 @@ final class BuildHistory {
         append(label, applied);
     }
 
-    void detach(ShapeLayer before, ShapeLayer after) {
-        append("Detach section", new Changes());
+    void updateDesign(String label, ShapeLayer before, ShapeLayer after) {
+        append(label, new Changes());
         placed(before, after);
     }
 
@@ -225,7 +225,7 @@ final class BuildHistory {
         final int steps;
         final boolean forward;
         final String action;
-        final boolean ownershipOnly;
+        final String designChange;
         long changed;
         long entitiesChanged;
         long conflicts;
@@ -247,7 +247,9 @@ final class BuildHistory {
             }
             long total = 0;
             for (int i = first; i < end; i++) total += history.get(i).changes.size();
-            ownershipOnly = steps == 1 && total == 0 && !interrupted();
+            designChange = steps == 1 && total == 0 && !interrupted()
+                ? ("Detach section".equals(history.get(first).entry.label) ? "bay detachment" : "recipe update")
+                : null;
             job.beginApplying(total);
             action = forward ? "Redo" : "Undo";
             job.onStop(
@@ -258,7 +260,7 @@ final class BuildHistory {
 
         void next() {
             if (position == target && !interrupted()) {
-                String summary = ownershipOnly ? "bay detachment"
+                String summary = designChange != null ? designChange
                     : steps > 1
                         ? steps + " edits · " + (entitiesChanged == 0 ? changed + " block updates" : changeCount())
                         : changeCount();

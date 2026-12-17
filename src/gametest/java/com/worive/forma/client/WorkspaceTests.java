@@ -6069,6 +6069,21 @@ public final class WorkspaceTests {
                     throw new AssertionError("Missing highlight");
             })
             .capture("section-highlight")
+            .click(FormaUi.label("Names"))
+            .click(FormaUi.widget("beam name", w -> w instanceof TextField f && f.help.startsWith("Name Stone Bricks")))
+            .key(Keyboard.KEY_B, 'b')
+            .key(Keyboard.KEY_E, 'e')
+            .key(Keyboard.KEY_A, 'a')
+            .key(Keyboard.KEY_M, 'm')
+            .click(FormaUi.label("Done"))
+            .awaitClient("name follows the original beam", c -> {
+                if (!"beam".equals(
+                    state(c.screen(EditorScreen.class)).section()
+                        .roles()
+                        .get(stone)))
+                    throw new AssertionError("Beam name missing");
+            })
+            .capture("named-section")
             .click(FormaUi.label("Place group"))
             .awaitClient("placement confirmed", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
@@ -6098,6 +6113,11 @@ public final class WorkspaceTests {
                 if (!state(screen).revisingShape || state(screen).section()
                     .substitutions()
                     .size() != 2) throw new AssertionError("Missing saved palette");
+                if (!"beam".equals(
+                    state(screen).section()
+                        .roles()
+                        .get(stone)))
+                    throw new AssertionError("Lost material role");
                 camera(screen).frame(List.of(region), null);
             })
             .click(FormaUi.label("Detach bay…"))

@@ -65,7 +65,9 @@ final class BuildRecipe {
             state.shapePin,
             state.shapeRepeat,
             state.section()
-                .substitutions()).encode();
+                .substitutions(),
+            state.section()
+                .roles()).encode();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeByte(VERSION);
@@ -117,8 +119,8 @@ final class BuildRecipe {
         return sectionDraft(new BuildSection(source), pin, repeat, materials, height, air);
     }
 
-    private static ShapeDraft sectionDraft(BuildSection section, BlockPos pin, ShapeRepeat repeat,
-        List<Material> materials, int height, Set<BlockPos> air) {
+    static ShapeDraft sectionDraft(BuildSection section, BlockPos pin, ShapeRepeat repeat, List<Material> materials,
+        int height, Set<BlockPos> air) {
         Set<BlockVariant> needed = new HashSet<>(
             section.counts()
                 .keySet());
@@ -186,7 +188,8 @@ final class BuildRecipe {
             if (recipe == null) return null;
             try {
                 return sectionDraft(
-                    new BuildSection(recipe.source()).withMaterials(recipe.substitutions()),
+                    new BuildSection(recipe.source()).withMaterials(recipe.substitutions())
+                        .withRoles(recipe.roles()),
                     recipe.pin(),
                     recipe.repeat(),
                     materials,

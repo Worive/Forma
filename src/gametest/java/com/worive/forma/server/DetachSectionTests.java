@@ -67,6 +67,49 @@ public final class DetachSectionTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 300)
+    public static void recipeOnlyRevision(GameTestHelper helper) {
+        Shape shape = new Shape(helper);
+        BlockPos restore = shape.pos(2);
+        List<BlockPos> cells = List.of(shape.first, shape.second, restore, shape.keep);
+        Map<BlockPos, BlockVariant> variants = Map.of(shape.first, GLASS, restore, GLASS);
+        BuildRequest.PlaceShape rename = new BuildRequest.PlaceShape(cells, BRICKS, variants, 101, 102, "named");
+        helper.setBlock(1, 1, 0, Blocks.gold_block);
+        shape.assertBlocked(rename, 1);
+        helper.setBlock(1, 1, 0, Blocks.stonebrick);
+        BuildResult result = shape.run(rename);
+        helper.assertEquals(BuildResult.Outcome.COMPLETED, result.outcome(), result.message());
+        helper.assertTrue(!result.placementChanged(), "Recipe update wrote world state");
+        helper.assertEquals(0, result.timeline().entries.get(1).blocks, "Recipe update recorded blocks");
+        shape.reload();
+        shape.assertSaved(102, "named", Set.of(shape.first, shape.second, shape.keep));
+        shape.assertBlocked(rename, 2);
+        shape.run(new BuildRequest.Navigate(1));
+        shape.assertOriginal();
+        shape.reload();
+        shape.assertBlocked(rename, 1, 2);
+        BuildResult same = shape.run(new BuildRequest.PlaceShape(cells, BRICKS, variants, 101, 103, "whole"));
+        helper.assertEquals(BuildResult.Outcome.UNCHANGED, same.outcome(), same.message());
+        helper.assertEquals(1, same.timeline().position, "Identical recipe recorded an edit");
+        helper.setBlock(4, 1, 0, Blocks.stonebrick);
+        BuildResult extra = shape.run(
+            new BuildRequest.PlaceShape(
+                List.of(shape.first, shape.second, restore, shape.keep, shape.pos(4)),
+                BRICKS,
+                variants,
+                101,
+                103,
+                "larger"));
+        helper.assertEquals(BuildResult.Outcome.UNCHANGED, extra.outcome(), extra.message());
+        helper.setBlock(4, 1, 0, Blocks.air);
+        shape.run(new BuildRequest.Navigate(2));
+        shape.assertSaved(102, "named", Set.of(shape.first, shape.second, shape.keep));
+        shape.assertBlocks();
+        shape.run(new BuildRequest.PlaceShape(List.of(shape.keep), BRICKS, Map.of(), 102, 103, "small"));
+        helper.assertBlockPresent(Blocks.dirt, 2, 1, 0);
+        helper.succeed();
+    }
+
     private static final class Shape {
 
         final GameTestHelper helper;
@@ -128,13 +171,17 @@ public final class DetachSectionTests {
         }
 
         void assertBlocked(BuildRequest request, int position) {
+            assertBlocked(request, position, position);
+        }
+
+        void assertBlocked(BuildRequest request, int position, int size) {
             BuildResult result = run(request);
             helper.assertEquals(BuildResult.Outcome.BLOCKED, result.outcome(), result.message());
-            helper.assertTrue(!result.placementChanged(), "Rejected detach wrote world state");
+            helper.assertTrue(!result.placementChanged(), "Rejected revision wrote world state");
             BuildTimeline timeline = result.timeline();
             helper.assertTrue(
-                timeline.position == position && timeline.entries.size() == position,
-                "Rejected detach changed history");
+                timeline.position == position && timeline.entries.size() == size,
+                "Rejected revision changed history");
         }
 
         void assertSaved(long id, String recipe, Set<BlockPos> air) {

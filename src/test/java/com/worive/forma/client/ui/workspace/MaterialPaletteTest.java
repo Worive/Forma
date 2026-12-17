@@ -8,10 +8,12 @@ import static org.junit.Assert.assertTrue;
 
 import java.text.NumberFormat;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import org.junit.Test;
 
+import com.worive.forma.client.editor.BuildActions;
 import com.worive.forma.client.editor.ColorMath;
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.EditorState.MixEntry;
@@ -27,7 +29,12 @@ import com.worive.forma.client.ui.core.TextEdit;
 import com.worive.forma.client.ui.core.UiKey;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
+import com.worive.forma.common.api.BuildBackend;
+import com.worive.forma.common.api.BuildRequest;
+import com.worive.forma.common.api.BuildResult;
+import com.worive.forma.common.api.BuildTimeline;
 import com.worive.forma.common.api.OutputPattern;
+import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.Cuboid;
@@ -70,6 +77,56 @@ public class MaterialPaletteTest {
         this::openPicker,
         input::closePopup);
     private final OutputPatternInspector output = root.add(new OutputPatternInspector(state, input, null, palette));
+
+    @Test
+    public void roleFieldsReplacePickersWithoutMovingRowsAndCommitOnBlur() {
+        BlockPos zero = new BlockPos(0, 0, 0), top = new BlockPos(0, 1, 0);
+        var source = new BlockClipboard(
+            top,
+            List.of(new BlockClipboard.Cell(zero, white.block()), new BlockClipboard.Cell(top, red.block())));
+        var backend = new BuildBackend() {
+
+            public String unavailable() {
+                return "";
+            }
+
+            public boolean busy() {
+                return false;
+            }
+
+            public boolean submit(BuildRequest request, Consumer<BuildResult> complete, Runnable failed) {
+                complete.accept(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+                return true;
+            }
+        };
+        state.selection.commit(new Cuboid(zero, top), false);
+        new BuildActions(state, backend, () -> 256)
+            .repeatSelection(List.of(white, red), () -> true, () -> state.tool(Tool.SHAPE), bounds -> {});
+        root.bounds = new Rect(0, 0, 232, 200);
+        var rows = root.add(new SectionMaterials(state, palette, clipboard));
+        rows.layout(0, 0, 232);
+        int height = rows.height();
+        input.down(190, 10, 0);
+        input.up(190, 10, 0);
+        rows.layout(0, 0, 232);
+        assertEquals(height, rows.height());
+        input.down(50, 40, 0);
+        input.up(50, 40, 0);
+        for (char c : "Wall".toCharArray()) input.key(UiKey.OTHER, c, false, false);
+        input.down(190, 10, 0);
+        input.up(190, 10, 0);
+        state.changeSectionMaterial(white.block(), red.block());
+        state.changeSectionMaterial(red.block(), white.block());
+        rows.layout(0, 0, 232);
+        assertEquals(height, rows.height());
+        assertEquals(
+            "Wall",
+            state.section()
+                .roles()
+                .get(white.block()));
+        assertTrue(buttons(rows).anyMatch(b -> "Wall".equals(b.label.get()) && b.bounds.y == 30));
+        assertTrue(buttons(rows).anyMatch(b -> "White".equals(b.label.get()) && b.bounds.y == 60));
+    }
 
     @Test
     public void colorDockPreviewsUntilChosenAndReranksWhenSwitchingPalettes() {

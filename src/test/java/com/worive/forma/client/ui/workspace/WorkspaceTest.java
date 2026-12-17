@@ -30,6 +30,7 @@ import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.editor.ToolPreferences;
 import com.worive.forma.client.editor.ToolPreferences.ViewportPart;
 import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.TextEdit;
 import com.worive.forma.client.ui.core.UiKey;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
@@ -77,6 +78,66 @@ public class WorkspaceTest {
         Collections.emptyList(),
         null,
         VERSION);
+
+    @Test
+    public void shareSectionThroughMenusWithoutEditingTheWorld() {
+        var clipboard = new TextEdit.Clipboard() {
+
+            String text = "";
+
+            public String read() {
+                return text;
+            }
+
+            public void write(String value) {
+                text = value;
+            }
+        };
+        var ui = new Workspace(
+            new Host(),
+            state,
+            builds,
+            world,
+            List.of(material, bricks),
+            preferences,
+            List.of(),
+            clipboard,
+            VERSION);
+        BlockPos zero = new BlockPos(0, 0, 0);
+        state.selection.commit(new Cuboid(zero, zero), false);
+        var clip = new BlockClipboard(zero, List.of(new BlockClipboard.Cell(zero, material.block())));
+        backend.result = new BuildResult("Copied", BuildTimeline.EMPTY, clip);
+        builds.repeatSelection(List.of(material), () -> true, () -> ui.selectTool(Tool.SHAPE), bounds -> {});
+        BuildRequest capture = backend.last;
+        state.renameSectionRole(material.block(), "Frame");
+        state.changeSectionMaterial(material.block(), bricks.block());
+        ui.layout(1280, 720);
+        clickControl(ui, label("Schematics"), 0);
+        clickControl(ui, label("Copy section code"), 0);
+        assertTrue(
+            clipboard.read()
+                .startsWith("Forma/S3:"));
+        state.clearShape();
+        ui.selectTool(Tool.BOX);
+        state.selection.clear();
+        BlockPos at = new BlockPos(24, 56, 35);
+        state.selection.commit(new Cuboid(at, at), false);
+        ui.layout(1280, 720);
+        clickControl(ui, label("Schematics"), 0);
+        clickControl(ui, label("Preview section code"), 0);
+        assertTrue(state.editingSection());
+        assertEquals(at, state.shapePin);
+        assertEquals(
+            "Frame",
+            state.section()
+                .roles()
+                .get(material.block()));
+        assertEquals(
+            bricks.block(),
+            state.section()
+                .output(material.block()));
+        assertSame(capture, backend.last);
+    }
 
     @Test
     public void sectionRowsPageByOriginalVariantAndRemainAccessibleWhenMerged() {

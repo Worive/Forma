@@ -68,6 +68,27 @@ public class SectionRecipeTest {
     }
 
     @Test
+    public void namedOriginalsSurviveSwapsMergesAndUnchangedOutputs() {
+        var roles = Map.of(WOOL, "Wall", WHITE, "Trim");
+        for (var changes : List.of(
+            Map.<BlockVariant, BlockVariant>of(),
+            Map.of(WOOL, WHITE, WHITE, WOOL),
+            Map.of(WOOL, STONE, WHITE, STONE))) {
+            String text = new SectionRecipe(PAIR, PIN, ROW, changes, roles).encode();
+            assertTrue(text.startsWith("S3:"));
+            SectionRecipe restored = SectionRecipe.decode(text);
+            assertEquals(roles, restored.roles());
+            assertEquals(changes, restored.substitutions());
+            assertEquals(text, restored.encode());
+            assertNull(SectionRecipe.decode("S2:" + text.substring(3)));
+        }
+        assertEquals("", new SectionRecipe(PAIR, PIN, ROW, Map.of(), Map.of(STONE, "Unknown")).encode());
+        for (String invalid : List.of("", " ", " Wall", "a\nb", "§c", "x".repeat(25))) {
+            assertEquals("", new SectionRecipe(PAIR, PIN, ROW, Map.of(), Map.of(WOOL, invalid)).encode());
+        }
+    }
+
+    @Test
     public void refusesUnknownOriginalsAndInvalidReplacements() throws IOException {
         assertEquals("", new SectionRecipe(PAIR, PIN, ROW, Map.of(STONE, WOOL)).encode());
         for (BlockVariant invalid : List.of(
