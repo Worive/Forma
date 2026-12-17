@@ -275,6 +275,7 @@ public final class WorldViewport {
     private final RegionErasePreview regionErase = new RegionErasePreview();
     private boolean eraseWholeRegion;
     private Object ghostKey;
+    private ScatterTerrain scatterTerrain;
     private Map<BlockPos, BlockVariant> ghostCells = Collections.emptyMap();
     private Ghost ghost;
     private StackPreviewKey stackKey;
@@ -2158,6 +2159,7 @@ public final class WorldViewport {
     private void sourceChanged(int x0, int y0, int z0, int x1, int y1, int z1) {
         isolation.changed(x0, y0, z0, x1, y1, z1);
         regionErase.changed(x0, y0, z0, x1, y1, z1);
+        if (scatterTerrain != null && scatterTerrain.intersects(x0, y0, z0, x1, y1, z1)) scatterTerrain = null;
         Cuboid span = movingSpan;
         if (moving != null && span != null
             && x1 >= span.min.x
@@ -2188,6 +2190,7 @@ public final class WorldViewport {
         closePlacement();
         clearPaste();
         ghostKey = null;
+        scatterTerrain = null;
         ghostCells = Collections.emptyMap();
         ghost = null;
         clearStackAround();
@@ -2520,6 +2523,7 @@ public final class WorldViewport {
     }
 
     private void drawEditPreview() {
+        if (state.tool != Tool.VEGETATION || !state.scatter || state.selection.count() == 0) scatterTerrain = null;
         if (state.tool == Tool.VEGETATION && state.selection.count() > 0) {
             updateVegetation();
         } else {
@@ -2553,8 +2557,9 @@ public final class WorldViewport {
                 state.scatterMirror,
                 state.vegetationSeed)
             : null;
-        Object key = state.scatter ? Arrays
-            .asList(mc.theWorld, state.selection.revision(), mask, scatterSources, settings, state.scatterFoundation)
+        ScatterArea area = state.scatter ? new ScatterArea(mc.theWorld, state.selection.revision()) : null;
+        if (scatterTerrain != null && !scatterTerrain.area.equals(area)) scatterTerrain = null;
+        Object key = state.scatter ? Arrays.asList(area, mask, scatterSources, settings, state.scatterFoundation)
             : Arrays.asList(
                 mc.theWorld,
                 state.selection.revision(),
@@ -2570,17 +2575,56 @@ public final class WorldViewport {
             state.scatterTooLarge = false;
             scan = null;
         }
-        if (scan == null || scan.refreshDue(tick)) {
+        boolean terrainChanged = state.scatter && scatterTerrain == null
+            && !state.scatterTooLarge
+            && !scatterSources.isEmpty();
+        boolean refresh = scan != null && scan.refreshDue(tick);
+        if (scan == null || refresh || terrainChanged) {
             scan = new VegetationScan(key);
             ghostKey = scan;
-            if (SelectionShapes.columns(state.selection.outlines()) <= MAX_GHOST_COLUMNS) {
-                if (state.scatter) scatterPreview(scan, scatterSources, settings, mask);
-                else plantPreview(scan, mask);
+            if (scatterTerrain != null || SelectionShapes.columns(state.selection.outlines()) <= MAX_GHOST_COLUMNS) {
+                if (!state.scatter) plantPreview(scan, mask);
+                else if (!scatterSources.isEmpty()) {
+                    if (terrainChanged) state.scatterScanning = true;
+                    if (refresh || scatterTerrain == null) {
+                        watchWorld();
+                        scatterTerrain = new ScatterTerrain(area, state.selection.disjointSnapshot());
+                    }
+                    scatterPreview(scan, scatterTerrain, settings, mask);
+                }
             } else state.scatterTooLarge = state.scatter;
         }
         if (scan.advance(tick)) {
             state.scatterScanning = false;
             publishGhost(scan.cells, scan.copies);
+        }
+    }
+
+    private record ScatterArea(World world, long revision) {}
+
+    private static final class ScatterTerrain {
+
+        private final ScatterArea area;
+        private final List<Cuboid> selection;
+        private final PlanSteps steps = new PlanSteps();
+        private final Scatter.Ground ground;
+
+        ScatterTerrain(ScatterArea area, List<Cuboid> selection) {
+            this.area = area;
+            this.selection = selection;
+            ground = ScatterPlan.sampleGround(steps, area.world(), selection);
+        }
+
+        boolean intersects(int x0, int y0, int z0, int x1, int y1, int z1) {
+            for (Cuboid box : selection) {
+                // The block immediately below the selection can support its first air cell.
+                if (x1 >= box.min.x && x0 <= box.max.x
+                    && y1 >= box.min.y - 1
+                    && y0 <= box.max.y
+                    && z1 >= box.min.z
+                    && z0 <= box.max.z) return true;
+            }
+            return false;
         }
     }
 
@@ -2651,14 +2695,16 @@ public final class WorldViewport {
     }
 
     /** Reject masked copies before they reserve space, just as the server does. */
-    private void scatterPreview(VegetationScan scan, List<BlockClipboard> sources, Scatter.Settings settings,
+    private void scatterPreview(VegetationScan scan, ScatterTerrain terrain, Scatter.Settings settings,
         BlockMask mask) {
-        if (sources.isEmpty()) return;
+        // A settings change replaces the layout plan and can resume any unfinished terrain work.
+        scan.steps.until(terrain.steps::step);
         List<ScatterPlan.Copy> copies = ScatterPlan.plan(
             scan.steps,
-            mc.theWorld,
-            state.selection.disjointSnapshot(),
-            sources,
+            terrain.area.world(),
+            terrain.selection,
+            terrain.ground,
+            scatterSources,
             settings,
             state.scatterFoundation,
             pos -> mask == null || maskAllows(mask, pos));

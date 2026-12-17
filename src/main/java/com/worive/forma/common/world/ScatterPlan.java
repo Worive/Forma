@@ -48,20 +48,31 @@ public final class ScatterPlan {
         return copies;
     }
 
-    /** Populates the returned list as the caller advances the plan. */
     public static List<Copy> plan(PlanSteps steps, World world, List<Cuboid> selection, List<BlockClipboard> sources,
         Scatter.Settings settings, boolean foundation, Predicate<BlockPos> allowed) {
+        Scatter.Ground ground = sampleGround(steps, world, selection);
+        return plan(steps, world, selection, ground, sources, settings, foundation, allowed);
+    }
+
+    /** Samples and indexes the exposed ground as the caller advances the steps. */
+    public static Scatter.Ground sampleGround(PlanSteps steps, World world, List<Cuboid> selection) {
+        Map<Long, BlockPos> top = new HashMap<>();
+        for (Cuboid box : selection) {
+            steps.each(box.withHeight(0, 0), column -> scanColumn(world, box, column.x, column.z, top));
+        }
+        return Scatter.prepareGround(steps, top.values());
+    }
+
+    /** Populates the returned list as the plan advances. Fit and mask checks still read the live world. */
+    public static List<Copy> plan(PlanSteps steps, World world, List<Cuboid> selection, Scatter.Ground ground,
+        List<BlockClipboard> sources, Scatter.Settings settings, boolean foundation, Predicate<BlockPos> allowed) {
         Predicate<BlockPos> selected = pos -> selection.stream()
             .anyMatch(box -> box.contains(pos.x, pos.y, pos.z));
         List<BlockPos> extents = new ArrayList<>();
         for (BlockClipboard source : sources) extents.add(source.extent);
         Set<BlockPos> reserved = new HashSet<>();
         List<Copy> copies = new ArrayList<>();
-        Map<Long, BlockPos> top = new HashMap<>();
-        for (Cuboid box : selection) {
-            steps.each(box.withHeight(0, 0), column -> scanColumn(world, box, column.x, column.z, top));
-        }
-        Scatter.pick(steps, top.values(), extents, settings, (candidate, copy, accept) -> {
+        Scatter.pick(steps, ground, extents, settings, (candidate, copy, accept) -> {
             BlockClipboard source = sources.get(copy.source());
             List<Placed> blocks = new ArrayList<>();
             Cuboid span = source.span(copy.anchor());

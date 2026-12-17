@@ -6050,6 +6050,20 @@ public final class WorkspaceTests {
                 previewed.putAll(cells);
             })
             .capture("scatter")
+            .client("lower scatter density", c -> state(c.screen(EditorScreen.class)).vegetationDensity = 0)
+            .awaitClient("density changes the preview", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).scatterScanning || !screen.viewport()
+                    .vegetationPreview()
+                    .isEmpty()) throw new AssertionError("Expected an empty preview at zero density");
+            })
+            .client("restore scatter density", c -> state(c.screen(EditorScreen.class)).vegetationDensity = 100)
+            .awaitClient("the settings restore the same layout", c -> {
+                if (!c.screen(EditorScreen.class)
+                    .viewport()
+                    .vegetationPreview()
+                    .equals(previewed)) throw new AssertionError("Restored density changed the layout");
+            })
             .click(FormaUi.label("Scatter schematics"))
             .withinTicks(200)
             .awaitServer("both variations match the ghost", () -> {
@@ -6074,6 +6088,23 @@ public final class WorkspaceTests {
                 if (state(screen).vegetationSeed != 42 || !screen.viewport()
                     .vegetationPreview()
                     .equals(previewed)) throw new AssertionError("Scatter changed after undo");
+            })
+            .server("remove the ground beneath a previewed copy", () -> {
+                BlockPos copy = previewed.keySet()
+                    .iterator()
+                    .next();
+                helper.getWorld()
+                    .setBlockToAir(copy.x, copy.y - 1, copy.z);
+            })
+            .awaitClient("terrain edits update the preview without a settings change", c -> {
+                BlockPos copy = previewed.keySet()
+                    .iterator()
+                    .next();
+                var cells = c.screen(EditorScreen.class)
+                    .viewport()
+                    .vegetationPreview();
+                if (cells.isEmpty() || cells.containsKey(copy))
+                    throw new AssertionError("Preview still uses the removed support");
             })
             .succeed();
     }

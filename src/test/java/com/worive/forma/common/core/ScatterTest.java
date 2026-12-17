@@ -16,6 +16,32 @@ import org.junit.Test;
 public class ScatterTest {
 
     @Test
+    public void preparedGroundCanBeReusedAcrossSettingsChanges() {
+        List<BlockPos> sites = flat(16, 5);
+        sites.add(new BlockPos(2, 8, 2));
+        List<BlockPos> extents = List.of(new BlockPos(2, 1, 0));
+        PlanSteps preparation = new PlanSteps();
+        Iterable<BlockPos> snapshot = sites::iterator;
+        Scatter.Ground ground = Scatter.prepareGround(preparation, snapshot);
+        preparation.complete();
+        List<BlockPos> original = List.copyOf(sites);
+        sites.clear();
+        for (Scatter.Settings settings : List.of(
+            new Scatter.Settings(100, 4, false, false, 1),
+            new Scatter.Settings(60, 2, true, true, 2),
+            new Scatter.Settings(100, 4, false, false, 1))) {
+            List<Scatter.Copy> copies = new ArrayList<>();
+            PlanSteps plan = new PlanSteps();
+            Scatter.pick(plan, ground, extents, settings, (candidate, copy, accept) -> {
+                copies.add(copy);
+                accept.run();
+            });
+            plan.complete();
+            assertEquals(Scatter.pick(original, extents, settings, copy -> true), copies);
+        }
+    }
+
+    @Test
     public void largeFootprintsYieldAndWaitForAcceptanceBeforeCheckingSpacing() {
         PlanSteps steps = new PlanSteps();
         List<BlockPos> ground = List.of(new BlockPos(-1, 4, 0), new BlockPos(0, 6, 0));

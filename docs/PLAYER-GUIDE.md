@@ -195,7 +195,7 @@ At a shoreline, **Raise** and **Flatten** can build up the ground beneath water.
 
 **Gravity** treats protected cells as barriers. A block above a reserved corridor stops above it, even when the corridor is empty. If a mask changes during planning, check the area and try the stroke again.
 
-To scatter variations you built by hand, copy the first tree and choose **Vegetation → Scatter → Pin clipboard**. Copy another tree, then pin it too. You can mix up to eight sources, including schematics. Select the destination again and check the preview. Wait for Scatter to finish calculating the preview. The mask rejects an entire copy if any part is blocked. Apply keeps the seed, so undoing on unchanged terrain brings back the same layout. Choose **New layout** to roll another distribution.
+To scatter variations you built by hand, copy the first tree and choose **Vegetation → Scatter → Pin clipboard**. Copy another tree, then pin it too. You can mix up to eight sources, including schematics. Select the destination again and check the preview. Scatter reuses its ground scan as you adjust settings and refreshes the preview when terrain changes. Wait for the preview to finish calculating before applying. The mask rejects an entire copy if any part is blocked. Apply keeps the seed, so undoing on unchanged terrain brings back the same layout. Choose **New layout** to roll another distribution.
 4. To reuse the landscape, **Schematics → Heightmap…** saves the top solid blocks as a PNG. East is right and south is down. Previewing an imported heightmap replaces the clipboard.
 
 Choose **Soft** falloff in Sculpt for a smooth transition at the edge of a stroke.

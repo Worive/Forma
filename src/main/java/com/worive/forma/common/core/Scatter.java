@@ -67,6 +67,11 @@ public final class Scatter {
     public static void pick(PlanSteps steps, Iterable<BlockPos> ground, List<BlockPos> extents, Settings settings,
         Fit fits) {
         if (extents.isEmpty()) return;
+        pick(steps, prepareGround(steps, ground), extents, settings, fits);
+    }
+
+    /** Build the height index and canonical site order once, before planning with any settings. */
+    public static Ground prepareGround(PlanSteps steps, Iterable<BlockPos> ground) {
         Ground heights = new Ground();
         PriorityQueue<BlockPos> sorted = new PriorityQueue<>(
             Comparator.<BlockPos>comparingInt(pos -> pos.x)
@@ -76,11 +81,17 @@ public final class Scatter {
             heights.add(site);
             sorted.add(site);
         });
-        List<BlockPos> sites = new ArrayList<>();
         steps.until(() -> {
-            if (!sorted.isEmpty()) sites.add(sorted.remove());
+            if (!sorted.isEmpty()) heights.sites.add(sorted.remove());
             return sorted.isEmpty();
         });
+        return heights;
+    }
+
+    /** Plan against a prepared ground snapshot, using a private shuffle for each plan. */
+    public static void pick(PlanSteps steps, Ground heights, List<BlockPos> extents, Settings settings, Fit fits) {
+        if (extents.isEmpty()) return;
+        List<BlockPos> sites = new ArrayList<>();
         Random random = new Random(settings.seed());
         steps.until(new BooleanSupplier() {
 
@@ -88,7 +99,10 @@ public final class Scatter {
 
             @Override
             public boolean getAsBoolean() {
-                if (remaining < 0) remaining = sites.size();
+                if (remaining < 0) {
+                    sites.addAll(heights.sites);
+                    remaining = sites.size();
+                }
                 if (remaining > 1) {
                     Collections.swap(sites, remaining - 1, random.nextInt(remaining));
                     remaining--;
@@ -175,11 +189,14 @@ public final class Scatter {
         }
     }
 
-    private static final class Ground {
+    public static final class Ground {
 
+        private final List<BlockPos> sites = new ArrayList<>();
         private final Map<Long, Tile> tiles = new HashMap<>();
         private int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         private int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE, highest = Integer.MIN_VALUE;
+
+        private Ground() {}
 
         void add(BlockPos site) {
             int x = site.x >> 3, z = site.z >> 3;
