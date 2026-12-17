@@ -19,6 +19,8 @@ import com.worive.forma.client.ui.widget.Slider;
 import com.worive.forma.client.ui.widget.Theme;
 import com.worive.forma.common.api.BuildRequest.ScatterSchematics;
 import com.worive.forma.common.api.BuildRequest.Vegetation.Plant;
+import com.worive.forma.common.core.BlockClipboard;
+import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.Scatter;
 
 final class VegetationInspector extends Widget {
@@ -36,6 +38,7 @@ final class VegetationInspector extends Widget {
     private final Slider spacing;
     private final Button[] options = new Button[3];
     private final Button clipboard;
+    private final Button pin;
     private final Button addSchematic;
     private final Button[] removeSource = new Button[ScatterSchematics.MAX_SOURCES];
     private final Button reseed;
@@ -93,8 +96,15 @@ final class VegetationInspector extends Widget {
         options[2].active = () -> state.scatterFoundation;
         clipboard = option("Clipboard", "Scatter the clipboard too", () -> state.scatterClipboard ^= true);
         clipboard.active = () -> state.scatterClipboard && hasClipboard();
-        clipboard.enabled = () -> hasClipboard() && (state.scatterClipboard || roomForSource());
-        clipboard.disabledHelp = () -> hasClipboard() ? "Remove a schematic first" : "Copy blocks first";
+        clipboard.enabled = () -> hasClipboard() && (state.scatterClipboard || roomForSource() && !alreadyAdded());
+        clipboard.disabledHelp = this::clipboardProblem;
+        pin = add(new Button("Pin clipboard", null, this::pinClipboard));
+        pin.centerLabel = true;
+        pin.face = Face.SMALL;
+        pin.help = "Keep this copy as a source when you copy other blocks";
+        pin.enabled = () -> hasClipboard() && !alreadyAdded()
+            && state.scatterSources.size() < ScatterSchematics.MAX_SOURCES;
+        pin.disabledHelp = this::clipboardProblem;
         addSchematic = add(new Button("Add schematic…", Icon.SEARCH, pickSchematic));
         addSchematic.centerLabel = true;
         addSchematic.enabled = this::roomForSource;
@@ -103,7 +113,7 @@ final class VegetationInspector extends Widget {
             int index = i;
             Button remove = add(new Button("", Icon.CLOSE, () -> state.scatterSources.remove(index)));
             remove.quiet = true;
-            remove.help = "Stop scattering this schematic";
+            remove.help = "Stop scattering this source";
             removeSource[i] = remove;
         }
         reseed = add(
@@ -113,7 +123,7 @@ final class VegetationInspector extends Widget {
                 () -> state.vegetationSeed = ThreadLocalRandom.current()
                     .nextLong()));
         reseed.centerLabel = true;
-        reseed.help = "Preview a different distribution";
+        reseed.help = "Preview a different distribution · Scatter keeps its seed after Apply";
         apply = actions.add(new Button("", Icon.VEGETATION, builds::plant));
         apply.label = () -> state.scatter ? "Scatter schematics"
             : "Plant " + state.vegetation.title.toLowerCase(Locale.ROOT);
@@ -138,6 +148,25 @@ final class VegetationInspector extends Widget {
 
     private boolean hasClipboard() {
         return builds.clipboard() != null && !builds.clipboard().cells.isEmpty();
+    }
+
+    private boolean alreadyAdded() {
+        return state.scatterSources.stream()
+            .anyMatch(source -> source.clipboard() == builds.clipboard());
+    }
+
+    private String clipboardProblem() {
+        if (!hasClipboard()) return "Copy blocks first";
+        return alreadyAdded() ? "Already added · Copy different blocks" : "Remove a source first";
+    }
+
+    private void pinClipboard() {
+        BlockClipboard copy = builds.clipboard();
+        String name = "Clipboard · " + copy.span(new BlockPos(0, 0, 0))
+            .dimensions() + " · " + copy.cells.size() + (copy.cells.size() == 1 ? " block" : " blocks");
+        // The live clipboard comes first in the seeded draw. Pinning must preserve its index.
+        state.scatterSources.add(0, new EditorState.ScatterSource(name, copy));
+        state.scatterClipboard = false;
     }
 
     private boolean roomForSource() {
@@ -169,7 +198,7 @@ final class VegetationInspector extends Widget {
     }
 
     int contentHeight() {
-        return (state.scatter ? 6 + state.scatterSources.size() : 3 + PLANT_ROWS.length) * ROW;
+        return (state.scatter ? 7 + state.scatterSources.size() : 3 + PLANT_ROWS.length) * ROW;
     }
 
     void layout(Rect area, boolean shown, boolean active, Rect action) {
@@ -198,7 +227,7 @@ final class VegetationInspector extends Widget {
         removeFloating.bounds = new Rect(area.x, top, area.width - refreshWidth - Theme.GAP, 25);
         removeFloating.face = Face.SMALL;
         removeFloating.icon = area.width >= 290 ? Icon.ERASE : null;
-        spacing.visible = clipboard.visible = addSchematic.visible = scatter;
+        spacing.visible = clipboard.visible = pin.visible = addSchematic.visible = scatter;
         spacing.bounds = new Rect(area.x + 102, y, area.width - 102, 24);
         int third = (area.width - 30) / 3;
         for (int i = 0; i < options.length; i++) {
@@ -206,15 +235,16 @@ final class VegetationInspector extends Widget {
             options[i].bounds = new Rect(area.x + i * third, y + ROW, i == 2 ? area.width - 2 * third : third, 25);
         }
         clipboard.bounds = Theme.property(area, y + 2 * ROW, 0, 0, 2);
-        addSchematic.bounds = Theme.property(area, y + 2 * ROW, 0, 1, 2);
+        pin.bounds = Theme.property(area, y + 2 * ROW, 0, 1, 2);
+        addSchematic.bounds = new Rect(area.x, y + 3 * ROW, area.width, 25);
         addSchematic.icon = area.width >= 300 ? Icon.SEARCH : null;
         addSchematic.face = Face.SMALL;
         reseed.face = scatter ? Face.BODY : Face.SMALL;
-        reseed.bounds = scatter ? new Rect(area.x, y + 3 * ROW, area.width, 25)
+        reseed.bounds = scatter ? new Rect(area.x, y + 4 * ROW, area.width, 25)
             : new Rect(area.right() - refreshWidth, top, refreshWidth, 25);
         for (int i = 0; i < removeSource.length; i++) {
             removeSource[i].visible = scatter && i < state.scatterSources.size();
-            removeSource[i].bounds = new Rect(area.right() - 25, y + (4 + i) * ROW, 25, 24);
+            removeSource[i].bounds = new Rect(area.right() - 25, y + (5 + i) * ROW, 25, 24);
         }
     }
 

@@ -154,6 +154,8 @@ Start with a short stretch of hillside. For brush strokes, **release to apply** 
 1. In **Sculpt & Raise**, use **Lower** for the valley floor and **Raise** along the banks. Try **Soft** falloff with **Taper** at 35% for a broad, level center. At 100% the strength fades across the whole radius. **Flat** uses full strength throughout. Use **Terrace** for stepped slopes or **Riverbed** for a channel.
 2. Run **Smooth Brush** across sharp transitions. **Erode** favors cutting back protrusions. **Build up** favors filling gaps. Check both sides of narrow ridges.
 3. Use **Paint** to break up uniform surfaces. In **Vegetation**, choose **Plants** for meadow or woodland patches. For custom trees, select the ground and the air above it, then use **Scatter** with a schematic or clipboard. Density controls how often a column is tried. Spacing sets the minimum distance between centers.
+
+To scatter variations you built by hand, copy the first tree and choose **Vegetation → Scatter → Pin clipboard**. Copy another tree, then pin it too. You can mix up to eight sources, including schematics. Select the destination again and check the preview. The mask rejects an entire copy if any part is blocked. Apply keeps the seed, so undoing on unchanged terrain brings back the same layout. Choose **New layout** to roll another distribution.
 4. To reuse the landscape, **Schematics → Heightmap…** saves the top solid blocks as a PNG. East is right and south is down. Previewing an imported heightmap replaces the clipboard.
 
 Choose **Soft** falloff in Sculpt for a smooth transition at the edge of a stroke.

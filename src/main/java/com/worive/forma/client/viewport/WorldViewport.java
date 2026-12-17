@@ -2437,9 +2437,11 @@ public final class WorldViewport {
         long tick = mc.theWorld.getTotalWorldTime() / 10;
         if (state.tool == Tool.VEGETATION && state.scatter && state.selection.count() > 0) {
             List<BlockClipboard> sources = scatterSources;
+            BlockMask mask = state.mask();
             key = Arrays.asList(
                 state.selection.revision(),
                 sources,
+                mask,
                 state.vegetationDensity,
                 state.scatterSpacing,
                 state.scatterTurn,
@@ -2447,7 +2449,7 @@ public final class WorldViewport {
                 state.scatterFoundation,
                 state.vegetationSeed,
                 tick);
-            planned = () -> scatterPreview(sources);
+            planned = () -> scatterPreview(sources, mask);
         } else if (shapeGhost != null && shapePreview != null && state.tool == Tool.SHAPE) {
             Map<BlockPos, BlockVariant> cells = shapeGhost;
             key = cells;
@@ -2495,8 +2497,12 @@ public final class WorldViewport {
         return new Ghost(new BlockClipboard(new BlockPos(maxX - minX, maxY - minY, maxZ - minZ), list), from);
     }
 
-    /** The server's scatter plan, without the mask, which only the server reads. */
-    private Map<BlockPos, BlockVariant> scatterPreview(List<BlockClipboard> sources) {
+    public Map<BlockPos, BlockVariant> vegetationPreview() {
+        return Map.copyOf(ghostCells);
+    }
+
+    /** Reject masked copies before they reserve space, just as the server does. */
+    private Map<BlockPos, BlockVariant> scatterPreview(List<BlockClipboard> sources, BlockMask mask) {
         state.scatterCopies = 0;
         if (sources.isEmpty() || SelectionShapes.columns(state.selection.outlines()) > MAX_GHOST_COLUMNS)
             return Collections.emptyMap();
@@ -2511,7 +2517,7 @@ public final class WorldViewport {
                 state.scatterMirror,
                 state.vegetationSeed),
             state.scatterFoundation,
-            pos -> true);
+            pos -> mask == null || maskAllows(mask, pos));
         Map<BlockPos, BlockVariant> cells = new LinkedHashMap<>();
         for (ScatterPlan.Copy copy : copies) {
             for (ScatterPlan.Placed block : copy.blocks()) cells.put(block.pos(), block.block());

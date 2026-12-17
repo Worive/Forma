@@ -5656,11 +5656,23 @@ public final class WorkspaceTests {
         BlockClipboard gold = new BlockClipboard(
             new BlockPos(0, 0, 0),
             List.of(new BlockClipboard.Cell(new BlockPos(0, 0, 0), new BlockVariant("minecraft:gold_block", 0))));
-        int[] previewed = new int[1];
+        Map<BlockPos, BlockVariant> previewed = new HashMap<>();
+        BlockClipboard diamond = new BlockClipboard(
+            new BlockPos(0, 0, 0),
+            List.of(new BlockClipboard.Cell(new BlockPos(0, 0, 0), new BlockVariant("minecraft:diamond_block", 0))));
         lookingDownAtPlatform(helper).client("scatter gold over the air above the platform", c -> {
             EditorScreen screen = (EditorScreen) c.screen();
             EditorState state = state(screen);
+            var prior = screen.builds()
+                .clipboard();
+            long seed = state.vegetationSeed;
+            state.vegetationSeed = 42;
+            screen.builds()
+                .loadClipboard(diamond);
             c.afterTest(() -> {
+                screen.builds()
+                    .loadClipboard(prior);
+                state.vegetationSeed = seed;
                 state.scatter = false;
                 state.scatterSources.clear();
                 state.scatterClipboard = true;
@@ -5679,25 +5691,44 @@ public final class WorkspaceTests {
             .awaitClient("plant mode", c -> FormaUi.assertSelected(c.mainWindow(), "Plants"))
             .capture("vegetation")
             .click(FormaUi.label("Scatter"))
+            .click(FormaUi.label("Pin clipboard"))
             .awaitClient("preview shows several copies", c -> {
                 EditorState state = state((EditorScreen) c.screen());
                 if (!state.scatter || state.scatterCopies < 2) {
                     throw new AssertionError("Scatter " + state.scatter + ", previewed copies " + state.scatterCopies);
                 }
-                previewed[0] = state.scatterCopies;
+                var cells = c.screen(EditorScreen.class)
+                    .viewport()
+                    .vegetationPreview();
+                if (cells.size() != state.scatterCopies || new java.util.HashSet<>(cells.values()).size() != 2)
+                    throw new AssertionError("Expected both variations: " + cells);
+                previewed.putAll(cells);
             })
             .capture("scatter")
             .click(FormaUi.label("Scatter schematics"))
             .withinTicks(200)
-            .awaitServer("the previewed number of copies landed", () -> {
-                int placed = 0;
+            .awaitServer("both variations match the ghost", () -> {
                 for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
-                    TestPos at = helper.absolute(x, 1, z);
-                    if (helper.getWorld()
-                        .getBlock(at.x(), at.y(), at.z()) == Blocks.gold_block) placed++;
+                    var expected = previewed.get(Platform.pos(helper.absolute(x, 1, z)));
+                    helper.assertBlockPresent(
+                        expected == null ? Blocks.air
+                            : expected.registry()
+                                .equals("minecraft:gold_block") ? Blocks.gold_block : Blocks.diamond_block,
+                        x,
+                        1,
+                        z);
                 }
-                if (placed != previewed[0])
-                    throw new AssertionError("Placed " + placed + ", previewed " + previewed[0]);
+            })
+            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitServer("both sources undo together", () -> {
+                for (int x = 0; x < PLATFORM_SIZE; x++)
+                    for (int z = 0; z < PLATFORM_SIZE; z++) helper.assertBlockPresent(Blocks.air, x, 1, z);
+            })
+            .awaitClient("the same distribution returns", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (state(screen).vegetationSeed != 42 || !screen.viewport()
+                    .vegetationPreview()
+                    .equals(previewed)) throw new AssertionError("Scatter changed after undo");
             })
             .succeed();
     }

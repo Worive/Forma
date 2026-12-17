@@ -708,8 +708,12 @@ public final class BuildActions {
 
     public void plant() {
         if (!canPlant()) return;
+        if (state.scatter) {
+            submit(scattering());
+            return;
+        }
         submit(
-            state.scatter ? scattering() : planting(),
+            planting(),
             result -> {
                 if (result.placementChanged()) state.vegetationSeed = ThreadLocalRandom.current()
                     .nextLong();
