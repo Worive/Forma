@@ -12,7 +12,7 @@ import com.worive.forma.client.ui.widget.TextField;
 import com.worive.forma.client.ui.widget.Theme;
 
 /** A quick range beside a stepper. Clicking the value opens a full-width arithmetic editor. */
-final class NumberSlider extends Slider {
+class NumberSlider extends Slider {
 
     private TextField exact;
     private Input input;

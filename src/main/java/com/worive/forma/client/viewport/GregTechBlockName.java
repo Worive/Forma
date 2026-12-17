@@ -22,7 +22,7 @@ final class GregTechBlockName {
                 .getName();
             int top = switch (name) {
                 case "gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace" -> 3;
-                case "gregtech.common.tileentities.machines.multi.MTEVacuumFreezer", "gregtech.common.tileentities.machines.multi.MTEImplosionCompressor" -> 1;
+                case "gregtech.common.tileentities.machines.multi.MTELargeChemicalReactor", "gregtech.common.tileentities.machines.multi.MTECokeOven", "gregtech.common.tileentities.machines.multi.MTEVacuumFreezer", "gregtech.common.tileentities.machines.multi.MTEImplosionCompressor" -> 1;
                 default -> -1;
             };
             if (top < 0) return null;

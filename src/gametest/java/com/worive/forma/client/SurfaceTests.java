@@ -55,13 +55,16 @@ public final class SurfaceTests {
                 state.material = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
                 state.addPathPoint(new BlockPos(origin.x(), origin.y(), origin.z()));
                 state.addPathPoint(new BlockPos(origin.x() + 4, origin.y(), origin.z()));
-                state.addPathPoint(new BlockPos(origin.x(), origin.y(), origin.z() + 4));
                 state.addPathPoint(new BlockPos(origin.x() + 4, origin.y() + 2, origin.z() + 4));
+                state.addPathPoint(new BlockPos(origin.x(), origin.y(), origin.z() + 4));
             })
             .click(FormaUi.label("Surface"))
+            .click(FormaUi.label("Reverse B"))
             .client("thicken the sheet", c -> {
                 EditorState state = c.screen(EditorScreen.class)
                     .state();
+                if (state.pathPoints.get(2)
+                    .pos().x != origin.x()) throw new AssertionError("Profile B is still reversed");
                 if (state.path.surface() == null) throw new AssertionError("Missing surface");
                 state.path = state.path.withSurface(new PathSurface(2, 2));
             })

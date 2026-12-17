@@ -418,6 +418,16 @@ public final class Selection {
         return Collections.unmodifiableList(new ArrayList<>(coverage));
     }
 
+    /** Count each overlapping cell once, even when multiple selection parts contain it. */
+    public long countInside(Cuboid region) {
+        long total = 0;
+        for (Cuboid box : coverage) {
+            Cuboid overlap = box.intersection(region);
+            if (overlap != null) total += overlap.volume();
+        }
+        return total;
+    }
+
     public long count() {
         return count;
     }

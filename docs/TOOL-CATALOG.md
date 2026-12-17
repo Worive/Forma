@@ -23,7 +23,7 @@ Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUI
 
 Reopen a complete group and choose **Detach bay…** to [keep a bay in place for independent editing](PLAYER-GUIDE.md#detach-a-bay-for-custom-work).
 
-With one box selected, [hold Left Shift while dragging](PLAYER-GUIDE.md#duplicate-or-extend-a-selection) to preview copies or extend a face. Scroll during a move drag to change the copy count. Release into **Stack** to confirm or choose **Keep copies editable…** for a compatible row.
+With one box selected, [hold Left Shift while dragging](PLAYER-GUIDE.md#duplicate-or-extend-a-selection) to preview copies or extend a face. Scroll during a move drag to change the copy count. Right-click during the drag when the apply hint appears, or release into **Stack** to confirm or choose **Keep copies editable…** for a compatible row.
 
 Use **Stack → Line** to repeat a selection. Choose a direction and set **Air gap (blocks)** to leave space between copies.
 
@@ -53,7 +53,8 @@ Release a brush stroke to apply it or press **Esc** while dragging to discard it
 
 ## Working around an existing build
 
-- **Inspect** can select the expected bounds of supported pinned controllers. **Isolate → Cutaway → Single layer** lets you inspect one floor without changing the selection.
-- **Path → Surface** spans two hand-drawn profiles. **Generate / Deform** presets retain expressions with adjustable integer parameters.
-- **Damp** varies a material mix near ground level. **Mask** can restrict edits to exposed tops, sides or rims and skip devices.
+- **Guides** shows chunk borders and snaps horizontal resize handles. **Inspect** can select or exclude the expected bounds of supported pinned controllers. **Isolate → Cutaway → Single layer** lets you inspect one floor without changing the selection.
+- **Path → Surface** spans two editable profiles. **Array → Follow path** turns supported copies at bends.
+- **Generate** combines tests with Union, Cut and Keep. Presets retain the expression and adjustable integer parameters.
+- **Damp** varies a material mix near ground level. **Mask** can filter by exposed faces, slope and distance from chosen blocks, or skip devices.
 - **Architecture only** removes equipment from the clipboard copy. Review the [player guide](PLAYER-GUIDE.md#schematics) before exporting or pasting.

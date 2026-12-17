@@ -284,6 +284,7 @@ public final class EditorState {
 
     public PathStyle copyStyle;
     public int arraySpacing = 5;
+    public boolean followPath;
     public BlockClipboard pathSource;
 
     public boolean copyPath() {
@@ -311,12 +312,13 @@ public final class EditorState {
                 .allMatch(pin -> pin.pos().x == start.x && pin.pos().z == start.z))
                 return "Move a pin sideways to sweep the profile";
         }
+        if (copyStyle == PathStyle.ARRAY && followPath) return PathCopies.followProblem(pathSource);
         return PathCopies.problem(pathSource, copyStyle == PathStyle.PROFILE);
     }
 
     /** Terrain-dependent and copied paths may only send cells from a complete, matching preview. */
     private record DeckPreview(List<PathPin> pins, BlockPath path, PathDeck deck, Material material, Material edge,
-        long selectionRevision, Symmetry symmetry, BlockMask mask, PathStyle copyStyle, int spacing,
+        long selectionRevision, Symmetry symmetry, BlockMask mask, PathStyle copyStyle, int spacing, boolean follow,
         BlockClipboard source, Map<BlockPos, BlockVariant> cells) {}
 
     private DeckPreview deckPreview;
@@ -341,6 +343,7 @@ public final class EditorState {
                 mask(),
                 copyStyle,
                 arraySpacing,
+                followPath,
                 copyPath() ? pathSource : null,
                 Collections.unmodifiableMap(cells));
     }
@@ -352,6 +355,7 @@ public final class EditorState {
             || !Objects.equals(p.deck, deck)
             || p.copyStyle != copyStyle
             || p.spacing != arraySpacing
+            || p.follow != followPath
             || p.source != (copyPath() ? pathSource : null)
             || p.material != material
             || p.edge != deckEdge
@@ -384,6 +388,43 @@ public final class EditorState {
                 split,
                 path.surface()
                     .thickness()));
+    }
+
+    /** Use the same numbering on the world markers and in the inspector, restarting at B1 after the seam. */
+    public String pathPinLabel(int index) {
+        PathSurface surface = path.surface();
+        if (surface == null) return Integer.toString(index + 1);
+        return index < surface.split() ? "A" + (index + 1) : "B" + (index - surface.split() + 1);
+    }
+
+    public void setSurfaceSplit(int split) {
+        if (path.surface() == null || split == path.surface()
+            .split()) return;
+        Pins previous = currentPins();
+        resizeProfile(split);
+        pathLimited = false;
+        if (beforePinDrag == null) rememberPins(previous);
+    }
+
+    /** Reverse the pairing across the sheet while keeping each smooth handle on its original span. */
+    public boolean reverseProfileB() {
+        PathSurface surface = path.surface();
+        if (surface == null || pathPoints.size() < surface.split() + 2) return false;
+        int split = surface.split();
+        List<PathPin> next = new ArrayList<>(pathPoints.subList(0, split));
+        for (int i = pathPoints.size() - 1; i >= split; i--) {
+            PathPin pin = pathPoints.get(i);
+            next.add(new PathPin(pin.pos, pin.radius, pin.material, pin.outgoing, pin.incoming));
+        }
+        // The length budget includes the jump between the two profiles, which now ends at a different pin.
+        pathLimited = !BlockPath.fits(
+            next.stream()
+                .map(PathPin::pos)
+                .toList());
+        if (pathLimited) return false;
+        changePins(next);
+        if (focusedPin >= split) focusedPin = split + next.size() - 1 - focusedPin;
+        return true;
     }
 
     private final ArrayDeque<Pins> previousPins = new ArrayDeque<>();
@@ -467,7 +508,10 @@ public final class EditorState {
     }
 
     private void rememberPins(Pins previous) {
-        if (previous.points.equals(pathPoints)) return;
+        if (previous.points.equals(pathPoints) && (pathPoints.isEmpty() || path.surface() == null
+            || previous.split == path.surface()
+                .split()))
+            return;
         if (previousPins.size() == 64) previousPins.removeFirst();
         previousPins.addLast(previous);
         nextPins.clear();
@@ -573,6 +617,7 @@ public final class EditorState {
     }
 
     public String copyDragHint = "";
+    public boolean canCommitDrag;
     public int stackCopies = 1;
     public boolean stackBothSides;
     public boolean stackSkipAir = true;
@@ -1606,7 +1651,7 @@ public final class EditorState {
         List<BlockPath.Pin> pins = pathGeometry();
         if (copyPath()) {
             var line = settings.centerline(pins);
-            var copies = copyStyle == PathStyle.ARRAY ? PathCopies.array(line, pathSource, arraySpacing)
+            var copies = copyStyle == PathStyle.ARRAY ? PathCopies.array(line, pathSource, arraySpacing, followPath)
                 : PathCopies.profile(line, pathSource);
             return copies == null ? null : symmetry.cells(copies, shapeLimit(), worldHeight, PathCopies.MAX_CELLS);
         }

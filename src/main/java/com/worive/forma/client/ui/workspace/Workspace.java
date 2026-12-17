@@ -1191,6 +1191,14 @@ public final class Workspace {
         grid.help = "Align handles to world multiples of the drag step";
         grid.checkbox = true;
         grid.active = () -> state.guides.worldGrid;
+        Button borders = guides.setting("Chunk borders", null, state.guides::toggleBorders);
+        borders.checkbox = true;
+        borders.active = () -> state.guides.chunkBorders;
+        borders.help = "Show the 16-block grid at the selection floor or the targeted block";
+        Button chunkSnap = guides.setting("Snap resize to chunks", null, state.guides::toggleChunkSnap);
+        chunkSnap.checkbox = true;
+        chunkSnap.active = () -> state.guides.chunkSnap;
+        chunkSnap.help = "Snap horizontal resize handles to chunk boundaries. Height keeps the normal drag step.";
         Button plane = guides.item("Construction plane", null, state.guides::togglePlane);
         plane.checkbox = true;
         plane.active = () -> state.guides.pickingPlane || state.guides.plane != null;
@@ -2838,7 +2846,8 @@ public final class Workspace {
         drawPopoverLabels(paint);
         drawDrag(paint, pointerX, pointerY);
         if (!state.copyDragHint.isEmpty()) {
-            drawGestureHint(paint, state.copyDragHint);
+            String target = state.canCommitDrag ? keys("Set corner / pin preview") : "";
+            drawGestureHint(paint, state.copyDragHint + (target.isEmpty() ? "" : " · " + target + " to apply"));
             tooltipText = "";
             return;
         }

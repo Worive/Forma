@@ -293,10 +293,12 @@ public class ToolPreferencesTest {
             state.setPathStyle(style);
             if (state.deck != null) state.deck = new PathDeck(2, true, 11);
             state.arraySpacing = 7;
+            state.followPath = style == EditorState.PathStyle.ARRAY;
             assertEquals(Tool.SHAPE, ToolPreset.apply(ToolPreset.capture(state), restored, List.of()));
             assertEquals(style, restored.pathStyle());
             assertEquals(state.deck, restored.deck);
             if (restored.copyPath()) assertEquals(7, restored.arraySpacing);
+            assertEquals(state.followPath, restored.followPath);
             assertNull(restored.pathSource);
         }
     }

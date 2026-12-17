@@ -418,6 +418,35 @@ public final class BuildActions {
         captureSection(materials, unchanged, selectShape, null, box, box.min.add(step), repeat);
     }
 
+    /** Apply a live one-box drag without changing tools or replacing the selection with the source face. */
+    public boolean canApplyDrag() {
+        return state.tool == Tool.BOX && state.selection.activeBox() != null
+            && state.selection.parts()
+                .size() == 1
+            && canWriteSelection()
+            && state.stackSkipAir
+            && state.entities == BuildRequest.Entities.SKIP
+            && !state.globalMask.active()
+            && !state.settleEdits
+            && !state.symmetry.active();
+    }
+
+    public boolean applyDrag(Cuboid source, BlockPos step, int count) {
+        if (!canApplyDrag()) return false;
+        Cuboid active = state.selection.activeBox();
+        if (!active.contains(source.min.x, source.min.y, source.min.z)
+            || !active.contains(source.max.x, source.max.y, source.max.z)
+            || count < 1
+            || count > BuildRequest.Stack.MAX_COPIES
+            || !BuildRequest.Stack.withinStepLimit(step, 1)
+            || step.equals(new BlockPos(0, 0, 0))
+            || count > BuildRequest.Stack.maxCopies(source, step, false, worldHeight.getAsInt())) return false;
+        submitStack(
+            new BuildRequest.Stack(List.of(source), step, count, false, true, state.blockEntities, state.entities),
+            null);
+        return true;
+    }
+
     public void stack() {
         if (!canStack()) return;
         var review = state.copyReview();
@@ -437,6 +466,11 @@ public final class BuildActions {
             state.blockEntities,
             state.entities,
             run != null);
+        submitStack(request, review);
+    }
+
+    private void submitStack(BuildRequest.Stack request, EditorState.CopyReview review) {
+        List<Cuboid> selection = request.selection();
         boolean selectResult = state.stackSelectResult;
         long revision = state.selection.revision();
         submit(physics(request), result -> {

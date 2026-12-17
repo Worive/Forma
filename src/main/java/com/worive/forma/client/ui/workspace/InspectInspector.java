@@ -31,7 +31,7 @@ final class InspectInspector extends Widget {
     private static final int MAX_SEGMENTS = 6;
 
     private final EditorState state;
-    private final Button copy, footprint;
+    private final Button copy, footprint, exclude;
     private final Button removePin;
     private final Button block;
     private final Button measure;
@@ -56,6 +56,14 @@ final class InspectInspector extends Widget {
                 () -> { if (hasBounds()) state.selection.commit(state.inspection.machineBounds(), false); }));
         footprint.enabled = this::hasBounds;
         footprint.help = "Replace the selection with the expected structure, including air. Does not check assembly.";
+        exclude = add(
+            new Button(
+                "Exclude from selection",
+                null,
+                () -> { if (canExclude()) state.selection.subtract(List.of(state.inspection.machineBounds())); }));
+        exclude.enabled = this::canExclude;
+        exclude.help = "Remove the expected machine volume, including air, from this selection. Undo restores it.";
+        exclude.disabledHelp = () -> "Select the machine and some surrounding blocks";
         removePin = actions.add(new Button("Remove pin", null, state::removeMeasurePin));
         removePin.centerLabel = true;
         removePin.label = () -> state.measureFocus < 0 ? "Remove pin" : "Remove pin " + (state.measureFocus + 1);
@@ -81,8 +89,14 @@ final class InspectInspector extends Widget {
         return !state.measuring && hasPinnedTarget() && state.inspection.machineBounds() != null;
     }
 
+    private boolean canExclude() {
+        if (!hasBounds()) return false;
+        long inside = state.selection.countInside(state.inspection.machineBounds());
+        return inside > 0 && inside < state.selection.count();
+    }
+
     int contentHeight() {
-        if (!state.measuring) return MODES + BLOCK_ROWS * ROW + (hasBounds() ? 29 : 0);
+        if (!state.measuring) return MODES + BLOCK_ROWS * ROW + (hasBounds() ? 58 : 0);
         int pins = state.measurePins.size();
         int summary = pins == 0 ? 0 : pins == 1 ? 1 : 5;
         int segments = pins < 3 ? 0 : Math.min(MAX_SEGMENTS + 1, pins - 1);
@@ -109,6 +123,8 @@ final class InspectInspector extends Widget {
         removePin.visible = active && state.measuring;
         footprint.bounds = new Rect(area.x, area.y + MODES + BLOCK_ROWS * ROW, area.width, 25);
         footprint.visible = shown && hasBounds();
+        exclude.bounds = new Rect(area.x, footprint.bounds.y + 29, area.width, 25);
+        exclude.visible = footprint.visible;
         copy.bounds = action;
         copy.visible = active && !state.measuring && state.editPin != null;
         int half = (area.width - 3) / 2;

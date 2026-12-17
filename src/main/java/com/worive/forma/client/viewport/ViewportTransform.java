@@ -71,10 +71,31 @@ public final class ViewportTransform {
     }
 
     private int requestedCopies = 1;
+    private BoundsEdit.Copies shownCopies;
+    private long shownRevision;
+
+    private void clearPreview() {
+        shownCopies = null;
+        state.canCommitDrag = false;
+        state.copyDragHint = "";
+    }
+
+    public void applyShownCopies(int x, int y) {
+        if (!state.canCommitDrag || shownCopies == null || state.selection.revision() != shownRevision) return;
+        BoundsEdit.CopyPlan current = copyPlan(selectionPreview(x, y));
+        if (current == null || current.copies() == null) return;
+        BoundsEdit.Copies copies = current.copies();
+        if (!shownCopies.source().min.equals(copies.source().min)
+            || !shownCopies.source().max.equals(copies.source().max)
+            || !shownCopies.step()
+                .equals(copies.step())
+            || shownCopies.count() != copies.count()) return;
+        if (builds.applyDrag(copies.source(), copies.step(), copies.count())) cancelDrag();
+    }
 
     private void clearCopies() {
         requestedCopies = 1;
-        state.copyDragHint = "";
+        clearPreview();
     }
 
     private BoundsEdit.CopyPlan copyPlan(Cuboid preview) {
@@ -90,12 +111,15 @@ public final class ViewportTransform {
     }
 
     BoundsEdit.Copies previewCopies(Cuboid preview, boolean shift) {
-        state.copyDragHint = "";
+        clearPreview();
         if (!shift || preview == null) return null;
         BoundsEdit.CopyPlan plan = copyPlan(preview);
         if (plan == null) return null;
         state.copyDragHint = plan.copies() == null ? plan.problem() : plan.hint();
         if (plan.copies() != null) {
+            shownCopies = plan.copies();
+            shownRevision = state.selection.revision();
+            state.canCommitDrag = builds.canApplyDrag();
             if (resize == null) state.copyDragHint += " · Scroll for count";
             state.copyDragHint += " · Release to review";
         }
@@ -368,7 +392,15 @@ public final class ViewportTransform {
         BoundsHandles grips = resizeHandles(screen, x, y);
         if (grips != null) {
             boolean extrude = shift && canExtrude();
-            grips.draw(paint, x, y, interactive, resize == null ? null : resize.drag, gizmo.localAxes, extrude);
+            grips.draw(
+                paint,
+                x,
+                y,
+                interactive,
+                resize == null ? null : resize.drag,
+                gizmo.localAxes,
+                extrude,
+                state.guides);
             return;
         }
         gizmo.displacement(paint, scene, x, y, logicalX, logicalY);

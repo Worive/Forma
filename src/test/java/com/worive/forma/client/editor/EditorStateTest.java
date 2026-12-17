@@ -67,6 +67,73 @@ public class EditorStateTest {
     }
 
     @Test
+    public void reversingTheSecondProfileKeepsItsCurveAndOverridesAndFollowsTheFocusedPin() {
+        EditorState state = new EditorState();
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.path = state.path.withCurve(BlockPath.Curve.SMOOTH);
+        state.addPathPoint(new BlockPos(0, 20, 0));
+        state.addPathPoint(new BlockPos(8, 20, 0));
+        state.addPathPoint(new BlockPos(8, 20, 5));
+        assertFalse(state.reverseProfileB());
+        state.setFocusedPinRadius(3);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        state.setFocusedPinMaterial(brick);
+        state.setFocusedPinStrength(false, 165);
+        state.addPathPoint(new BlockPos(5, 23, 6));
+        state.setFocusedPinStrength(true, 60);
+        state.setFocusedPinStrength(false, 120);
+        state.addPathPoint(new BlockPos(0, 20, 5));
+        state.focusPathPin(2);
+        var original = state.pathPoints;
+        BlockPath profile = state.path.withSurface(null);
+        var before = profile.centerline(
+            state.pathGeometry()
+                .subList(2, 5));
+
+        assertTrue(state.reverseProfileB());
+        assertEquals(original.subList(0, 2), state.pathPoints.subList(0, 2));
+        assertEquals(4, state.focusedPin);
+        assertEquals(new EditorState.PathPin(new BlockPos(8, 20, 5), 3, brick, 165, 100), state.focusedPathPin());
+        var after = profile.centerline(
+            state.pathGeometry()
+                .subList(2, 5));
+        assertEquals(before.size(), after.size());
+        for (int i = 0; i < before.size(); i++) {
+            var a = before.get(i);
+            var b = after.get(after.size() - i - 1);
+            assertEquals(a.x(), b.x(), 1e-9);
+            assertEquals(a.y(), b.y(), 1e-9);
+            assertEquals(a.z(), b.z(), 1e-9);
+        }
+        state.navigatePins(true);
+        assertEquals(original, state.pathPoints);
+        assertEquals(2, state.focusedPin);
+        state.navigatePins(false);
+        assertEquals(4, state.focusedPin);
+        assertTrue(state.reverseProfileB());
+        assertEquals(original, state.pathPoints);
+    }
+
+    @Test
+    public void reversingChecksTheNewGapBeforeChangingPinsOrHistory() {
+        EditorState state = new EditorState();
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.addPathPoint(new BlockPos(0, 20, 0));
+        state.addPathPoint(new BlockPos(400, 20, 0));
+        state.addPathPoint(new BlockPos(400, 20, 1));
+        state.addPathPoint(new BlockPos(0, 20, 1));
+        var original = state.pathPoints;
+        assertFalse(state.reverseProfileB());
+        assertTrue(state.pathLimited);
+        assertEquals(original, state.pathPoints);
+        assertEquals(3, state.focusedPin);
+        state.navigatePins(true);
+        assertEquals(3, state.pathPoints.size());
+    }
+
+    @Test
     public void splittingHonorsBothLengthAndPinLimits() {
         EditorState state = new EditorState();
         state.addPathPoint(new BlockPos(0, 20, 0));

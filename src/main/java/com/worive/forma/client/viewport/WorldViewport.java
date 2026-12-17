@@ -234,6 +234,7 @@ public final class WorldViewport {
     private PathDeck pathDeck;
     private BlockClipboard pathSource;
     private int arraySpacing;
+    private boolean followPath;
     private EditorState.PathStyle copyStyle;
     private Material deckEdge;
     private BlockMask deckMask;
@@ -636,7 +637,7 @@ public final class WorldViewport {
                 BlockPos pin = state.pathPoints.get(i)
                     .pos();
                 ProjectedPoint cube = projectPoint(pin.x + 0.5, pin.y + 0.5, pin.z + 0.5);
-                worldLabel(paint, screen, Integer.toString(i + 1), cube, -23);
+                worldLabel(paint, screen, state.pathPinLabel(i), cube, -23);
             }
         } else if (state.tool == Tool.POLYGON) {
             for (int i = 0; i < state.polygon.size(); i++) pinLabel(paint, screen, state.polygon.get(i), i);
@@ -777,6 +778,7 @@ public final class WorldViewport {
             || pathSource != source
             || copyStyle != state.copyStyle
             || arraySpacing != state.arraySpacing
+            || followPath != state.followPath
             || deckEdge != state.deckEdge
             || !Objects.equals(deckMask, mask)
             || deckMaskTick != maskTick
@@ -823,6 +825,7 @@ public final class WorldViewport {
             copyStyle = state.copyStyle;
             pathSource = source;
             arraySpacing = state.arraySpacing;
+            followPath = state.followPath;
             deckEdge = state.deckEdge;
             deckMask = mask;
             deckMaskTick = maskTick;
@@ -1042,6 +1045,12 @@ public final class WorldViewport {
             if (shapePreview != null && shapePreview.count() > 0 && shapeGhost == null && showGhost()) drawShape();
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             GL11.glShadeModel(GL11.GL_SMOOTH);
+            if (state.guides.chunkBorders) {
+                GL11.glDepthFunc(GL11.GL_GREATER);
+                drawChunkBorders(resized, 0.28f);
+                GL11.glDepthFunc(GL11.GL_LEQUAL);
+                drawChunkBorders(resized, 1);
+            }
             if (!paintPreview.isEmpty()) drawPaint(paintPreview);
             // Moved blocks go first so the selection tint and hidden edges layer over them like real blocks.
             boolean displaced = moveOffset != null
@@ -1439,6 +1448,45 @@ public final class WorldViewport {
                         opacity());
                 }
                 drawPreviewFace(mesh, block.position, side, frame.originX, frame.originY, frame.originZ, sprites);
+            }
+        }
+        mesh.draw();
+    }
+
+    private void drawChunkBorders(Cuboid resized, float opacity) {
+        Cuboid region = resized != null ? resized : state.selection.activeBox();
+        if (state.isolated && region != null) region = state.guides.cutaway.clip(region);
+        BlockPos focus = state.target == null ? state.viewer : state.target.position;
+        if (region == null && focus == null) return;
+        int x = region == null ? focus.x : (region.min.x + region.max.x) >> 1;
+        int z = region == null ? focus.z : (region.min.z + region.max.z) >> 1;
+        int floor = region == null ? focus.y + (state.target == null ? 0 : 1) : region.min.y;
+        int top = region == null ? floor : region.max.y + 1;
+        // Bound the cost even when the selection stretches beyond render distance.
+        int cx = (x >> 4) << 4, cz = (z >> 4) << 4;
+        int radius = region == null ? 3 : Math.min(16, 2 + Math.max(region.max.x - x, region.max.z - z) / 16);
+        int start = -16 * radius, end = 16 * (radius + 1);
+        double y = floor + 0.015 - frame.originY;
+        double ox = cx - frame.originX, oz = cz - frame.originZ;
+        GL11.glLineWidth(1);
+        Tessellator mesh = Tessellator.instance;
+        mesh.startDrawing(GL11.GL_LINES);
+        for (int i = start; i <= end; i += 16) {
+            color(mesh, PENDING_EDGE, opacity * (i == 0 || i == 16 ? 0.95f : 0.5f));
+            mesh.addVertex(ox + i, y, oz + start);
+            mesh.addVertex(ox + i, y, oz + end);
+            mesh.addVertex(ox + start, y, oz + i);
+            mesh.addVertex(ox + end, y, oz + i);
+        }
+        if (region != null) {
+            color(mesh, PENDING_EDGE, opacity * 0.8f);
+            for (int i = start; i <= end; i += 16) {
+                if (cx + i < region.min.x || cx + i > region.max.x + 1) continue;
+                for (int j = start; j <= end; j += 16) {
+                    if (cz + j < region.min.z || cz + j > region.max.z + 1) continue;
+                    mesh.addVertex(ox + i, y, oz + j);
+                    mesh.addVertex(ox + i, top - frame.originY, oz + j);
+                }
             }
         }
         mesh.draw();

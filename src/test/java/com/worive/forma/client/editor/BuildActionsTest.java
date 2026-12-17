@@ -889,6 +889,33 @@ public class BuildActionsTest {
     }
 
     @Test
+    public void directCopiesRequireAnOrdinaryDragAndLeaveTheSelectionAlone() {
+        BlockPos at = new BlockPos(0, 1, 0);
+        Cuboid box = new Cuboid(at, new BlockPos(1, 2, 0));
+        state.tool(Tool.BOX);
+        state.selection.commit(box, false);
+        BlockPos step = new BlockPos(1, 0, 0);
+        assertTrue(actions.canApplyDrag());
+        assertFalse(actions.applyDrag(box.translated(step), step, 1));
+        assertFalse(actions.applyDrag(box, step, 0));
+        assertFalse(actions.applyDrag(box, new BlockPos(0, -10, 0), 1));
+        state.stackSkipAir = false;
+        assertFalse(actions.canApplyDrag());
+        state.stackSkipAir = true;
+        state.entities = Entities.INCLUDE;
+        assertFalse(actions.canApplyDrag());
+        state.entities = Entities.SKIP;
+        state.globalMask.minY = 1;
+        assertFalse(actions.canApplyDrag());
+        state.globalMask.clear();
+        assertTrue(actions.applyDrag(new Cuboid(new BlockPos(1, 1, 0), box.max), step, 2));
+        assertFalse(actions.applyDrag(box, step, 1));
+        backend.finish(new BuildResult("Stacked 4 blocks", BuildTimeline.EMPTY, null, true));
+        assertEquals(Tool.BOX, state.tool);
+        assertEquals(box, state.selection.activeBox());
+    }
+
+    @Test
     public void stackCanSelectTheNewCopies() {
         Cuboid box = new Cuboid(new BlockPos(0, 0, 0), new BlockPos(1, 0, 0));
         state.tool(Tool.STACK);
@@ -1852,6 +1879,11 @@ public class BuildActionsTest {
         assertFalse(actions.canPlaceShape());
         state.previewMaskedDeck(state.pathCells(4));
         assertTrue(actions.canPlaceShape());
+        state.followPath = true;
+        assertFalse(actions.canPlaceShape());
+        state.previewMaskedDeck(state.pathCells(4));
+        assertTrue(actions.canPlaceShape());
+        state.followPath = false;
         state.arraySpacing = 2;
         assertFalse(actions.canPlaceShape());
         state.previewMaskedDeck(state.pathCells(4));

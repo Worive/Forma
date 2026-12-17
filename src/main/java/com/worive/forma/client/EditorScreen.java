@@ -747,6 +747,12 @@ final class EditorScreen extends GuiScreen {
             int scroll = Mouse.getEventDWheel();
             if (scroll != 0 && isShiftKeyDown())
                 transform.scrollCopies(Integer.signum(scroll) * Math.max(1, Math.abs(scroll) / 120));
+            if (pressed && isShiftKeyDown()
+                && EditorShortcut.pointer(button, isCtrlKeyDown(), EditorShortcut.altDown()) == EditorShortcut.TARGET) {
+                int x = Mouse.getEventX(), y = Mouse.getEventY();
+                if (workspace.pointsAtWorld(metrics.logicalX(x), metrics.logicalY(y))) transform.applyShownCopies(x, y);
+                return;
+            }
             if (!pressed && EditorShortcut.pointer(button, false) == EditorShortcut.LOOK) {
                 int x = Mouse.getEventX(), y = Mouse.getEventY();
                 String copy = isShiftKeyDown() ? transform.releaseCopies(x, y) : null;

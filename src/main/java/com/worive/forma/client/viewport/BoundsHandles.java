@@ -138,8 +138,8 @@ final class BoundsHandles {
         return Math.hypot(ax + t * dx - mx, ay + t * dy - my);
     }
 
-    void draw(MinecraftPaint paint, int x, int y, boolean interactive, Drag drag, BlockTransform axes,
-        boolean extrude) {
+    void draw(MinecraftPaint paint, int x, int y, boolean interactive, Drag drag, BlockTransform axes, boolean extrude,
+        ConstructionGuides guides) {
         Grip active = drag == null && interactive ? pick(x, y) : null;
         if (drag != null) {
             for (Grip grip : grips) {
@@ -172,7 +172,7 @@ final class BoundsHandles {
         }
         if (active != null && active.arm != null)
             drawFace(paint, active, TransformGizmo.axisColor(axes, active.axis, true), extrude, true);
-        if (drag != null) TransformGizmo.label(paint, screen.logicalX(x), screen.logicalY(y), box.dimensions());
+        if (drag != null) TransformGizmo.label(paint, screen.logicalX(x), screen.logicalY(y), guides.resizeLabel(box));
     }
 
     private void drawFace(MinecraftPaint paint, Grip grip, int color, boolean extrude, boolean active) {
@@ -274,8 +274,8 @@ final class BoundsHandles {
             }
             double w = Math.max(0.25, 1 - u * a.depth - (b == null ? 0 : v * b.depth));
             int[] d = new int[3];
-            d[a.axis] = (int) Math.round(guides.dragDistance(u / w, origin[a.axis]));
-            if (b != null) d[b.axis] = (int) Math.round(guides.dragDistance(v / w, origin[b.axis]));
+            d[a.axis] = (int) Math.round(guides.resizeDistance(u / w, origin[a.axis], a.axis));
+            if (b != null) d[b.axis] = (int) Math.round(guides.resizeDistance(v / w, origin[b.axis], b.axis));
             return new BlockPos(d[0], d[1], d[2]);
         }
     }

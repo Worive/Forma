@@ -8,6 +8,37 @@ public final class ConstructionGuides {
 
     public boolean snap;
     public boolean worldGrid;
+    public boolean chunkBorders;
+    public boolean chunkSnap;
+
+    public String resizeLabel(Cuboid box) {
+        if (!chunkBorders) return box.dimensions();
+        int width = (box.max.x >> 4) - (box.min.x >> 4) + 1;
+        int depth = (box.max.z >> 4) - (box.min.z >> 4) + 1;
+        return box.dimensions() + " · " + width + " × " + depth + " chunks";
+    }
+
+    public void toggleBorders() {
+        chunkBorders = !chunkBorders;
+        if (!chunkBorders) chunkSnap = false;
+    }
+
+    public void toggleChunkSnap() {
+        chunkSnap = !chunkSnap;
+        if (chunkSnap) chunkBorders = true;
+    }
+
+    /** Face origins are boundaries, so a box spanning blocks 0 to 15 ends at 16. */
+    public double resizeDistance(double distance, double origin, int axis) {
+        if (!chunkSnap || axis == 1) return dragDistance(distance, origin);
+        if (Math.abs(distance) < 0.5) return 0;
+        // A short pull should reach the first boundary in the direction of travel.
+        double nearest = Math.round((origin + distance) / 16) * 16.0;
+        if (distance > 0 && nearest < origin) nearest += 16;
+        if (distance < 0 && nearest > origin) nearest -= 16;
+        return nearest - origin;
+    }
+
     public boolean orthographic;
     public final Cutaway cutaway = new Cutaway();
     private int dragStep = 1;

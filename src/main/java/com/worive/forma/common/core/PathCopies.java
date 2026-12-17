@@ -30,39 +30,100 @@ public final class PathCopies {
 
     /** Keep the distance accumulator across bends. The pin itself need not coincide with a copy. */
     static List<BlockPos> anchors(List<Point> line, int spacing) {
+        return samples(line, spacing).stream()
+            .map(Sample::anchor)
+            .toList();
+    }
+
+    private record Sample(BlockPos anchor, int turns) {}
+
+    private static List<Sample> samples(List<Point> line, int spacing) {
         if (spacing < 1 || spacing > MAX_SPACING) throw new IllegalArgumentException("Invalid spacing");
-        List<BlockPos> anchors = new ArrayList<>();
+        List<Sample> samples = new ArrayList<>();
+        int turns = 0;
         double remaining = 0;
         for (int i = 1; i < line.size(); i++) {
             Point a = line.get(i - 1), b = line.get(i);
             double dx = b.x() - a.x(), dy = b.y() - a.y(), dz = b.z() - a.z();
             double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
             if (length == 0) continue;
+            // Exact bends use the incoming tangent. Vertical runs retain the last horizontal heading.
+            if (Math.abs(dx) > Math.abs(dz)) turns = dx > 0 ? 3 : 1;
+            else if (dz != 0) turns = dz > 0 ? 0 : 2;
             while (remaining <= length + 1e-8) {
                 double t = remaining / length;
-                anchors.add(
-                    new BlockPos(
-                        BlockPath.round(a.x() + t * dx),
-                        BlockPath.round(a.y() + t * dy),
-                        BlockPath.round(a.z() + t * dz)));
+                samples.add(
+                    new Sample(
+                        new BlockPos(
+                            BlockPath.round(a.x() + t * dx),
+                            BlockPath.round(a.y() + t * dy),
+                            BlockPath.round(a.z() + t * dz)),
+                        turns));
                 remaining += spacing;
             }
             remaining -= length;
         }
-        return anchors;
+        return samples;
     }
 
     /** Preserve each copy's world orientation. On overlap the first copy wins. */
     public static Map<BlockPos, BlockVariant> array(List<Point> line, BlockClipboard source, int spacing) {
+        return array(line, source, spacing, false);
+    }
+
+    public static String followProblem(BlockClipboard source) {
+        String issue = problem(source, false);
+        if (!issue.isEmpty()) return issue;
+        for (BlockClipboard.Cell cell : source.cells) {
+            if (turned(cell.block, Revolve.transform(1)) == null) return "Cannot safely rotate " + cell.block.registry()
+                + ". Disable Follow path or copy supported blocks";
+        }
+        return "";
+    }
+
+    /** Face local +Z along the nearest cardinal heading, pivoting at the original bottom-center block. */
+    public static Map<BlockPos, BlockVariant> array(List<Point> line, BlockClipboard source, int spacing,
+        boolean follow) {
         Map<BlockPos, BlockVariant> blocks = new LinkedHashMap<>();
-        if (!problem(source, false).isEmpty()) return blocks;
-        List<BlockPos> anchors = anchors(line, spacing);
-        if ((long) anchors.size() * source.cells.size() > MAX_CELLS) return null;
-        for (BlockPos anchor : anchors) {
-            BlockPos base = new BlockPos(anchor.x - source.extent.x / 2, anchor.y, anchor.z - source.extent.z / 2);
-            for (BlockClipboard.Cell cell : source.cells) blocks.putIfAbsent(base.add(cell.offset), cell.block);
+        String issue = follow ? followProblem(source) : problem(source, false);
+        if (!issue.isEmpty()) return blocks;
+        List<Sample> samples = samples(line, spacing);
+        if ((long) samples.size() * source.cells.size() > MAX_CELLS) return null;
+        int x = source.extent.x / 2, z = source.extent.z / 2;
+        for (Sample sample : samples) {
+            BlockPos anchor = sample.anchor();
+            if (!follow || sample.turns() == 0) {
+                BlockPos base = new BlockPos(anchor.x - x, anchor.y, anchor.z - z);
+                for (BlockClipboard.Cell cell : source.cells) blocks.putIfAbsent(base.add(cell.offset), cell.block);
+                continue;
+            }
+            BlockTransform turn = Revolve.transform(sample.turns());
+            for (BlockClipboard.Cell cell : source.cells) {
+                BlockPos pos = cell.offset;
+                int[] delta = turn.apply(new int[] { pos.x - x, pos.y, pos.z - z });
+                blocks.putIfAbsent(
+                    new BlockPos(anchor.x + delta[0], anchor.y + delta[1], anchor.z + delta[2]),
+                    turned(cell.block, turn));
+            }
         }
         return blocks;
+    }
+
+    /** Only accept known vanilla encodings. A registry name alone cannot establish modded facing rules. */
+    private static BlockVariant turned(BlockVariant block, BlockTransform turn) {
+        int meta = block.metadata();
+        if (meta < 0 || meta > 15) return null;
+        int after = switch (block.registry()) {
+            case "minecraft:stone", "minecraft:cobblestone", "minecraft:mossy_cobblestone", "minecraft:stonebrick", "minecraft:brick_block", "minecraft:nether_brick", "minecraft:sandstone", "minecraft:planks", "minecraft:wooden_slab", "minecraft:stone_slab", "minecraft:double_stone_slab", "minecraft:double_wooden_slab", "minecraft:glass", "minecraft:stained_glass", "minecraft:glass_pane", "minecraft:stained_glass_pane", "minecraft:wool", "minecraft:carpet", "minecraft:hardened_clay", "minecraft:stained_hardened_clay", "minecraft:fence", "minecraft:nether_brick_fence", "minecraft:cobblestone_wall", "minecraft:iron_bars", "minecraft:iron_block", "minecraft:gold_block", "minecraft:glowstone", "minecraft:obsidian", "minecraft:dirt", "minecraft:grass", "minecraft:gravel", "minecraft:sand", "minecraft:leaves", "minecraft:leaves2" -> meta;
+            case "minecraft:stone_stairs", "minecraft:oak_stairs", "minecraft:spruce_stairs", "minecraft:birch_stairs", "minecraft:jungle_stairs", "minecraft:acacia_stairs", "minecraft:dark_oak_stairs", "minecraft:brick_stairs", "minecraft:stone_brick_stairs", "minecraft:nether_brick_stairs", "minecraft:sandstone_stairs", "minecraft:quartz_stairs" -> meta
+                < 8 ? (meta & 4) | (5 - turn.side(5 - (meta & 3))) : -1;
+            case "minecraft:log", "minecraft:log2", "minecraft:hay_block" -> Math.abs(turn.x()) == 3 && (meta & 12) != 0
+                && (meta & 12) != 12 ? meta ^ 12 : meta;
+            case "minecraft:quartz_block" -> meta > 4 ? -1 : meta >= 3 && Math.abs(turn.x()) == 3 ? 7 - meta : meta;
+            default -> -1;
+        };
+        if (after < 0) return null;
+        return after == meta ? block : new BlockVariant(block.registry(), after);
     }
 
     /** The source's positive horizontal axis follows the path's left normal in the XZ plane. */

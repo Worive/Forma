@@ -72,7 +72,9 @@ final class ToolPreset {
                         path.surface()
                             .thickness()));
             } else if (state.copyPath()) {
-                values.add(state.copyStyle.name());
+                values.add(
+                    state.copyStyle == EditorState.PathStyle.ARRAY && state.followPath ? "ARRAY_FOLLOW"
+                        : state.copyStyle.name());
                 values.add(Integer.toString(state.arraySpacing));
             }
             if (shape.type()
@@ -286,7 +288,9 @@ final class ToolPreset {
                 integer(parts[19], 2, BlockPath.MAX_POINTS - 2),
                 integer(parts[20], 1, PathSurface.MAX_THICKNESS))
             : null;
-        EditorState.PathStyle copyStyle = size == 20 ? EditorState.PathStyle.valueOf(parts[18]) : null;
+        boolean follow = size == 20 && "ARRAY_FOLLOW".equals(parts[18]);
+        EditorState.PathStyle copyStyle = follow ? EditorState.PathStyle.ARRAY
+            : size == 20 ? EditorState.PathStyle.valueOf(parts[18]) : null;
         if (size == 20 && (copyStyle != EditorState.PathStyle.ARRAY && copyStyle != EditorState.PathStyle.PROFILE
             || !flag(parts[10])
             || path.stepped())) throw new IllegalArgumentException("Invalid clipboard path");
@@ -305,6 +309,7 @@ final class ToolPreset {
             if (!Boolean.parseBoolean(parts[10])) state.shapeRepeat = repeat;
             state.copyStyle = copyStyle;
             state.arraySpacing = spacing;
+            state.followPath = follow;
             state.deck = deck;
             state.deckEdge = edge;
             state.path = path.withSurface(surface);

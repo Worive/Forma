@@ -317,6 +317,30 @@ public final class WorkspaceTests {
             .awaitServer("two layers extruded", () -> assertWall(helper, 4))
             .click(FormaUi.help("undo extrusion", "Undo the last edit"))
             .awaitServer("one undo restores the wall", () -> assertWall(helper, 2))
+            .client("start a direct extrusion", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                workspace(screen).selectTool(Tool.BOX);
+                EditorState state = state(screen);
+                state.selection.commit(source, false);
+                state.handles = EditorState.Handles.RESIZE;
+                beginCopyDrag(c, end, x, y, z, 1.25);
+            })
+            .awaitClient(
+                "apply is available for this preview",
+                c -> {
+                    if (!state(c.screen(EditorScreen.class)).canCommitDrag)
+                        throw new AssertionError("Missing drag preview");
+                })
+            .capture("direct-extrusion")
+            .client("apply while dragging", c -> {
+                LwjglInput.mouse(c.screen(), end.x, end.y, 1, true);
+                LwjglInput.mouse(c.screen(), end.x, end.y, 1, false);
+                endCopyDrag(c, end);
+                assertCopyDrag(c, source, false);
+            })
+            .awaitServer("direct extrusion matched the preview", () -> assertWall(helper, 4))
+            .click(FormaUi.help("undo direct extrusion", "Undo the last edit"))
+            .awaitServer("one undo restores the direct extrusion", () -> assertWall(helper, 2))
             .client("repeat the same wall with a gap", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
                 EditorState state = state(screen);
@@ -356,6 +380,19 @@ public final class WorkspaceTests {
                 camera(screen).frame(List.of(room), null);
                 LwjglInput.move(screen, 1, 1);
             })
+            .click(FormaUi.label("Guides"))
+            .click(FormaUi.label("Snap resize to chunks"))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("horizontal snapping also shows chunk borders", c -> {
+                var guides = state(c.screen(EditorScreen.class)).guides;
+                c.afterTest(() -> {
+                    guides.chunkBorders = false;
+                    guides.chunkSnap = false;
+                });
+                if (!guides.chunkBorders || !guides.chunkSnap) throw new AssertionError("Missing chunk guides");
+            })
+            .capture("chunk-borders")
+            .client("leave chunk layout", c -> state(c.screen(EditorScreen.class)).guides.toggleBorders())
             .capture("resize-angled")
             .client("show extrusion controls", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', true))
             .capture("extrude-angled")
@@ -7905,6 +7942,8 @@ public final class WorkspaceTests {
             var edge = state.deckEdge;
             var copy = state.copyStyle;
             int spacing = state.arraySpacing;
+            boolean follow = state.followPath;
+            state.followPath = false;
             c.afterTest(() -> {
                 screen.builds()
                     .loadClipboard(clipboard);
@@ -7913,6 +7952,7 @@ public final class WorkspaceTests {
                 state.deckEdge = edge;
                 state.copyStyle = copy;
                 state.arraySpacing = spacing;
+                state.followPath = follow;
             });
             state.path = new BlockPath(0, false, false);
             state.deckEdge = null;
@@ -7949,17 +7989,18 @@ public final class WorkspaceTests {
                             platform.at(4, 4)
                                 .add(lift))),
                     null);
-            })
-            .awaitClient("review the complete preview", c -> {
-                EditorScreen screen = c.screen(EditorScreen.class);
-                EditorState state = state(screen);
-                if (!screen.builds()
-                    .canPlaceShape() || state.affected != count)
-                    throw new AssertionError("Expected " + count + " blocks, got " + state.affected);
-                preview.clear();
-                preview.putAll(state.maskedDeckCells());
-                if (preview.size() != count) throw new AssertionError("Incomplete preview");
-            })
+            });
+        if (style == EditorState.PathStyle.ARRAY) scenario.click(FormaUi.label("Follow path"));
+        scenario.awaitClient("review the complete preview", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            EditorState state = state(screen);
+            if (!screen.builds()
+                .canPlaceShape() || state.affected != count)
+                throw new AssertionError("Expected " + count + " blocks, got " + state.affected);
+            preview.clear();
+            preview.putAll(state.maskedDeckCells());
+            if (preview.size() != count) throw new AssertionError("Incomplete preview");
+        })
             .awaitServer("the preview leaves the world alone", () -> assertDeck(helper, platform, Map.of()))
             .capture("path-" + query)
             .click(FormaUi.label("Place path"))

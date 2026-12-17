@@ -40,7 +40,23 @@ public class InspectInspectorTest {
         assertEquals(27, state.selection.count());
         state.selection.undo();
         assertEquals(1, state.selection.count());
+        Button exclude = (Button) inspector.childrenView()
+            .stream()
+            .filter(w -> w instanceof Button b && "Exclude from selection".equals(b.label.get()))
+            .findFirst()
+            .get();
+        assertFalse(exclude.press());
+        state.selection.commit(new Cuboid(new BlockPos(-19, 62, 1), new BlockPos(-15, 66, 5)), false);
+        assertTrue(exclude.press());
+        assertEquals(125 - 27, state.selection.count());
+        assertFalse(state.selection.allows(-17, 64, 3));
+        assertTrue(state.selection.allows(-19, 64, 3));
+        assertFalse(exclude.press());
+        state.selection.undo();
+        assertEquals(125, state.selection.count());
+        state.selection.undo();
         state.editPin = null;
+        assertFalse(exclude.press());
         assertFalse(select.press());
         assertEquals(1, state.selection.count());
     }

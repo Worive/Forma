@@ -14,6 +14,7 @@ import org.junit.Test;
 
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.UiKey;
@@ -252,6 +253,135 @@ public class ShapeInspectorTest {
         assertEquals("7", width.value());
         inspector.layout(18, 30, 226, root.bounds, true, true, shelf);
         assertTrue(place.enabled.getAsBoolean());
+    }
+
+    @Test
+    public void surfaceSeamFollowsFocusAndCanBeUndoneWithoutMovingPins() {
+        EditorState state = new EditorState();
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 226, 360);
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("", null, () -> {})));
+        inspector.availableHeight = root.bounds.height;
+        for (int i = 0; i < 3; i++) state.addPathPoint(new BlockPos(4 * i, 20, 0));
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        Button endA = button(inspector, "End A here");
+        Button reverse = button(inspector, "Reverse B");
+        assertTrue(endA.press());
+        assertFalse(endA.press());
+        assertFalse(reverse.press());
+        assertEquals(
+            3,
+            state.path.surface()
+                .split());
+        assertEquals("A3", state.pathPinLabel(2));
+        state.navigatePins(true);
+        assertEquals(
+            2,
+            state.path.surface()
+                .split());
+        assertEquals("B1", state.pathPinLabel(2));
+        assertEquals(3, state.pathPoints.size());
+        state.navigatePins(false);
+        assertEquals(
+            3,
+            state.path.surface()
+                .split());
+        state.addPathPoint(new BlockPos(8, 20, 4));
+        state.addPathPoint(new BlockPos(0, 20, 4));
+        assertTrue(reverse.press());
+        assertEquals(3, state.focusedPin);
+        assertEquals(
+            45,
+            state.pathCells(256)
+                .size());
+        state.focusPathPin(0);
+        assertFalse(endA.press());
+        button(inspector, "Round").press();
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertFalse(endA.visible || reverse.visible);
+        assertEquals("3", state.pathPinLabel(2));
+    }
+
+    @Test
+    public void smoothBendsAcceptExactValuesAndGroupDragsWithoutCrossingTheSeam() {
+        EditorState state = new EditorState();
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.path = state.path.withCurve(BlockPath.Curve.SMOOTH);
+        state.setSurfaceSplit(3);
+        assertFalse(state.canUndoPin());
+        for (int i = 0; i < 3; i++) state.addPathPoint(new BlockPos(4 * i, 20, 0));
+        state.addPathPoint(new BlockPos(0, 20, 4));
+        state.addPathPoint(new BlockPos(8, 20, 4));
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 226, 350);
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("", null, () -> {})));
+        inspector.availableHeight = root.bounds.height;
+        state.focusPathPin(1);
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        NumberSlider in = slider(inspector, "Incoming");
+        NumberSlider out = slider(inspector, "Outgoing");
+        assertTrue(in.visible && out.visible);
+        assertTrue(in.bounds.right() <= out.bounds.x);
+        assertTrue(inspector.bounds.bottom() <= root.bounds.bottom());
+        input.down(in.bounds.x + in.bounds.width / 2, in.bounds.y + 5, 0);
+        assertTrue(inspector.editingText());
+        for (char c : "125".toCharArray()) input.key(UiKey.OTHER, c, false, false);
+        input.key(UiKey.ENTER, '\0', false, false);
+        assertFalse(inspector.editingText());
+        assertEquals(
+            125,
+            state.focusedPathPin()
+                .incoming());
+        assertEquals(
+            100,
+            state.focusedPathPin()
+                .outgoing());
+
+        int x = out.bounds.right() - 3;
+        int y = out.bounds.y + 5;
+        input.down(x, y, 0);
+        input.move(x + 15, y);
+        input.move(x + 35, y);
+        input.up(x + 35, y, 0);
+        assertEquals(
+            108,
+            state.focusedPathPin()
+                .outgoing());
+        state.navigatePins(true);
+        assertEquals(
+            100,
+            state.focusedPathPin()
+                .outgoing());
+        assertEquals(
+            125,
+            state.focusedPathPin()
+                .incoming());
+        state.focusPathPin(2);
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertTrue(in.visible && !out.visible);
+        state.focusPathPin(3);
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertTrue(!in.visible && out.visible);
+        state.path = state.path.withCurve(BlockPath.Curve.STRAIGHT);
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertFalse(in.visible || out.visible);
+    }
+
+    private static NumberSlider slider(ShapeInspector inspector, String help) {
+        return inspector.childrenView()
+            .stream()
+            .filter(w -> w instanceof NumberSlider)
+            .map(NumberSlider.class::cast)
+            .filter(slider -> slider.help.startsWith(help))
+            .findFirst()
+            .orElseThrow();
     }
 
     @Test

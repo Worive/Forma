@@ -14,6 +14,22 @@ import com.worive.forma.common.core.Cuboid;
 public class ConstructionGuidesTest {
 
     @Test
+    public void chunkResizeSnapsNegativeBoundariesWithoutChangingHeightOrIdleAxes() {
+        ConstructionGuides guides = new ConstructionGuides();
+        guides.toggleChunkSnap();
+        assertTrue(guides.chunkBorders);
+        Cuboid region = new Cuboid(new BlockPos(-1, 5, 0), new BlockPos(15, 9, 15));
+        assertEquals(region.dimensions() + " · 2 × 1 chunks", guides.resizeLabel(region));
+        assertEquals(1, guides.resizeDistance(1, -1, 0), 0);
+        assertEquals(-15, guides.resizeDistance(-1, -1, 2), 0);
+        assertEquals(0, guides.resizeDistance(0.25, 7, 0), 0);
+        assertEquals(2, guides.resizeDistance(2, 7, 1), 0);
+        assertEquals(-16, guides.resizeDistance(-10, 0, 2), 0);
+        guides.toggleBorders();
+        assertEquals(1, guides.resizeDistance(1, 7, 0), 0);
+    }
+
+    @Test
     public void isolatedLayerUsesWorldCoordinatesAndResets() {
         Cutaway cut = new Cutaway();
         Cuboid box = new Cuboid(new BlockPos(-5, 3, -7), new BlockPos(2, 7, -2));

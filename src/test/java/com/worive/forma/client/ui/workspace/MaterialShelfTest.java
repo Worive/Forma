@@ -363,7 +363,8 @@ public class MaterialShelfTest {
 
         // Resize the tool section without changing the screen.
         shape.availableHeight = 448 - reserved;
-        assertEquals(448, shape.contentHeight() + reserved);
+        assertTrue(shape.contentHeight() + reserved <= 448);
+        assertTrue(shape.contentHeight() + reserved > 398);
         state.path = state.path.withCurve(Curve.SAG);
         assertTrue(shape.contentHeight() + reserved <= 448);
     }

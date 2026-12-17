@@ -4,6 +4,8 @@ import java.text.NumberFormat;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import com.worive.forma.client.editor.EditorState;
@@ -54,9 +56,10 @@ final class ShapeInspector extends Widget {
     private final Button stepped;
     private final Button deck;
     private final Button profile;
-    private final Button array;
+    private final Button array, follow;
     private final Button surface;
     private final NumberSlider split;
+    private final Button endA, reverseB;
     private final NumberSlider thickness;
     private final NumberSlider spacing;
     private final NumberSlider piers;
@@ -68,7 +71,8 @@ final class ShapeInspector extends Widget {
     private final Button previousPin;
     private final Button nextPin;
     private final Button pinMaterial;
-    private final Slider pinRadius;
+    private final NumberSlider incoming, outgoing;
+    private final NumberSlider pinRadius;
     private final Button resetMaterial;
     private final Button resetRadius;
     private final Button deletePin;
@@ -128,24 +132,37 @@ final class ShapeInspector extends Widget {
             "Profile",
             PathStyle.PROFILE,
             "Sweep a copied upright slice along the path. Copy it one block thick.");
-        array = style("Array", PathStyle.ARRAY, "Repeat the clipboard from the first pin, keeping its orientation");
+        array = style("Array", PathStyle.ARRAY, "Repeat the clipboard from the first pin");
+        follow = add(new Button("Follow path", null, () -> state.followPath = !state.followPath));
+        follow.checkbox = true;
+        follow.active = () -> state.followPath;
+        follow.help = "Turn copies in quarter turns along the path. Build the original facing +Z (south).";
         surface = style(
             "Surface",
             PathStyle.SURFACE,
-            "Draw A, then B in the same direction. Set A pins to divide the profiles.");
+            "Draw two profiles. Focus the last pin of the first profile and choose End A here.");
         split = add(
-            new NumberSlider(
+            new PinSlider(
                 2,
                 BlockPath.MAX_POINTS - 2,
                 () -> state.path.surface()
                     .split(),
-                n -> state.path = state.path.withSurface(
-                    new PathSurface(
-                        n,
-                        state.path.surface()
-                            .thickness())),
-                true));
+                state::setSurfaceSplit));
         split.help = "First N pins form A. The remaining pins form B. Each needs at least two pins.";
+        endA = add(new Button("End A here", null, () -> state.setSurfaceSplit(state.focusedPin + 1)));
+        endA.enabled = () -> pin() != null && state.focusedPin >= 1
+            && state.focusedPin < BlockPath.MAX_POINTS - 2
+            && state.focusedPin + 1 != state.path.surface()
+                .split();
+        endA.help = "Use the focused pin as the last pin of A. All pins after it belong to B.";
+        endA.disabledHelp = () -> state.focusedPin + 1 == state.path.surface()
+            .split() ? "A already ends here" : "Choose the second pin or later and leave room for two B pins";
+        reverseB = add(new Button("Reverse B", null, state::reverseProfileB));
+        reverseB.enabled = state::shapeReady;
+        reverseB.help = "Untwist the surface by matching the start of A to the other end of B";
+        reverseB.disabledHelp = () -> "Add at least two pins to profile B";
+        endA.centerLabel = reverseB.centerLabel = true;
+        endA.face = reverseB.face = Face.SMALL;
         thickness = add(
             new NumberSlider(
                 PathSurface.MAX_THICKNESS,
@@ -245,13 +262,14 @@ final class ShapeInspector extends Widget {
             "block",
             () -> pin() != null && pin().material() != null,
             () -> state.setFocusedPinMaterial(null));
+        incoming = strength(true);
+        outgoing = strength(false);
         pinRadius = add(
-            new NumberSlider(
+            new PinSlider(
                 0,
                 BlockPath.MAX_RADIUS,
                 () -> pin() == null || pin().radius() < 0 ? state.path.radius() : pin().radius(),
-                state::setFocusedPinRadius,
-                true));
+                state::setFocusedPinRadius));
         pinRadius.help = "Blend this radius toward neighboring pins";
         resetRadius = pathDefault(
             "radius",
@@ -407,6 +425,50 @@ final class ShapeInspector extends Widget {
         return button;
     }
 
+    /** Treat a drag across many values as one pin edit, just like dragging a handle in the viewport. */
+    private final class PinSlider extends NumberSlider {
+
+        PinSlider(int min, int max, IntSupplier current, IntConsumer change) {
+            super(min, max, current, change, true);
+        }
+
+        @Override
+        protected boolean down(Input input, int x, int y, int button) {
+            if (button != 0) return false;
+            state.beginPinDrag();
+            if (super.down(input, x, y, button)) return true;
+            state.finishPinDrag(false);
+            return false;
+        }
+
+        @Override
+        protected void up(Input input, int x, int y) {
+            state.finishPinDrag(false);
+        }
+
+        @Override
+        protected void cancelCapture() {
+            state.finishPinDrag(true);
+        }
+    }
+
+    private NumberSlider strength(boolean in) {
+        NumberSlider slider = add(
+            new PinSlider(
+                0,
+                BlockPath.MAX_STRENGTH,
+                () -> pin() == null ? BlockPath.DEFAULT_STRENGTH : in ? pin().incoming() : pin().outgoing(),
+                value -> state.setFocusedPinStrength(in, value)).format(1, "%"));
+        slider.help = (in ? "Incoming" : "Outgoing") + " bend · 100% restores the default handle";
+        return slider;
+    }
+
+    private boolean hasSpan(int end) {
+        return end > 0 && end < state.pathPoints.size()
+            && (state.path.surface() == null || end != state.path.surface()
+                .split());
+    }
+
     private Button pathDefault(String setting, BooleanSupplier overridden, Runnable reset) {
         Button button = add(new Button("", null, reset));
         button.label = () -> overridden.getAsBoolean() ? "Reset" : "Default";
@@ -421,6 +483,9 @@ final class ShapeInspector extends Widget {
     boolean editingText() {
         if (input.focused(radius) || bays.editing()
             || openings.editing()
+            || incoming.editing()
+            || outgoing.editing()
+            || pinRadius.editing()
             || split.editing()
             || thickness.editing()
             || spacing.editing()
@@ -433,31 +498,46 @@ final class ShapeInspector extends Widget {
     }
 
     private String pinLabel() {
-        String name = "Pin " + (state.focusedPin + 1);
-        if (state.path.surface() == null) return name;
-        return (state.focusedPin < state.path.surface()
-            .split() ? "A · " : "B · ") + name;
+        return "Pin " + state.pathPinLabel(state.focusedPin);
+    }
+
+    private int profileSize() {
+        int size = state.pathPoints.size();
+        PathSurface surface = state.path.surface();
+        if (surface == null) return size;
+        return state.focusedPin < surface.split() ? Math.min(size, surface.split()) : size - surface.split();
     }
 
     private EditorState.PathPin pin() {
         return state.focusedPathPin();
     }
 
-    private boolean compactRoad() {
-        return state.pathMode && state.deck != null && pathHeight(false) > availableHeight;
+    private boolean compactPath() {
+        return state.pathMode && pathHeight(false) > availableHeight;
     }
 
-    private int pathHeight(boolean compact) {
+    private int pathRows() {
         int settings = switch (state.pathStyle()) {
-            case PATH, SURFACE -> 2;
+            case PATH -> 2;
+            case SURFACE -> 3;
             case ROAD -> 4;
-            case ARRAY -> 1;
+            case ARRAY -> 2;
             case STAIRS, PROFILE -> 0;
         };
         int rows = 5 + settings + (state.path.curve() == Curve.SAG ? 2 : 0);
         int pinRows = state.copyPath() ? 1 : state.pathStyle() == PathStyle.PATH ? 3 : 2;
-        int step = compact ? ROW + 2 : STEP;
-        return rows * step + (compact ? 0 : SECTION) + (pin() == null ? 0 : pinRows * step + SECTION);
+        if (state.path.smooth() && (hasSpan(state.focusedPin) || hasSpan(state.focusedPin + 1))) pinRows++;
+        return rows + (pin() == null ? 0 : pinRows);
+    }
+
+    private int compactPathStep() {
+        int room = availableHeight - (pin() == null ? 0 : SECTION);
+        return Math.max(ROW + 1, Math.min(STEP, room / pathRows()));
+    }
+
+    private int pathHeight(boolean compact) {
+        return pathRows() * (compact ? compactPathStep() : STEP) + (compact ? 0 : SECTION)
+            + (pin() == null ? 0 : SECTION);
     }
 
     // Keep the entire repeat control visible on short screens, even with separate axes and bay controls.
@@ -466,7 +546,7 @@ final class ShapeInspector extends Widget {
     }
 
     private int rowStep() {
-        return compactShape() ? ROW + 1 : compactRoad() ? ROW + 2 : STEP;
+        return compactShape() ? ROW + 1 : compactPath() ? compactPathStep() : STEP;
     }
 
     private String trimLabel() {
@@ -483,7 +563,7 @@ final class ShapeInspector extends Widget {
     int contentHeight() {
         if (state.detaching()) return SECTION + 3 * STEP;
         if (state.editingSection()) return sectionHeight();
-        if (state.pathMode) return pathHeight(compactRoad());
+        if (state.pathMode) return pathHeight(compactPath());
         int axes = 1 + (state.shape.type()
             .isFlat() ? 0 : 1) + (state.separateShapeXZ ? 1 : 0);
         Type type = state.shape.type();
@@ -540,8 +620,8 @@ final class ShapeInspector extends Widget {
         boolean road = path && state.deck != null;
         boolean tube = path && state.pathStyle() == PathStyle.PATH;
         curve.button.visible = round.visible = deck.visible = stepped.visible = profile.visible = array.visible = surface.visible = path;
-        split.visible = thickness.visible = path && state.path.surface() != null;
-        spacing.visible = path && state.pathStyle() == PathStyle.ARRAY;
+        split.visible = endA.visible = reverseB.visible = thickness.visible = path && state.path.surface() != null;
+        follow.visible = spacing.visible = path && state.pathStyle() == PathStyle.ARRAY;
         piers.visible = road;
         radius.visible = radiusSlider.visible = tube;
         Type shapeType = state.shape.type();
@@ -552,6 +632,8 @@ final class ShapeInspector extends Widget {
         deckWidth.visible = edge.visible = matchEdge.visible = curbs.visible = road;
         slack.visible = inverted.visible = sag;
         previousPin.visible = nextPin.visible = deletePin.visible = focused;
+        incoming.visible = focused && state.path.smooth() && hasSpan(state.focusedPin);
+        outgoing.visible = focused && state.path.smooth() && hasSpan(state.focusedPin + 1);
         pinRadius.visible = resetRadius.visible = focused && tube;
         resetMaterial.visible = pinMaterial.visible = focused && !state.copyPath();
         type.button.visible = anchor.button.visible = repeat.visible = !path;
@@ -576,7 +658,7 @@ final class ShapeInspector extends Widget {
             }
             clipSelection.bounds = new Rect(x, next, width, ROW);
             dimensionsY = next + step;
-            next = dimensionsY + (compactRoad() ? 0 : SECTION);
+            next = dimensionsY + (compactPath() ? 0 : SECTION);
             int third = (width - 8) / 3;
             round.bounds = new Rect(x, next, third, ROW);
             deck.bounds = new Rect(x + third + 4, next, width - 2 * third - 8, ROW);
@@ -598,11 +680,15 @@ final class ShapeInspector extends Widget {
                 next += 4 * step;
             } else if (split.visible) {
                 split.bounds = new Rect(controlX, next, controlWidth, ROW);
-                thickness.bounds = new Rect(controlX, next + step, controlWidth, ROW);
-                next += 2 * step;
+                int middle = (width - 4) / 2;
+                endA.bounds = new Rect(x, next + step, middle, ROW);
+                reverseB.bounds = new Rect(x + middle + 4, next + step, width - middle - 4, ROW);
+                thickness.bounds = new Rect(controlX, next + 2 * step, controlWidth, ROW);
+                next += 3 * step;
             } else if (spacing.visible) {
                 spacing.bounds = new Rect(controlX, next, controlWidth, ROW);
-                next += step;
+                follow.bounds = new Rect(x, next + step, width, ROW);
+                next += 2 * step;
             } else if (tube) {
                 int entryWidth = 78;
                 radiusSlider.bounds = new Rect(controlX, next, controlWidth - entryWidth - 3, ROW);
@@ -617,6 +703,16 @@ final class ShapeInspector extends Widget {
                 previousPin.bounds = new Rect(x, rowY, navWidth, ROW);
                 nextPin.bounds = new Rect(x + navWidth + 4, rowY, navWidth, ROW);
                 deletePin.bounds = new Rect(x + width - 92, rowY, 92, ROW);
+                if (incoming.visible || outgoing.visible) {
+                    rowY += step;
+                    if (incoming.visible && outgoing.visible) {
+                        int halfRow = width / 2;
+                        incoming.bounds = new Rect(x + 24, rowY, halfRow - 30, ROW);
+                        outgoing.bounds = new Rect(x + halfRow + 30, rowY, width - halfRow - 30, ROW);
+                    } else {
+                        incoming.bounds = outgoing.bounds = new Rect(controlX, rowY, controlWidth, ROW);
+                    }
+                }
                 pinMaterial.bounds = new Rect(controlX, rowY + step, controlWidth - 64, ROW);
                 resetMaterial.bounds = new Rect(controlX + controlWidth - 60, rowY + step, 60, ROW);
                 pinRadius.bounds = new Rect(controlX, rowY + 2 * step, controlWidth - 64, ROW);
@@ -755,7 +851,7 @@ final class ShapeInspector extends Widget {
         label(paint, "Mode", bounds.x, pathMode.bounds);
         if (state.pathMode) {
             label(paint, "Curve", bounds.x, curve.button.bounds);
-            if (!compactRoad()) section(paint, "Path defaults", bounds.x, dimensionsY, bounds.width);
+            if (!compactPath()) section(paint, "Path defaults", bounds.x, dimensionsY, bounds.width);
             if (state.deck != null) {
                 label(paint, "Width", bounds.x, deckWidth.bounds);
                 label(paint, state.deck.width() + " blocks", matchEdge.bounds.x, deckWidth.bounds);
@@ -778,7 +874,10 @@ final class ShapeInspector extends Widget {
             if (slack.visible) label(paint, "Slack", bounds.x, slack.bounds);
             EditorState.PathPin pin = pin();
             if (pin == null) return;
-            section(paint, pinLabel() + " of " + state.pathPoints.size(), bounds.x, pinY, bounds.width);
+            section(paint, pinLabel() + " of " + profileSize(), bounds.x, pinY, bounds.width);
+            if (incoming.visible) label(paint, "In", bounds.x, incoming.bounds);
+            if (outgoing.visible)
+                label(paint, "Out", bounds.x + (incoming.visible ? bounds.width / 2 : 0), outgoing.bounds);
             if (pinMaterial.visible) label(paint, "Override", bounds.x, pinMaterial.bounds);
             if (pinRadius.visible) label(paint, "Radius", bounds.x, pinRadius.bounds);
             return;
@@ -880,6 +979,11 @@ final class ShapeInspector extends Widget {
                 + " blocks";
         }
         String geometry = state.pathMode ? state.pathPoints.size() + " pins" : dimensions();
+        if (state.pathMode && state.path.surface() != null) {
+            int a = state.path.surface()
+                .split();
+            geometry = "A " + a + " · B " + (state.pathPoints.size() - a);
+        }
         if (count == 0 && state.pathMode
             && state.deck != null
             && state.pathPoints.stream()

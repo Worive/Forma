@@ -54,9 +54,11 @@ Forma remembers the current layout when you close the workspace. Under **View �
 
 To mark a point in midair, choose **Guides → Construction plane**, right-click a face and aim along its plane. Choose it again to clear it.
 
+For a chunk-aligned workshop, enable **Guides → Chunk borders**. **Snap resize to chunks** turns on the grid and snaps X and Z faces to 16-block boundaries. Height keeps the normal drag step. While dragging, the size label shows how many chunks the box touches along X and Z. Turning off the borders also turns off chunk snapping.
+
 To inspect a service floor, select the room, choose **Isolate** and open **Cutaway → Single layer**. Step through the floors or change the axis for a vertical slice. This changes what you see and can pick. Edits still use your full selection.
 
-In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer or Implosion Compressor controller. When its alignment is available, **Select machine bounds** replaces your selection with the expected volume, including air. This is a layout aid. It does not check whether the machine is assembled.
+In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer, Implosion Compressor, Large Chemical Reactor or GregTech Coke Oven controller. When its alignment is available, **Select machine bounds** replaces your selection with the expected volume, including air. To build around the machine, select a larger room first, pin the controller and choose **Exclude from selection**. The cutout includes internal air. Undo restores the previous selection. This only changes the current selection and does not check assembly or protect against later edits outside that selection.
 
 ## Change a building
 
@@ -87,6 +89,10 @@ Use **Mask → Any face** to cycle through **Top**, **Sides** and **Rim**. Rim r
 
 For a custom canopy, choose **Shape & Path → Path → Surface**. Draw one edge, then draw the opposite edge starting at the same end. Set **A pins** to the number of points on the first edge. The edges can have different numbers of pins. Adjust the pins and **Thickness** (1–12 blocks) in the preview. Steep changes can leave steps where the thickness direction changes.
 
+If the sheet twists, choose **Reverse B**. To move the split, focus the last pin of the first edge and choose **End A here**. Each edge needs at least two pins. On smooth curves, edit **In** and **Out** to adjust how the curve approaches and leaves the focused pin.
+
+For lamps or supports, copy a small build and choose **Path → Array**. Adjust **Spacing** along the line. Copies keep their original orientation by default. To turn them with a bend, build the original facing south (+Z) and enable **Follow path**. Copies turn in 90° steps. If a block cannot be rotated safely, turn off **Follow path** to keep its original orientation.
+
 ### Repeat an editable shape
 
 Choose **Shape & Path → Shape** and set **Repeat** to the number of positions, including the first. Pick a direction and set **Gap** to the number of blocks to leave untouched. Three seven-block arches with a gap of two span 25 blocks. Check the preview and choose **Place group**.
@@ -104,6 +110,8 @@ Select one box with **Select**. Drag its center or an axis arrow to set the dist
 Press **H** to cycle handles. **Resize** shows a small cube on an axis extending from each face. Red controls X, green Y and blue Z. Pull a cube to resize along one axis, or drag a face or edge directly. Watch the dimensions while dragging. **Move** uses arrows. On a pinned paste or in **Move Blocks**, drag a rotation ring to turn the build in quarter turns.
 
 To extend a wall, select one box and hold **Left Shift** in **Resize**. The cubes turn into arrows. Pull an arrow outward to repeat the outer layer of blocks. The pull distance sets the number of layers. To fly down while these handles are visible, hold Shift while looking around with the mouse.
+
+For a quick placement, keep Shift and the drag button held. When the apply hint appears, right-click once to place the preview and stay in **Select**. This uses the pin binding and requires **Skip air**, skipped entities, and no active mask, symmetry or settling. One undo removes the edit.
 
 Release Shift before the mouse to move or resize just the selection. Release the mouse with Shift down to review in **Stack**. Scroll over the world to fine-tune the number of copies or layers. **Esc** cancels the drag or returns from that review to the original selection. Confirm the Stack action to place the copies in one undoable edit. Large previews may show outlines only.
 
@@ -150,9 +158,15 @@ Start with a short stretch of hillside. For brush strokes, **release to apply** 
 
 Choose **Soft** falloff in Sculpt for a smooth transition at the edge of a stroke.
 
+Use **Mask → Any slope** to cycle between flat ground, a one-block step and a steep edge. Forma checks the largest step to the four horizontal neighbors. The filter works on the ground and the cell directly above it.
+
+To leave clearance around a track, add its block under **Nearby blocks**, choose **Avoid** and set **Radius** to 1–3 blocks. **Near** keeps only positions within that distance. The radius includes the block itself and extends in all directions. Keep the area loaded and avoid changing the surroundings while the edit runs.
+
 For procedural work, **Generate / Deform** can place blocks where an expression is positive, remap where blocks are copied from or distort a region with seeded noise. Start with a small box and keep the seed fixed while adjusting strength.
 
 For a reusable radius, choose centered coordinates and enter `radius=4; x^2 + z^2 < radius^2`. Up to three leading integer assignments from 0 to 256 become sliders. Save the expression in **Presets** to reuse it with the current material, selection and mask.
+
+To cut a vertical opening from the center of that shape, enter `x^2 + z^2 < 1` under **Add operation** and choose **Cut**. **Union** adds matching positions and **Keep** narrows the current result. Operations run from top to bottom. Pause a row to compare, or move it to change the order. The undo arrow beside the operations changes the formula draft. The complete expression, including paused rows, must fit in 256 characters.
 
 ## Schematics
 
