@@ -34,6 +34,19 @@ public class ClipboardReportTest {
     private final BlockVariant block = new BlockVariant("mod:block", 14);
 
     @Test
+    public void ignoredClipboardWriteDoesNotReportSuccess() {
+        var input = new Input(new Widget(), new TextEdit.Clipboard() {
+
+            public String read() {
+                return "old clipboard";
+            }
+
+            public void write(String text) {}
+        });
+        assertFalse(ClipboardReport.copy(input, "Add\tRemove"));
+    }
+
+    @Test
     public void repeatSeparatesMissingMappingsFromGapsAndSavedHoles() throws IOException {
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         try (GZIPOutputStream stream = new GZIPOutputStream(data)) {
@@ -59,6 +72,12 @@ public class ClipboardReportTest {
             report.export()
                 .endsWith(
                     "2\tmod:block\t14\t2\tBlock entity data\t\n\tmissing:ore\t\t\tUnresolved mapping\t2\n\t\t\t\tOmitted\t3"));
+        assertTrue(
+            report
+                .changesFrom(
+                    ClipboardReport.Snapshot.preview(original, original, 1, file.sources(), Set.of(), Map.of()),
+                    cell -> 0)
+                .contains("1\t0\tmod:block\t14\t1\t2\t2\tBlock entity data"));
         BlockClipboard remapped = file.replace(Map.of("missing:ore", new BlockVariant("mod:block", 3)));
         var resolved = ClipboardReport.Snapshot.preview(
             remapped,
@@ -96,6 +115,48 @@ public class ClipboardReportTest {
         assertTrue(report.contains("\t4\t1\tGT machine #6"));
         assertTrue(report.contains("\t4\t1\tGT machine #9"));
         assertTrue(report.contains("\t4\t1\tUnresolved GT machine ID"));
+    }
+
+    @Test
+    public void upgradeSeparatesMachinesAndLeavesUnknownIdsForManualReview() {
+        BlockVariant casing = new BlockVariant(SchematicImport.GT_MACHINES, 4);
+        BlockClipboard source = new BlockClipboard(
+            end,
+            List.of(new Cell(origin, casing, new byte[1]), new Cell(second, casing), new Cell(end, block)));
+        var current = ClipboardReport.Snapshot.preview(source, source, 1, List.of(), Set.of(), Map.of());
+        var target = ClipboardReport.Snapshot.preview(source, source, 1, List.of(), Set.of(), Map.of(origin, 9));
+        String changes = target.changesFrom(current, cell -> 6);
+        String machine = "\tgregtech:gt.blockmachines\t4\t";
+        assertTrue(changes.contains("\n1\t0" + machine + "0\t1\t1\tGT machine #9"));
+        assertTrue(changes.contains("\n0\t1" + machine + "1\t0\t0\tGT machine #6"));
+        assertTrue(changes.contains("\n\t" + machine + "1\t1\t1\tUnresolved GT machine ID"));
+        assertFalse(changes.contains("mod:block"));
+    }
+
+    @Test
+    public void comparisonKeepsExcludedCellsOnTheirOwnSideAndIgnoresAir() {
+        var old = BlockClipboard.imported(end, List.of(new Cell(origin, block)), Set.of(second), List.of());
+        var next = BlockClipboard.imported(
+            end,
+            List.of(
+                new Cell(origin, new BlockVariant("mod:block", 3)),
+                new Cell(second, new BlockVariant("minecraft:air", 0))),
+            Set.of(end),
+            List.of());
+        var current = new ClipboardReport.Snapshot(
+            BlockCounts.count(
+                old.cells.stream()
+                    .map(cell -> cell.block)),
+            old,
+            Map.of("+bad\nname", 1));
+        var target = ClipboardReport.Snapshot.preview(next, next, 1, List.of(), Set.of(), Map.of());
+        String changes = target.changesFrom(current, cell -> 0);
+        assertTrue(changes.contains("\n0\t1\tmod:block\t14"));
+        assertTrue(changes.contains("\n1\t0\tmod:block\t3"));
+        assertTrue(changes.contains("\n\t\t'+bad name\t\t1\t\t\tUnresolved mapping"));
+        assertTrue(changes.contains("\n\t\t\t\t\t1\t\tOmitted"));
+        assertFalse(changes.contains("minecraft:air"));
+        for (String line : changes.split("\n")) assertEquals(8, line.split("\t", -1).length);
     }
 
     @Test

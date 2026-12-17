@@ -756,6 +756,7 @@ final class SchematicBrowser extends Widget {
         private final Button older;
         private final Button restore;
         private final Button back;
+        private final Button changes;
         private final Button place;
         private BlockClipboard single;
         private ClipboardReport.Snapshot report;
@@ -833,6 +834,9 @@ final class SchematicBrowser extends Widget {
             restore.disabledHelp = () -> "Only original versions can be restored";
             back = add(new Button("Back", Icon.PREVIOUS, this::back));
             back.centerLabel = true;
+            changes = add(new Button("Copy changes", Icon.CLIPBOARD, this::copyChanges));
+            changes.enabled = () -> result != null && builds.clipboard() != null && !builds.busy();
+            changes.help = "Copy block additions and removals from clipboard to preview. Positions and item costs excluded.";
             place = add(
                 new ClipboardReport(
                     "Place",
@@ -964,6 +968,16 @@ final class SchematicBrowser extends Widget {
             report = null;
         }
 
+        private void copyChanges() {
+            var current = new ClipboardReport.Snapshot(
+                builds.clipboardCounts(),
+                builds.clipboard(),
+                builds.unresolvedBlocks());
+            if (ClipboardReport.copy(input, report().changesFrom(current, host::machineId)))
+                toasts.push(Toasts.Kind.INFO, "Copied changes from clipboard to preview", null, null);
+            else toasts.push(Toasts.Kind.WARNING, "Clipboard unavailable · Changes not copied", null, null);
+        }
+
         private ClipboardReport.Snapshot report() {
             if (result == null) return null;
             if (report == null) report = ClipboardReport.Snapshot
@@ -993,7 +1007,10 @@ final class SchematicBrowser extends Widget {
             older.bounds = new Rect(area.x, area.y + 275, width, 26);
             restore.bounds = new Rect(area.x, area.y + 307, width, 26);
             back.bounds = new Rect(area.x, area.bottom() - 31, 78, 26);
-            place.bounds = new Rect(area.x + 82, area.bottom() - 31, area.width - 82, 26);
+            changes.visible = picking == null && builds.clipboard() != null && input.clipboard != null;
+            changes.bounds = new Rect(back.bounds.right() + 4, back.bounds.y, 136, 26);
+            int start = changes.visible ? changes.bounds.right() + 4 : changes.bounds.x;
+            place.bounds = new Rect(start, back.bounds.y, area.right() - start, 26);
         }
 
         @Override

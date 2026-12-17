@@ -2,6 +2,7 @@ package com.worive.forma.client.ui.workspace;
 
 import java.text.NumberFormat;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,6 +13,7 @@ import java.util.function.ToIntFunction;
 
 import com.worive.forma.client.editor.BlockCounts;
 import com.worive.forma.client.editor.SchematicImport;
+import com.worive.forma.client.editor.SchematicImport.MaterialKey;
 import com.worive.forma.client.editor.SchematicImport.Source;
 import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.widget.Button;
@@ -55,11 +57,24 @@ final class ClipboardReport extends Button {
         if (button != 1) return super.down(input, x, y, button);
         Snapshot report = enabled.getAsBoolean() ? source.get() : null;
         if (input.clipboard != null && report != null) {
-            input.clipboard.write(report.export(readMachine));
-            notice.accept("Copied rebuild report");
+            notice.accept(
+                copy(input, report.export(readMachine)) ? "Copied rebuild report"
+                    : "Clipboard unavailable · Report not copied");
         }
         // Never capture a secondary click. Button.up would start placement.
         return false;
+    }
+
+    /** Minecraft may silently ignore a write when the desktop clipboard is busy. */
+    static boolean copy(Input input, String text) {
+        try {
+            if (input.clipboard == null) return false;
+            input.clipboard.write(text);
+            String read = input.clipboard.read();
+            return read != null && text.equals(read.replace("\r\n", "\n"));
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
     }
 
     record Snapshot(String heading, BlockCounts counts, BlockClipboard single, int copies, int omitted,
@@ -119,7 +134,12 @@ final class ClipboardReport extends Button {
             return export(cell -> 0);
         }
 
-        String export(ToIntFunction<BlockClipboard.Cell> readMachine) {
+        private record Amount(int count, int manual) {
+
+            static final Amount NONE = new Amount(0, 0);
+        }
+
+        private Map<MaterialKey, Amount> materials(ToIntFunction<BlockClipboard.Cell> readMachine) {
             Map<BlockVariant, Map<Integer, Integer>> machines = new HashMap<>();
             Map<BlockVariant, Integer> manual = new HashMap<>();
             for (BlockClipboard.Cell cell : single.cells) {
@@ -130,30 +150,93 @@ final class ClipboardReport extends Button {
                         .merge(id, copies, Integer::sum);
                 } else if (cell.data != null) manual.merge(cell.block, copies, Integer::sum);
             }
-            StringBuilder text = new StringBuilder(
-                "Blocks (item costs unknown)\tRegistry\tMetadata\tConfigure manually\tStatus\tExcluded cells");
+            Map<MaterialKey, Amount> rows = new LinkedHashMap<>();
             counts.rows()
                 .forEach(row -> {
                     BlockVariant block = row.getKey();
                     if (machines.containsKey(block)) {
                         machines.get(block)
-                            .forEach(
-                                (id, count) -> append(
-                                    text,
-                                    block,
-                                    count,
-                                    count,
-                                    id == 0 ? "Unresolved GT machine ID" : "GT machine #" + id));
+                            .forEach((id, count) -> rows.put(new MaterialKey(block, id), new Amount(count, count)));
                     } else {
-                        int configure = manual.getOrDefault(block, 0);
-                        append(
-                            text,
-                            block,
-                            row.getValue(),
-                            configure,
-                            configure == 0 ? "Block state" : "Block entity data");
+                        rows.put(new MaterialKey(block, 0), new Amount(row.getValue(), manual.getOrDefault(block, 0)));
                     }
                 });
+            return rows;
+        }
+
+        private static String status(MaterialKey key, int manual) {
+            if (SchematicImport.GT_MACHINES.equals(
+                key.variant()
+                    .registry()))
+                return key.machineId() == 0 ? "Unresolved GT machine ID" : "GT machine #" + key.machineId();
+            return manual == 0 ? "Block state" : "Block entity data";
+        }
+
+        String changesFrom(Snapshot clipboard, ToIntFunction<BlockClipboard.Cell> readMachine) {
+            Map<MaterialKey, Amount> before = clipboard.materials(readMachine);
+            Map<MaterialKey, Amount> after = materials(readMachine);
+            before.keySet()
+                .forEach(key -> after.putIfAbsent(key, Amount.NONE));
+            StringBuilder text = new StringBuilder(
+                "Add\tRemove\tRegistry\tMetadata\tClipboard\tPreview\tConfigure manually (preview)\tStatus (item costs unknown)");
+            after.forEach((key, target) -> {
+                Amount source = before.getOrDefault(key, Amount.NONE);
+                int delta = target.count - source.count;
+                boolean unknown = key.machineId() == 0 && SchematicImport.GT_MACHINES.equals(
+                    key.variant()
+                        .registry());
+                if (delta == 0 && target.manual == 0 && source.manual == 0) return;
+                text.append('\n');
+                if (unknown) text.append('\t');
+                else text.append(Math.max(delta, 0))
+                    .append('\t')
+                    .append(Math.max(-delta, 0));
+                text.append('\t')
+                    .append(
+                        reportName(
+                            key.variant()
+                                .registry()))
+                    .append('\t')
+                    .append(
+                        key.variant()
+                            .metadata())
+                    .append('\t')
+                    .append(source.count)
+                    .append('\t')
+                    .append(target.count)
+                    .append('\t')
+                    .append(target.manual)
+                    .append('\t')
+                    .append(status(key, source.manual + target.manual));
+            });
+            clipboard.exclusions(text, true);
+            exclusions(text, false);
+            if (text.indexOf("\n") < 0) text.append("\n\t\t\t\t\t\t\tNo block count changes");
+            return text.toString();
+        }
+
+        private void exclusions(StringBuilder text, boolean clipboard) {
+            String column = clipboard ? "\t\t" : "\t\t\t";
+            String remaining = clipboard ? "\t\t\t" : "\t\t";
+            unresolved.forEach(
+                (name, count) -> text.append("\n\t\t")
+                    .append(reportName(name))
+                    .append(column)
+                    .append(count)
+                    .append(remaining)
+                    .append("Unresolved mapping"));
+            if (otherOmissions() > 0) text.append("\n\t\t")
+                .append(column)
+                .append(otherOmissions())
+                .append(remaining)
+                .append("Omitted");
+        }
+
+        String export(ToIntFunction<BlockClipboard.Cell> readMachine) {
+            StringBuilder text = new StringBuilder(
+                "Blocks (item costs unknown)\tRegistry\tMetadata\tConfigure manually\tStatus\tExcluded cells");
+            materials(readMachine).forEach(
+                (key, amount) -> append(text, key.variant(), amount.count, amount.manual, status(key, amount.manual)));
             unresolved.forEach(
                 (name, count) -> text.append("\n\t")
                     .append(reportName(name))
