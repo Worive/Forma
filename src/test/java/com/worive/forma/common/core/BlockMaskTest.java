@@ -42,6 +42,21 @@ public class BlockMaskTest {
             }
 
             @Override
+            public boolean openTop() {
+                return true;
+            }
+
+            @Override
+            public boolean openSide() {
+                return false;
+            }
+
+            @Override
+            public boolean device() {
+                return false;
+            }
+
+            @Override
             public boolean exposed() {
                 return true;
             }

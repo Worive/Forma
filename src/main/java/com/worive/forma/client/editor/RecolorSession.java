@@ -372,6 +372,7 @@ public final class RecolorSession {
     }
 
     private void discardDraft() {
+        auditioning = false;
         scratch.clear();
         scratchPalette = null;
     }
@@ -666,12 +667,24 @@ public final class RecolorSession {
         invalidate();
     }
 
+    /** Locking changes editability, so keep the palette cursor and the pre-audition assignments. */
+    public void toggleLock() {
+        if (active == null || task != null) return;
+        active.locked = !active.locked;
+        refreshPreview();
+        history.record(snapshot());
+    }
+
     public void reset() {
+        resetOutputs();
+        invalidate();
+    }
+
+    void resetOutputs() {
         for (Role role : roles) if (!role.locked) {
             role.pattern(null);
             for (Band band : role.bands) band.target = band.source;
         }
-        invalidate();
     }
 
     public List<Cuboid> region() {
@@ -866,6 +879,8 @@ public final class RecolorSession {
     }
 
     public void invalidate() {
+        currentPalette = null;
+        auditioning = false;
         refreshPreview();
         if (active != null) history.record(snapshot());
     }
@@ -873,8 +888,6 @@ public final class RecolorSession {
     private void refreshPreview() {
         version++;
         appending = false;
-        currentPalette = null;
-        auditioning = false;
         dirty = true;
         preview = null;
         cached = hovered = null;

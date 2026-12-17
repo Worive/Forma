@@ -641,7 +641,7 @@ final class SchematicBrowser extends Widget {
         try {
             SchematicImport imported = host.readSchematic(schematic.name());
             if (!preview && imported.clipboard().omitted.isEmpty())
-                place(schematic.name(), imported, imported.clipboard());
+                place(schematic.name(), imported, imported.clipboard(), Map.of());
             else {
                 review.setImport(schematic.name(), imported);
                 layout(bounds);
@@ -652,7 +652,7 @@ final class SchematicBrowser extends Widget {
         }
     }
 
-    private void place(String name, SchematicImport imported, BlockClipboard clipboard) {
+    private void place(String name, SchematicImport imported, BlockClipboard clipboard, Map<String, Integer> missing) {
         input.closePopup();
         if (picking != null) {
             picking.accept(name, clipboard);
@@ -661,7 +661,7 @@ final class SchematicBrowser extends Widget {
             return;
         }
         host.discardPaste();
-        builds.loadClipboard(clipboard);
+        builds.loadClipboard(clipboard, missing);
         host.pasteClipboard();
         if (imported.report()
             .isEmpty()) toasts.push(Toasts.Kind.SUCCESS, "Loaded " + name, null, null);
@@ -757,6 +757,8 @@ final class SchematicBrowser extends Widget {
         private final Button restore;
         private final Button back;
         private final Button place;
+        private BlockClipboard single;
+        private ClipboardReport.Snapshot report;
         private SchematicImport imported;
         private List<Source> sources = List.of();
         private BlockClipboard result;
@@ -832,7 +834,16 @@ final class SchematicBrowser extends Widget {
             back = add(new Button("Back", Icon.PREVIOUS, this::back));
             back.centerLabel = true;
             place = add(
-                new Button("Place", Icon.CLIPBOARD, () -> SchematicBrowser.this.place(fileName, imported, result)));
+                new ClipboardReport(
+                    "Place",
+                    () -> SchematicBrowser.this.place(
+                        fileName,
+                        imported,
+                        result,
+                        ClipboardReport.Snapshot.missing(grid.copies(), sources, choices.keySet())),
+                    this::report,
+                    numbers,
+                    text -> toasts.push(Toasts.Kind.INFO, text, null, null)));
             place.primary = true;
             place.centerLabel = true;
             place.enabled = () -> visible && !builds.busy();
@@ -850,7 +861,8 @@ final class SchematicBrowser extends Widget {
             index = 0;
             grid = SchematicRepeat.Grid.SINGLE;
             direction = SchematicRepeat.Axis.X;
-            result = imported == null ? null : imported.clipboard();
+            report = null;
+            single = result = imported == null ? null : imported.clipboard();
             sources = imported == null ? List.of() : imported.sources();
             orbit.reset();
             visible = imported != null;
@@ -947,7 +959,16 @@ final class SchematicBrowser extends Widget {
                 if (source.variant() == null) missing.put(source.registry(), block.block());
                 else variants.put(source.key(), block.block());
             });
-            result = SchematicRepeat.repeat(imported.replace(missing, variants), grid);
+            single = imported.replace(missing, variants);
+            result = SchematicRepeat.repeat(single, grid);
+            report = null;
+        }
+
+        private ClipboardReport.Snapshot report() {
+            if (result == null) return null;
+            if (report == null) report = ClipboardReport.Snapshot
+                .preview(single, result, grid.copies(), sources, choices.keySet(), imported.machineIds());
+            return report;
         }
 
         void layout(Rect area) {

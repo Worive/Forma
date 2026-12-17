@@ -73,6 +73,17 @@ public record ShapeRepeat(int count, Direction direction, int gap, int opening) 
         return first.translated(direction.unit.times(Math.multiplyExact(bay - 1, step(first))));
     }
 
+    /** Return the one-based bay containing the point, or zero in a gap or outside the row. */
+    public int bayAt(Cuboid first, BlockPos point) {
+        BlockPos unit = direction.unit;
+        long distance = unit.x != 0 ? (unit.x > 0 ? (long) point.x - first.min.x : (long) first.max.x - point.x)
+            : unit.y != 0 ? (unit.y > 0 ? (long) point.y - first.min.y : (long) first.max.y - point.y)
+                : unit.z > 0 ? (long) point.z - first.min.z : (long) first.max.z - point.z;
+        if (distance < 0 || distance / step(first) >= count) return 0;
+        int bay = (int) (distance / step(first)) + 1;
+        return bayBounds(first, bay).contains(point.x, point.y, point.z) ? bay : 0;
+    }
+
     public int length(Shape shape, BlockTransform turn) {
         Cuboid source = shape.bounds(new BlockPos(0, 0, 0));
         return step(turn.apply(source, source)) * span() - gap;

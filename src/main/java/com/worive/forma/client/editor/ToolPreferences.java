@@ -148,11 +148,15 @@ public final class ToolPreferences {
     }
 
     public static boolean canSavePreset(Tool tool) {
-        return tool == Tool.SHAPE || tool == Tool.PAINT || tool == Tool.SMOOTH || tool == Tool.SCULPT;
+        return tool == Tool.SHAPE || tool == Tool.PAINT
+            || tool == Tool.SMOOTH
+            || tool == Tool.SCULPT
+            || tool == Tool.DEFORM;
     }
 
     public static boolean canSavePreset(EditorState state) {
         if (state.detaching() || state.editingSection() || !canSavePreset(state.tool)) return false;
+        if (state.tool == Tool.DEFORM) return FormulaPreset.valid(state);
         if (state.tool != Tool.PAINT) return true;
         if (!state.weightedFill) return state.material != null;
         for (EditorState.MixEntry entry : state.fillMix) {

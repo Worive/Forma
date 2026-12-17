@@ -59,7 +59,8 @@ public final class Terrain {
 
         ROUND("Round"),
         LINEAR("Linear"),
-        FLAT("Flat");
+        FLAT("Flat"),
+        SOFT("Soft");
 
         public final String label;
 
@@ -72,6 +73,10 @@ public final class Terrain {
                 case ROUND -> weight;
                 case LINEAR -> 1 - Math.sqrt(1 - weight);
                 case FLAT -> 1;
+                case SOFT -> {
+                    double t = 1 - Math.sqrt(1 - weight);
+                    yield t * t * (3 - 2 * t);
+                }
             };
         }
     }

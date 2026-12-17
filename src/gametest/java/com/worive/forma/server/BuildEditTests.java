@@ -112,7 +112,20 @@ public final class BuildEditTests {
                 edits.start(new BuildRequest.SavedBuilds(0));
                 edits.finishNow();
                 helper.assertTrue(edits.result.timeline().designs.isEmpty(), "Different owners share builds");
+                edits.start(new BuildRequest.SavedBuilds(0, b));
+                edits.finishNow();
+                helper
+                    .assertTrue(edits.result.timeline().designs.isEmpty(), "Point lookup leaked another owner's build");
                 edits.edits = new BlockEdits(owner);
+                edits.start(new BuildRequest.SavedBuilds(0, b));
+                edits.finishNow();
+                helper.assertTrue(
+                    edits.result.timeline().designs.size() == 1 && edits.result.timeline().designs.get(0)
+                        .id() == 101
+                        && edits.result.timeline().designs.get(0)
+                            .air()
+                            .equals(List.of(b)),
+                    "Point lookup lost the saved footprint");
                 edits.start(new BuildRequest.SavedBuilds(101));
                 edits.finishNow();
                 helper.assertTrue(
@@ -145,6 +158,16 @@ public final class BuildEditTests {
                 helper.assertTrue(edits.result.outcome() == BuildResult.Outcome.BLOCKED, "Overwrote another builder");
                 helper.assertBlockPresent(Blocks.diamond_block, 1, 1, 0);
                 helper.assertBlockPresent(Blocks.dirt, 0, 1, 0);
+                edits.start(new BuildRequest.SavedBuilds(0, a));
+                edits.finishNow();
+                helper.assertTrue(edits.result.timeline().designs.isEmpty(), "Returned a removed cell");
+                edits.start(new BuildRequest.PlaceShape(List.of(c), STONE_BRICKS, Map.of(), 0, 105, "overlap"));
+                edits.finishNow();
+                edits.start(new BuildRequest.SavedBuilds(0, c));
+                edits.finishNow();
+                helper.assertTrue(
+                    edits.result.outcome() == BuildResult.Outcome.BLOCKED && edits.result.timeline().designs.isEmpty(),
+                    "Ambiguous lookup picked an arbitrary layer");
             })
             .thenSucceed();
     }
@@ -757,6 +780,53 @@ public final class BuildEditTests {
         edits.start(new BuildRequest.Masked(new BuildRequest.Fill(List.of(new Cuboid(pos, pos)), GLASS), waterAbove));
         edits.finishNow();
         helper.assertBlockPresent(Blocks.glass, 2, 2, 2);
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
+    public static void surfaceRimAndDeviceMasks(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        edits.setBox(1, 1, 1, 3, 2, 3, Blocks.stone);
+        helper.setBlock(3, 2, 2, Blocks.chest);
+        BlockMask rim = new BlockMask(
+            false,
+            List.of(),
+            false,
+            false,
+            false,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            false,
+            false,
+            BlockMask.Face.RIM,
+            false);
+        BlockMask safe = new BlockMask(
+            false,
+            List.of(),
+            false,
+            false,
+            false,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            false,
+            false,
+            BlockMask.Face.ANY,
+            true);
+        helper.assertTrue(WorldMask.allows(edits.world, rim, edits.pos(1, 2, 2)), "Missing exposed rim");
+        helper.assertTrue(!WorldMask.allows(edits.world, rim, edits.pos(1, 1, 2)), "Side alone is not a rim");
+        helper.assertTrue(!WorldMask.allows(edits.world, rim, edits.pos(2, 2, 2)), "Top alone is not a rim");
+        helper.assertTrue(!WorldMask.allows(edits.world, safe, edits.pos(3, 2, 2)), "Chest must be skipped");
+        edits.start(new BuildRequest.Masked(new BuildRequest.Fill(List.of(edits.box(1, 2, 2, 3, 2, 2)), GLASS), safe));
+        edits.finishNow();
+        helper.assertBlockPresent(Blocks.glass, 1, 2, 2);
+        helper.assertBlockPresent(Blocks.glass, 2, 2, 2);
+        helper.assertBlockPresent(Blocks.chest, 3, 2, 2);
         helper.succeed();
     }
 

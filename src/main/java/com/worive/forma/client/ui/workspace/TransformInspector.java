@@ -35,7 +35,8 @@ import com.worive.forma.common.core.Revolve;
 
 final class TransformInspector extends Widget {
 
-    private static final int STACK_HEIGHT = 278;
+    private static final int LINK_HEIGHT = 30;
+    private static final int STACK_HEIGHT = 278 + LINK_HEIGHT;
     private static final int MODE_HEIGHT = 34;
     private static final int ESTIMATE_HEIGHT = 22;
     private static final int FIELD_WIDTH = 78;
@@ -69,6 +70,7 @@ final class TransformInspector extends Widget {
     private boolean steppingPosition;
     private final Button[] turns = new Button[3];
     private final Button[] mirrors = new Button[3];
+    private final Button link;
     private final Button bothSides;
     private final Button skipAir;
     private final Button pasteAir;
@@ -84,13 +86,21 @@ final class TransformInspector extends Widget {
 
     TransformInspector(EditorState state, BuildActions builds, Supplier<String> placementStatus, Widget actions,
         Input input, TextEdit.Clipboard clipboard, Consumer<Tool> selectTool, Workspace.Host host,
-        Consumer<String> notice) {
+        Consumer<String> notice, Runnable linkStack, Supplier<String> sectionProblem) {
         this.state = state;
         this.builds = builds;
         this.placementStatus = placementStatus;
         this.input = input;
         this.host = host;
         this.notice = notice;
+        link = add(new Button("Keep copies editable…", Icon.SHAPE, linkStack));
+        link.help = "Edit spacing and materials together later. The original stays independent.";
+        link.disabledHelp = () -> {
+            String reason = builds.linkStackProblem();
+            return reason.isEmpty() ? sectionProblem.get() : reason;
+        };
+        link.enabled = () -> link.disabledHelp.get()
+            .isEmpty();
         for (StackMode mode : StackMode.values()) {
             Button button = add(new Button(mode.title, null, () -> state.stackMode = mode));
             button.centerLabel = true;
@@ -378,6 +388,7 @@ final class TransformInspector extends Widget {
                 ? count + " distinct " + (count == 1 ? "position" : "positions") + " · Duplicates skipped"
                 : "Last corner · " + state.distributionEnd();
         }
+        if (state.reviewingCopies()) return "Esc to return to selection";
         if (!state.stackAround()) return guided ? "" : "Right-click to distribute copies";
         if (!state.stackPreviewProblem.isEmpty()) return state.stackPreviewProblem;
         return "Axis · X " + state.stackPivot.x + "  Z " + state.stackPivot.z + " · Drag to move";
@@ -573,6 +584,9 @@ final class TransformInspector extends Widget {
             : "Right-click a face to set the last corner. Change copies to refit in whole blocks.";
         copiesField.bounds = new Rect(bounds.right() - FIELD_WIDTH, y + 15, FIELD_WIDTH, 25);
         sync(copiesField, state.stackCopies);
+        link.visible = linear;
+        link.bounds = new Rect(x, y + 44, width, 25);
+        if (linear) y += LINK_HEIGHT;
         rise.visible = riseField.visible = rotating;
         rise.bounds = new Rect(x + 110, y + 46, sliderWidth - 110, 25);
         riseField.bounds = new Rect(bounds.right() - FIELD_WIDTH, y + 46, FIELD_WIDTH, 25);
@@ -710,6 +724,7 @@ final class TransformInspector extends Widget {
                     Face.SMALL,
                     Align.LEFT);
             } else {
+                y += LINK_HEIGHT;
                 paint.smallText(
                     state.distributionEnd() != null ? "First offset · edit for fixed spacing"
                         : "Step per copy (blocks)",

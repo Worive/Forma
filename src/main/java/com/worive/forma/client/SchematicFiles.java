@@ -945,6 +945,17 @@ final class SchematicFiles {
         throw new InvalidData("Invalid " + key + " list");
     }
 
+    /** Only decode machine data when exporting a clipboard report. Unreadable IDs stay unresolved. */
+    static int clipboardMachineId(BlockClipboard.Cell cell) {
+        if (cell.data == null || !SchematicImport.GT_MACHINES.equals(cell.block.registry())) return 0;
+        try {
+            NBTTagCompound tile = CompressedStreamTools.func_152457_a(cell.data, new NBTSizeTracker(MAX_NBT));
+            return machineId(cell.block.registry(), tile, cell.offset);
+        } catch (IOException | RuntimeException invalid) {
+            return 0;
+        }
+    }
+
     private static int machineId(String registry, NBTTagCompound tile, BlockPos at) throws InvalidData {
         if (!SchematicImport.GT_MACHINES.equals(registry) || !tile.hasKey("mID")) return 0;
         int id = integer(tile, "mID");

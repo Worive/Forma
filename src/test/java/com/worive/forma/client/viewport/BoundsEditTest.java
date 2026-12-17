@@ -1,11 +1,13 @@
 package com.worive.forma.client.viewport;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
 import org.junit.Test;
 
+import com.worive.forma.common.api.BuildRequest.Stack;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.Cuboid;
@@ -26,7 +28,7 @@ public class BoundsEditTest {
             assertEquals(step, pull.step());
             assertEquals(3, pull.count());
             for (BlockPos cell : pull.source()) {
-                org.junit.Assert.assertFalse(box.contains(cell.x + step.x, cell.y + step.y, cell.z + step.z));
+                assertFalse(box.contains(cell.x + step.x, cell.y + step.y, cell.z + step.z));
             }
         }
         assertNull(BoundsEdit.copies(box, box));
@@ -35,6 +37,71 @@ public class BoundsEditTest {
     }
 
     private static final BlockPos START = new BlockPos(-8, 63, 5);
+
+    @Test
+    public void duplicateRepeatsTheExactDragWhileExtrusionUsesThePulledDistance() {
+        Cuboid box = new Cuboid(START, new BlockPos(-5, 65, 8));
+        BlockPos step = new BlockPos(-4, 2, 1);
+        var duplicate = BoundsEdit.plan(box, box.translated(step), true, Stack.MAX_COPIES, 256);
+        assertEquals("", duplicate.problem());
+        assertEquals(new BoundsEdit.Copies(box, step, Stack.MAX_COPIES), duplicate.copies());
+        assertEquals(Stack.MAX_COPIES + " copies · Step -4, 2, 1", duplicate.hint());
+
+        Cuboid preview = box.expanded(new BlockPos(0, -3, 0));
+        var extrusion = BoundsEdit.plan(box, preview, true, 1, 256);
+        assertEquals("", extrusion.problem());
+        assertEquals(
+            BoundsEdit.copies(box, preview)
+                .step(),
+            extrusion.copies()
+                .step());
+        assertEquals(
+            3,
+            extrusion.copies()
+                .count());
+        assertEquals(
+            63,
+            extrusion.copies()
+                .source().max.y);
+        assertEquals("Extrude 3 blocks", extrusion.hint());
+    }
+
+    @Test
+    public void unchangedDragsPassThroughAndUnsupportedDragsExplainHowToProceed() {
+        Cuboid box = new Cuboid(START, new BlockPos(-5, 65, 8));
+        assertNull(BoundsEdit.plan(null, box, true, 1, 256));
+        assertNull(BoundsEdit.plan(box, null, true, 1, 256));
+        assertNull(BoundsEdit.plan(box, new Cuboid(box.max, box.min), false, 1, 256));
+        assertInvalid(BoundsEdit.plan(box, box.translated(new BlockPos(1, 0, 0)), false, 1, 256));
+        assertInvalid(BoundsEdit.plan(box, new Cuboid(START, new BlockPos(-6, 65, 8)), true, 1, 256));
+        assertInvalid(BoundsEdit.plan(box, box.expanded(new BlockPos(1, 0, -1)), true, 1, 256));
+    }
+
+    @Test
+    public void planChecksStepCountAndLastLandingAgainstStackLimits() {
+        Cuboid box = new Cuboid(START, new BlockPos(-5, 65, 8));
+        Cuboid up = box.translated(new BlockPos(0, 1, 0));
+        assertEquals(
+            "",
+            BoundsEdit.plan(box, up, true, 1, 67)
+                .problem());
+        assertInvalid(BoundsEdit.plan(box, up, true, 2, 67));
+        assertInvalid(BoundsEdit.plan(box, up, true, 0, 256));
+        assertInvalid(BoundsEdit.plan(box, up, true, Stack.MAX_COPIES + 1, 256));
+        Cuboid far = box.translated(new BlockPos(Stack.MAX_STEP + 1, 0, 0));
+        assertInvalid(BoundsEdit.plan(box, far, true, 2, 256));
+        Cuboid pull = box.expanded(new BlockPos(0, 0, Stack.MAX_COPIES + 1));
+        assertInvalid(BoundsEdit.plan(box, pull, true, 1, 256));
+        Cuboid border = new Cuboid(new BlockPos(29_999_998, 0, 0), new BlockPos(29_999_998, 1, 1));
+        assertInvalid(BoundsEdit.plan(border, border.translated(new BlockPos(1, 0, 0)), true, 2, 256));
+    }
+
+    private static void assertInvalid(BoundsEdit.CopyPlan plan) {
+        assertNull(plan.copies());
+        assertFalse(
+            plan.problem()
+                .isEmpty());
+    }
 
     @Test
     public void edgeChangesTwoSidesKeepsCornerOrderAndStopsAtOppositeFace() {

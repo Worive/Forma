@@ -18,6 +18,75 @@ import com.worive.forma.common.core.BlockPath.Step;
 public class BlockPathTest {
 
     @Test
+    public void surfaceMatchesUnequalProfilesByDistanceAndClipsThickness() {
+        BlockPath path = new BlockPath(6, false, true).withSurface(new PathSurface(3, 3));
+        List<Pin> pins = BlockPath.pins(
+            List.of(
+                new BlockPos(0, 0, 0),
+                new BlockPos(1, 0, 0),
+                new BlockPos(8, 0, 0),
+                new BlockPos(0, 0, 4),
+                new BlockPos(8, 0, 4)));
+        var cells = path.cells(pins, new Selection(), 4);
+        assertEquals(9 * 5 * 2, cells.size());
+        assertEquals(
+            1,
+            cells.get(new BlockPos(1, 0, 0))
+                .pin());
+        assertEquals(
+            4,
+            cells.get(new BlockPos(8, 1, 4))
+                .pin());
+        assertEquals(
+            9 * 5 * 3,
+            path.cells(pins, null, 0)
+                .size());
+    }
+
+    @Test
+    public void surfaceThickensVerticalSheetsSidewaysAndRejectsExcessWork() {
+        BlockPath path = new BlockPath(0, false, false).withSurface(new PathSurface(2, 2));
+        List<BlockPos> wall = List
+            .of(new BlockPos(0, 1, 0), new BlockPos(0, 1, 6), new BlockPos(0, 5, 0), new BlockPos(0, 5, 6));
+        assertEquals(
+            70,
+            path.blocks(wall)
+                .size());
+        assertTrue(
+            path.blocks(wall)
+                .contains(new BlockPos(1, 5, 6)));
+        assertTrue(
+            path.blocks(wall.subList(0, 3))
+                .isEmpty());
+        List<BlockPos> large = List
+            .of(new BlockPos(0, 0, 0), new BlockPos(200, 0, 0), new BlockPos(0, 0, 400), new BlockPos(200, 0, 400));
+        assertTrue(BlockPath.fits(large));
+        assertNull(
+            path.withSurface(new PathSurface(2, 12))
+                .cells(BlockPath.pins(large), null, 0));
+    }
+
+    @Test
+    public void smoothSurfaceKeepsBothProfilesIndependent() {
+        BlockPath path = new BlockPath(0, true, false);
+        List<Pin> pins = BlockPath.pins(
+            List.of(
+                new BlockPos(0, 0, 0),
+                new BlockPos(3, 3, 0),
+                new BlockPos(8, 0, 0),
+                new BlockPos(0, 0, 4),
+                new BlockPos(8, 3, 4)));
+        var first = path.centerline(pins.subList(0, 3));
+        var surface = path.withSurface(new PathSurface(3, 1));
+        assertEquals(
+            first,
+            surface.centerline(pins)
+                .subList(0, first.size()));
+        var cells = surface.cells(pins, null, 0);
+        for (Pin pin : pins) assertTrue(cells.containsKey(pin.pos()));
+    }
+
+    @Test
     public void deckWidthIncludesBothEdgesAndLeavesBothEndsOpen() {
         BlockPath path = new BlockPath(6, false, true).withStepped(true);
         List<Pin> pins = List.of(new Pin(new BlockPos(0, 7, 0), 0), new Pin(new BlockPos(8, 7, 0)));

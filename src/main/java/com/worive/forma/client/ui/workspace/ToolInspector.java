@@ -107,8 +107,8 @@ final class ToolInspector extends Widget {
         Supplier<String> placementStatus, NumberFormat numbers, Widget actions, Consumer<Tool> selectTool,
         java.util.function.BiConsumer<String, Runnable> review, Widget advanced, Workspace.Host host,
         Consumer<String> notice, Runnable saveSchematicAction, Runnable browseSchematicsAction,
-        Runnable pickScatterSchematic, Consumer<FillFix> fix, Supplier<String> applyKey, Runnable applyFill,
-        Runnable beginGuide, Consumer<Boolean> fillSelection) {
+        Runnable pickScatterSchematic, Runnable linkStack, Supplier<String> sectionProblem, Consumer<FillFix> fix,
+        Supplier<String> applyKey, Runnable applyFill, Runnable beginGuide, Consumer<Boolean> fillSelection) {
         this.state = state;
         this.builds = builds;
         this.clipboard = clipboard;
@@ -190,15 +190,17 @@ final class ToolInspector extends Widget {
         copy.help = "Copy the selected region, including entities";
         copy.disabledHelp = this::copyProblem;
         paste = actions.add(
-            new MaterialAction(
+            new ClipboardReport(
                 "Paste",
-                Icon.CLIPBOARD,
                 pasteAction,
-                () -> placing() ? null : builds.clipboardCounts(),
-                "Clipboard blocks",
+                () -> builds.clipboard() == null ? null
+                    : new ClipboardReport.Snapshot(
+                        builds.clipboardCounts(),
+                        builds.clipboard(),
+                        builds.unresolvedBlocks()),
                 numbers,
-                clipboard,
-                notice));
+                notice,
+                host::machineId));
         paste.primary = true;
         paste.centerLabel = true;
         paste.label = () -> placing() ? "Paste blocks" : "Preview paste";
@@ -209,7 +211,8 @@ final class ToolInspector extends Widget {
         discard = actions.add(new Button("Discard preview", null, () -> {
             if (placing()) discardPaste.run();
             else if (state.tool == Tool.SHAPE) {
-                if (state.detaching()) state.detachBay(0);
+                if (state.canReturnToStack() && !builds.busy()) selectTool.accept(Tool.STACK);
+                else if (state.detaching()) state.detachBay(0);
                 else if (state.restorablePinCount() > 0) state.navigatePins(true);
                 else state.discardShapePreview();
             } else if (state.tool == Tool.INSPECT && state.measuring) state.clearMeasurePins();
@@ -326,6 +329,7 @@ final class ToolInspector extends Widget {
             button.centerLabel = true;
             button.help = switch (curve) {
                 case ROUND -> "Round the crest and taper toward the rim";
+                case SOFT -> "Blend a rounded center into the ground with a gentle rim";
                 case LINEAR -> "Decrease height evenly from center to edge";
                 case FLAT -> "Use full strength across the footprint, including square corners";
             };
@@ -425,7 +429,9 @@ final class ToolInspector extends Widget {
                 clipboard,
                 selectTool,
                 host,
-                notice));
+                notice,
+                linkStack,
+                sectionProblem));
         recolor = add(new RecolorInspector(state, builds, palette, actions, input, clipboard, notice, selectTool));
         hollow = add(new HollowInspector(state, builds, placementStatus, numbers, actions));
         blockOperation = add(
@@ -976,7 +982,8 @@ final class ToolInspector extends Widget {
         paste.help = !placing ? "Position and turn the clipboard before pasting"
             : state.repeatPaste() ? "Paste here and aim again with the same turns and mirrors"
                 : "Paste at the pinned position and finish placing";
-        discard.help = placing ? "Cancel the preview and keep the clipboard" : "";
+        discard.help = placing ? "Cancel the preview and keep the clipboard"
+            : state.canReturnToStack() ? "Discard group changes and return to Stack" : "";
         fill.visible = !placing && fillTool && !guidedFill;
         copy.visible = !placing && clipboard;
         paste.visible = clipboard || placing;
@@ -1186,7 +1193,10 @@ final class ToolInspector extends Widget {
         }
         BlockPos extent = clipboard.extent;
         paint.fit(
-            "Clipboard · " + number(clipboard.cells.size()) + (clipboard.cells.size() == 1 ? " block" : " blocks"),
+            (builds.architectureOnly() ? "Architecture" : "Clipboard") + " · "
+                + number(clipboard.cells.size())
+                + (clipboard.cells.size() == 1 ? " block" : " blocks")
+                + (clipboard.omitted.isEmpty() ? "" : " · " + number(clipboard.omitted.size()) + " omitted"),
             new Rect(x, top + 5, w, Paint.LABEL_HEIGHT),
             Theme.TEXT,
             true);

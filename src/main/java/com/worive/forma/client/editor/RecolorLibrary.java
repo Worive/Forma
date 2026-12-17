@@ -106,7 +106,8 @@ public final class RecolorLibrary {
 
     public static int apply(Palette palette, RecolorSession draft, Function<BlockVariant, Material> resolve) {
         // Unmatched roles always show the original build, independent of the last preview.
-        draft.reset();
+        // Record the reset and new assignments as one undoable change.
+        draft.resetOutputs();
         List<Slot> remaining = new ArrayList<>(palette.slots);
         List<Role> roles = new ArrayList<>(draft.roles());
         roles.sort(

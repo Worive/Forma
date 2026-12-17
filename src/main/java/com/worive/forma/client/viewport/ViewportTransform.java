@@ -70,20 +70,53 @@ public final class ViewportTransform {
         return resize != null || curveDrag != null || gizmo.dragging();
     }
 
+    private int requestedCopies = 1;
+
+    private void clearCopies() {
+        requestedCopies = 1;
+        state.copyDragHint = "";
+    }
+
+    private BoundsEdit.CopyPlan copyPlan(Cuboid preview) {
+        Cuboid box = editableBox();
+        if (box == null || !dragging() || preview == null) return null;
+        return BoundsEdit.plan(
+            box,
+            preview,
+            state.selection.parts()
+                .size() == 1,
+            requestedCopies,
+            game.theWorld.getHeight());
+    }
+
+    BoundsEdit.Copies previewCopies(Cuboid preview, boolean shift) {
+        state.copyDragHint = "";
+        if (!shift || preview == null) return null;
+        BoundsEdit.CopyPlan plan = copyPlan(preview);
+        if (plan == null) return null;
+        state.copyDragHint = plan.copies() == null ? plan.problem() : plan.hint();
+        if (plan.copies() != null) {
+            if (resize == null) state.copyDragHint += " · Scroll for count";
+            state.copyDragHint += " · Release to review";
+        }
+        return plan.copies();
+    }
+
+    public void scrollCopies(int steps) {
+        if (editableBox() != null && gizmo.dragging() && resize == null)
+            requestedCopies = Math.max(1, Math.min(Stack.MAX_COPIES, requestedCopies + steps));
+    }
+
     /** Null leaves ordinary drags alone. An empty result switches to Stack for confirmation. */
     public String releaseCopies(int x, int y) {
         Cuboid box = editableBox();
         if (box == null || !dragging()) return null;
-        Cuboid preview = selectionPreview(x, y);
-        if (preview == null || preview == box) return null;
+        BoundsEdit.CopyPlan plan = copyPlan(selectionPreview(x, y));
+        if (plan == null) return null;
         cancelDrag();
-        if (state.selection.parts()
-            .size() != 1) return "Select one box to duplicate or extrude";
-        BoundsEdit.Copies copies = BoundsEdit.copies(box, preview);
-        if (copies == null) return "Drag the center or pull one face outward";
-        if (copies.count() > Stack.MAX_COPIES) return "Pull the face up to " + Stack.MAX_COPIES + " blocks";
-        if (!Stack.withinStepLimit(copies.step(), 1)) return "Duplicate within " + Stack.MAX_STEP + " blocks";
-        if (box != copies.source()) state.selection.resizeActive(copies.source());
+        BoundsEdit.Copies copies = plan.copies();
+        if (copies == null) return plan.problem();
+        state.beginCopyReview(copies.source());
         state.stackMode = EditorState.StackMode.LINE;
         state.stackBothSides = false;
         state.setStackStep(copies.step());
@@ -92,6 +125,7 @@ public final class ViewportTransform {
     }
 
     public void releaseDrag(ScreenMetrics screen, int x, int y) {
+        clearCopies();
         updateGesture(screen, x, y);
         if (resize != null) {
             Cuboid result = resized(x, y);
@@ -133,6 +167,7 @@ public final class ViewportTransform {
     }
 
     public void cancelDrag() {
+        clearCopies();
         if (resize != null) {
             if (resize.shape != null) {
                 state.shape = resize.shape;
@@ -154,6 +189,7 @@ public final class ViewportTransform {
     }
 
     public void clearDrag() {
+        clearCopies();
         if (resize != null || turnBeforeRing != null) cancelDrag();
         state.frame.picking = false;
         state.finishPinDrag(true);
@@ -167,6 +203,13 @@ public final class ViewportTransform {
     private void configureGizmo() {
         gizmo.handles = state.editingSection() ? Handles.MOVE : state.handles;
         gizmo.localAxes = state.frame.local && !editingPath() ? turn() : null;
+    }
+
+    public boolean canExtrude() {
+        return state.handles == Handles.RESIZE && !state.frame.picking
+            && editableBox() != null
+            && state.selection.parts()
+                .size() == 1;
     }
 
     private Cuboid resizeBox() {
@@ -186,8 +229,7 @@ public final class ViewportTransform {
             screen,
             bounds,
             shape ? state.shape : null,
-            shape ? state.shapeTurn : BlockTransform.NONE,
-            state.frame.local);
+            shape ? state.shapeTurn : BlockTransform.NONE);
     }
 
     private Cuboid resized(int x, int y) {
@@ -314,7 +356,8 @@ public final class ViewportTransform {
         }
     }
 
-    public void draw(MinecraftPaint paint, ScreenMetrics screen, Rect panel, int x, int y, boolean interactive) {
+    public void draw(MinecraftPaint paint, ScreenMetrics screen, Rect panel, int x, int y, boolean interactive,
+        boolean shift) {
         int logicalX = screen.logicalX(x);
         int logicalY = screen.logicalY(y);
         configureGizmo();
@@ -324,7 +367,8 @@ public final class ViewportTransform {
         }
         BoundsHandles grips = resizeHandles(screen, x, y);
         if (grips != null) {
-            grips.draw(paint, x, y, interactive, resize == null ? null : resize.drag);
+            boolean extrude = shift && canExtrude();
+            grips.draw(paint, x, y, interactive, resize == null ? null : resize.drag, gizmo.localAxes, extrude);
             return;
         }
         gizmo.displacement(paint, scene, x, y, logicalX, logicalY);
@@ -412,8 +456,21 @@ public final class ViewportTransform {
     }
 
     private List<PathCurveHandles.Handle> curveHandles(ScreenMetrics screen, Rect panel) {
-        return state.path.smooth() ? PathCurveHandles.project(scene, state.pathPoints, state.focusedPin, screen, panel)
-            : List.of();
+        if (!state.path.smooth()) return List.of();
+        var pins = state.pathPoints;
+        int focus = state.focusedPin;
+        if (state.path.surface() != null) {
+            int split = Math.min(
+                pins.size(),
+                state.path.surface()
+                    .split());
+            if (focus < split) pins = pins.subList(0, split);
+            else {
+                pins = pins.subList(split, pins.size());
+                focus -= split;
+            }
+        }
+        return PathCurveHandles.project(scene, pins, focus, screen, panel);
     }
 
     private boolean beginCurveDrag(ScreenMetrics screen, Rect panel, int x, int y) {
@@ -454,6 +511,11 @@ public final class ViewportTransform {
 
     /** Moves the editable box or shape pin along the held axis, or along the axis the camera faces most. */
     public boolean scrollMove(int steps, int heldAxis) {
+        if (state.reviewingCopies() && !placing.getAsBoolean()) {
+            if (!builds.busy())
+                state.setStackCopies(Math.max(1, Math.min(Stack.MAX_COPIES, state.stackCopies + steps)));
+            return true;
+        }
         Cuboid box = editableBox();
         BlockPos pin = editablePin();
         Cuboid blocks = movableBounds();

@@ -10,6 +10,7 @@ import java.util.List;
 
 import org.junit.Test;
 
+import com.worive.forma.common.api.BuildRequest.Formula;
 import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.Brush;
@@ -18,6 +19,32 @@ import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.Terrain;
 
 public class ToolPreferencesTest {
+
+    @Test
+    public void formulasKeepTheirInputsButUseTheCurrentSiteAndRejectCorruptPresets() {
+        EditorState state = new EditorState();
+        state.tool = Tool.DEFORM;
+        state.generateExpression = "width=4; x < width || z > 0";
+        state.formulaBrush = true;
+        state.brushSize = 9;
+        state.generateHollow = true;
+        assertTrue(ToolPreferences.canSavePreset(state));
+        String saved = ToolPreset.capture(state);
+        EditorState other = new EditorState();
+        other.formulaMode = Formula.Mode.DISTORT;
+        assertNull(ToolPreset.apply(saved + "!", other, List.of()));
+        assertEquals(Formula.Mode.DISTORT, other.formulaMode);
+        assertEquals(Tool.DEFORM, ToolPreset.apply(saved, other, List.of()));
+        assertEquals(state.generateExpression, other.generateExpression);
+        assertTrue(other.generateHollow && other.formulaBrush);
+        assertEquals(9, other.brushSize);
+        state.generateExpression = "width=;";
+        assertFalse(ToolPreferences.canSavePreset(state));
+        state.formulaMode = Formula.Mode.DISTORT;
+        state.distortSeed = 912;
+        assertEquals(Tool.DEFORM, ToolPreset.apply(ToolPreset.capture(state), other, List.of()));
+        assertEquals(912, other.distortSeed);
+    }
 
     @Test
     public void favoritesKeepPinOrderAndDiscardStaleAndDuplicateEntries() {
@@ -37,6 +64,24 @@ public class ToolPreferencesTest {
         ToolPreferences restored = new ToolPreferences(new String[0], slots -> {}, hints, saves.get(1), saves::add);
         assertEquals(prefs.favorites(), restored.favorites());
         assertTrue(hints.pending(Tool.STACK));
+    }
+
+    @Test
+    public void paintPresetRestoresDampHeightAndStrength() {
+        EditorState source = new EditorState();
+        source.tool(Tool.PAINT);
+        source.material = new Material("Panel", "example:panel", 2, null);
+        source.weightedFill = true;
+        source.fillMix.add(new EditorState.MixEntry(source.material));
+        source.patternMode = EditorState.PatternMode.DAMP;
+        source.clusterScale = 4;
+        source.dampStrength = 63;
+        String preset = ToolPreset.capture(source);
+        EditorState target = new EditorState();
+        target.tool(Tool.PAINT);
+        assertNull(ToolPreset.apply(preset.replace("|63|", "|101|"), target, List.of(source.material)));
+        assertEquals(Tool.PAINT, ToolPreset.apply(preset, target, List.of(source.material)));
+        assertEquals(source.outputPattern(), target.outputPattern());
     }
 
     @Test

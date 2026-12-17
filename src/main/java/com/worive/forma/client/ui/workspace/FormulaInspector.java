@@ -36,6 +36,8 @@ final class FormulaInspector extends Widget {
     private final Button locateError;
     private final Button hollow;
     private final Button[] targets = new Button[2];
+    private final FormulaControls controls = new FormulaControls();
+    private final NumberSlider[] parameters = new NumberSlider[FormulaControls.LIMIT];
     private final NumberSlider distortScale;
     private final NumberSlider distortStrength;
     private final TextField distortSeed;
@@ -102,6 +104,23 @@ final class FormulaInspector extends Widget {
                 : "Evaluate over the whole selection";
             targets[i] = button;
         }
+        for (int i = 0; i < parameters.length; i++) {
+            int index = i;
+            parameters[i] = add(
+                new NumberSlider(
+                    0,
+                    256,
+                    () -> controls.get(index)
+                        .value(),
+                    value -> {
+                        if (index >= controlCount()) return;
+                        String source = controls.change(index, value);
+                        if (state.generating()) state.generateExpression = source;
+                        else state.deformExpression = source;
+                        expression.set(source);
+                    },
+                    false));
+        }
         distortScale = add(new NumberSlider(Distort.MAX_SCALE, () -> state.distortScale, v -> state.distortScale = v));
         distortScale.help = "Distance between noise samples in blocks";
         distortStrength = add(
@@ -153,11 +172,16 @@ final class FormulaInspector extends Widget {
         };
     }
 
+    private int controlCount() {
+        return state.distorting() ? 0 : controls.update(state.expression());
+    }
+
     int contentHeight() {
-        return 184;
+        return 184 + 30 * controlCount();
     }
 
     boolean editingText() {
+        for (NumberSlider slider : parameters) if (slider.visible && slider.editing()) return true;
         return input.focused(expression) || input.focused(distortSeed)
             || distortScale.editing()
             || distortStrength.editing();
@@ -182,10 +206,11 @@ final class FormulaInspector extends Widget {
         if (active && !distorting) {
             if (!expression.value()
                 .equals(state.expression())) expression.set(state.expression());
-            expression.help = state.generating()
+            expression.help = (state.generating()
                 ? "x^2 + y^2 + z^2 < 1 · Assign type and data to override the output"
                     + "\n+ − * / % ^ < <= > >= == != && || ! · sin, sqrt, abs, min, max"
-                : "y += 1 samples one block above in World or Center mode" + "\n+ − * / % ^ · sin, sqrt, abs, min, max";
+                : "y += 1 samples one block above in World or Center mode" + "\n+ − * / % ^ · sin, sqrt, abs, min, max")
+                + "\nStart with up to 3 values like width=4; for adjustable controls (0–256).";
         }
         hollow.bounds = new Rect(x, y + 159, width, 25);
         hollow.visible = state.generating();
@@ -195,6 +220,16 @@ final class FormulaInspector extends Widget {
         newSeed.bounds = new Rect(x + width - 90, y + 122, 87, 25);
         distortScale.visible = distortStrength.visible = distortSeed.visible = newSeed.visible = distorting;
         if (distorting && displayedSeed != state.distortSeed) setSeed(state.distortSeed);
+        int count = controlCount();
+        for (int i = 0; i < parameters.length; i++) {
+            NumberSlider slider = parameters[i];
+            slider.visible = i < count;
+            if (slider.visible) {
+                slider.bounds = new Rect(x + 84, y + 188 + 30 * i, width - 84, 25);
+                slider.help = controls.get(i)
+                    .name() + " · Drag or enter an exact value";
+            }
+        }
         apply.bounds = action;
         apply.visible = active && !state.formulaBrush;
     }
@@ -239,6 +274,15 @@ final class FormulaInspector extends Widget {
                 Theme.MUTED,
                 Face.SMALL,
                 Align.LEFT);
+            for (int i = 0; i < parameters.length; i++) {
+                if (parameters[i].visible) paint.label(
+                    controls.get(i)
+                        .name(),
+                    new Rect(x, parameters[i].bounds.y, 82, 25),
+                    Theme.MUTED,
+                    Face.SMALL,
+                    Align.LEFT);
+            }
             if (!locateError.visible)
                 paint.label(hint(), new Rect(x, y + 136, bounds.width, 20), Theme.MUTED, Face.SMALL, Align.LEFT);
         }

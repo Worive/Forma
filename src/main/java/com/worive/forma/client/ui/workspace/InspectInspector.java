@@ -31,7 +31,7 @@ final class InspectInspector extends Widget {
     private static final int MAX_SEGMENTS = 6;
 
     private final EditorState state;
-    private final Button copy;
+    private final Button copy, footprint;
     private final Button removePin;
     private final Button block;
     private final Button measure;
@@ -49,6 +49,13 @@ final class InspectInspector extends Widget {
         copy.enabled = () -> !state.measuring && clipboard != null && hasPinnedTarget();
         copy.disabledHelp = () -> clipboard == null ? "Clipboard unavailable" : "Pin a block in a loaded chunk";
         copy.help = "Copy the pinned block's registry name";
+        footprint = add(
+            new Button(
+                "Select machine bounds",
+                null,
+                () -> { if (hasBounds()) state.selection.commit(state.inspection.machineBounds(), false); }));
+        footprint.enabled = this::hasBounds;
+        footprint.help = "Replace the selection with the expected structure, including air. Does not check assembly.";
         removePin = actions.add(new Button("Remove pin", null, state::removeMeasurePin));
         removePin.centerLabel = true;
         removePin.label = () -> state.measureFocus < 0 ? "Remove pin" : "Remove pin " + (state.measureFocus + 1);
@@ -70,8 +77,12 @@ final class InspectInspector extends Widget {
         measure.help = "Right-click to place pins · distances run between block centers";
     }
 
+    private boolean hasBounds() {
+        return !state.measuring && hasPinnedTarget() && state.inspection.machineBounds() != null;
+    }
+
     int contentHeight() {
-        if (!state.measuring) return MODES + BLOCK_ROWS * ROW;
+        if (!state.measuring) return MODES + BLOCK_ROWS * ROW + (hasBounds() ? 29 : 0);
         int pins = state.measurePins.size();
         int summary = pins == 0 ? 0 : pins == 1 ? 1 : 5;
         int segments = pins < 3 ? 0 : Math.min(MAX_SEGMENTS + 1, pins - 1);
@@ -96,6 +107,8 @@ final class InspectInspector extends Widget {
         visible = shown;
         removePin.bounds = action;
         removePin.visible = active && state.measuring;
+        footprint.bounds = new Rect(area.x, area.y + MODES + BLOCK_ROWS * ROW, area.width, 25);
+        footprint.visible = shown && hasBounds();
         copy.bounds = action;
         copy.visible = active && !state.measuring && state.editPin != null;
         int half = (area.width - 3) / 2;

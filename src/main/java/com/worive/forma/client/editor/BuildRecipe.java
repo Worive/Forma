@@ -231,6 +231,7 @@ final class BuildRecipe {
                     points.add(new PathPin(point, geometry.radius(), local, geometry.incoming(), geometry.outgoing()));
                 }
                 state.pathPoints = List.copyOf(points);
+                if (!state.shapeReady()) return null;
             }
             if (in.available() != 0 || !state.repeatProblem(state.shapePin, worldHeight)
                 .isEmpty()) return null;

@@ -407,7 +407,7 @@ final class TransformGizmo {
 
     private void draw(Paint paint, List<Marker> markers, Rig rig, Handle hovered, int activeRing) {
         if (rig != null) {
-            for (Ring each : rig.rings) each.draw(paint, each.axis == activeRing, localAxes);
+            for (Ring each : rig.rings) each.draw(paint, each.axis == activeRing, localAxes, dragging());
             for (Plane plane : rig.planes) {
                 int color = color(new Handle(null, plane.normal), hovered, plane.normal);
                 plane.draw(paint, color);
@@ -417,7 +417,7 @@ final class TransformGizmo {
             boolean active = rig != null && rig.marker == marker;
             if (showsCube(marker)) {
                 if (active) drawArms(paint, rig, hovered, false);
-                drawCube(paint, marker.cube, marker.x, marker.y);
+                drawCube(paint, marker.cube, marker.x, marker.y, 0xffffffff);
             }
             if (active) drawArms(paint, rig, hovered, true);
         }
@@ -465,22 +465,52 @@ final class TransformGizmo {
         for (Arm arm : rig.arms) {
             if (marker.pivot != Pivot.CENTER && marker.cube.visible(arm.face) != front) continue;
             int color = color(new Handle(arm, -1), hovered, arm.axis);
-            drawArrow(paint, arm, color);
+            drawArrow(paint, arm.root, arm.cone, color);
         }
     }
 
-    private static void drawArrow(Paint paint, Arm arm, int color) {
-        Vertex root = arm.root;
-        double dx = arm.x - root.x;
-        double dy = arm.y - root.y;
+    /** Reuse the move gizmo meshes at a fixed screen offset from each face center. */
+    static void drawFace(MinecraftPaint paint, WorldViewport scene, ScreenMetrics screen, FaceArm arm, double[] origin,
+        ProjectedPoint point, int axis, int sign, int color, boolean extrude, boolean active) {
+        Vertex root = new Vertex(arm.x(), arm.y());
+        Vertex tip = new Vertex(arm.tipX(), arm.tipY());
+        int dx = tip.x - root.x, dy = tip.y - root.y;
         double length = Math.hypot(dx, dy);
-        int sx = (int) Math.round(-SHAFT_HALF_WIDTH * dy / length);
-        int sy = (int) Math.round(SHAFT_HALF_WIDTH * dx / length);
-        Cone cone = arm.cone;
-        int bx = cone.base.x;
-        int by = cone.base.y;
-        paint.triangle(root.x + sx, root.y + sy, root.x - sx, root.y - sy, bx + sx, by + sy, color);
-        paint.triangle(root.x - sx, root.y - sy, bx - sx, by - sy, bx + sx, by + sy, color);
+        // Keep the supersampled area local even if the selection spans the whole viewport.
+        int pad = MAX_CUBE_SIZE;
+        Rect bounds = new Rect(
+            Math.min(root.x, tip.x) - pad,
+            Math.min(root.y, tip.y) - pad,
+            Math.abs(dx) + 2 * pad,
+            Math.abs(dy) + 2 * pad);
+        if (extrude) {
+            Vertex base = new Vertex(
+                tip.x - (int) Math.round(ARROW_LENGTH * dx / length),
+                tip.y - (int) Math.round(ARROW_LENGTH * dy / length));
+            double radius = worldSize(scene, point, screen, ARROW_HALF_WIDTH);
+            Cone head = cone(scene, screen, axis, sign, origin, radius, base, tip, base.x - root.x, base.y - root.y);
+            if (head != null) paint.antialias(bounds, () -> drawArrow(paint, root, head, color));
+        } else {
+            Cube cube = projectCube(scene, Vec3.createVectorHelper(origin[0], origin[1], origin[2]), point, screen);
+            if (cube == null) return;
+            paint.antialias(bounds, () -> {
+                // Meet the projected cube just inside its silhouette at any view angle.
+                int inset = MIN_CUBE_SIZE / 3;
+                thickLine(
+                    paint,
+                    root.x,
+                    root.y,
+                    tip.x - (int) Math.round(inset * dx / length),
+                    tip.y - (int) Math.round(inset * dy / length),
+                    SHAFT_HALF_WIDTH,
+                    color);
+                drawCube(paint, cube, tip.x, tip.y, active ? 0xffffffff : color);
+            });
+        }
+    }
+
+    private static void drawArrow(Paint paint, Vertex root, Cone cone, int color) {
+        thickLine(paint, root.x, root.y, cone.base.x, cone.base.y, SHAFT_HALF_WIDTH, color);
         for (ConeFace face : cone.faces) {
             int red = (int) ((color >> 16 & 255) * face.shade);
             int green = (int) ((color >> 8 & 255) * face.shade);
@@ -492,7 +522,7 @@ final class TransformGizmo {
                 face.b.y,
                 face.c.x,
                 face.c.y,
-                0xdd000000 | red << 16 | green << 8 | blue);
+                withOpacity((color & 0xff000000) | red << 16 | green << 8 | blue, 0.87));
         }
     }
 
@@ -506,6 +536,11 @@ final class TransformGizmo {
         Vertex base = projectVertex(scene, screen, center);
         if (base == null) return null;
 
+        return cone(scene, screen, axis, step, center, radius, base, tip, 0, 0);
+    }
+
+    private static Cone cone(WorldViewport scene, ScreenMetrics screen, int axis, double step, double[] center,
+        double radius, Vertex base, Vertex tip, int offsetX, int offsetY) {
         int u = (axis + 1) % 3;
         int v = (axis + 2) % 3;
         double[] coordinates = center.clone();
@@ -517,6 +552,7 @@ final class TransformGizmo {
             coordinates[v] = center[v] + radius * Math.sin(angle);
             ring[i] = projectVertex(scene, screen, coordinates);
             if (ring[i] == null) return null;
+            if (offsetX != 0 || offsetY != 0) ring[i] = new Vertex(ring[i].x + offsetX, ring[i].y + offsetY);
         }
 
         List<ConeFace> faces = new ArrayList<>(CONE_SIDES);
@@ -571,7 +607,7 @@ final class TransformGizmo {
         return new Cube(px, py, Math.max(MIN_MARKER_SIZE, 2 * radius + 5), half, scale);
     }
 
-    private static void drawCube(Paint paint, Cube cube, int centerX, int centerY) {
+    private static void drawCube(Paint paint, Cube cube, int centerX, int centerY, int tint) {
         int[] x = cube.x;
         int[] y = cube.y;
         for (int side = 0; side < WorldViewport.FACES.length; side++) {
@@ -579,6 +615,15 @@ final class TransformGizmo {
             int[] face = WorldViewport.FACES[side];
             int a = face[0], b = face[1], c = face[2], d = face[3];
             int color = CUBE_FACE_COLORS[side];
+            if (tint != 0xffffffff) {
+                // Preserve the cube lighting, with the brightest face matching its axis shaft.
+                int light = color & 255;
+                int peak = CUBE_FACE_COLORS[1] & 255;
+                int red = (tint >> 16 & 255) * light / peak;
+                int green = (tint >> 8 & 255) * light / peak;
+                int blue = (tint & 255) * light / peak;
+                color = (tint & 0xff000000) | red << 16 | green << 8 | blue;
+            }
             paint.triangle(
                 centerX + x[a],
                 centerY + y[a],
@@ -601,7 +646,8 @@ final class TransformGizmo {
     private int color(Handle handle, Handle hovered, int axis) {
         boolean active = handle.equals(hovered) || drag != null && handle.normal == drag.normal
             && (handle.arm == null ? drag.arm == null : drag.arm != null && handle.arm.axis == drag.arm.axis);
-        return axisColor(localAxes, axis, active);
+        int base = axisColor(localAxes, axis, active);
+        return dragging() && !active ? withOpacity(base, 0.28) : base;
     }
 
     private Rig activeRig(WorldViewport scene, List<Marker> markers, ScreenMetrics screen, Rect panel) {
@@ -802,7 +848,7 @@ final class TransformGizmo {
         return Math.abs(area) <= MIN_PLANE_AREA ? null : new Plane(x, y, area, normal, depth);
     }
 
-    private static int withOpacity(int color, double opacity) {
+    static int withOpacity(int color, double opacity) {
         return (color & 0xffffff) | ((int) ((color >>> 24) * opacity) << 24);
     }
 
@@ -1046,8 +1092,9 @@ final class TransformGizmo {
             return Math.hypot(px - x[i] - t * dx, py - y[i] - t * dy);
         }
 
-        void draw(Paint paint, boolean active, BlockTransform axes) {
+        void draw(Paint paint, boolean active, BlockTransform axes, boolean dragging) {
             int base = axisColor(axes, axis, active);
+            if (dragging && !active) base = withOpacity(base, 0.28);
             // Fade rings seen nearly edge-on, where a drag along them is hard to read.
             int color = withOpacity(base, Math.max(0, Math.min(1, (fill - MIN_RING_FILL) / 0.2)));
             for (int i = 0; i < RING_SEGMENTS; i++) {

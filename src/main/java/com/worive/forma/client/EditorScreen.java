@@ -161,6 +161,13 @@ final class EditorScreen extends GuiScreen {
         }
 
         @Override
+        public boolean ordinaryBlock(BlockVariant variant) {
+            Block block = (Block) Block.blockRegistry.getObject(variant.registry());
+            return block != null && variant.registry()
+                .equals(Block.blockRegistry.getNameForObject(block)) && !block.hasTileEntity(variant.metadata());
+        }
+
+        @Override
         public boolean resumePaste() {
             return tools.beginPlacement();
         }
@@ -323,6 +330,11 @@ final class EditorScreen extends GuiScreen {
         }
 
         @Override
+        public int machineId(BlockClipboard.Cell cell) {
+            return SchematicFiles.clipboardMachineId(cell);
+        }
+
+        @Override
         public SchematicImport readSchematic(String name) throws IOException {
             return schematicFiles().load(name);
         }
@@ -428,6 +440,8 @@ final class EditorScreen extends GuiScreen {
         double forwards = axis(EditorShortcut.FLY_FORWARD, EditorShortcut.FLY_BACK);
         double sideways = axis(EditorShortcut.FLY_RIGHT, EditorShortcut.FLY_LEFT);
         double up = axis(EditorShortcut.FLY_UP, EditorShortcut.FLY_DOWN);
+        // Shift changes the resize handles before mouse-down. Keep their screen positions stable.
+        if (up < 0 && !camera.looking() && isShiftKeyDown() && transform.canExtrude()) up = 0;
         camera.fly(forwards, sideways, up, state.cameraSpeed());
     }
 
@@ -600,7 +614,8 @@ final class EditorScreen extends GuiScreen {
             workspace.input.popupOpen(),
             candidate,
             workspace.previewingTrim(),
-            workspace.sectionPreview());
+            workspace.sectionPreview(),
+            isShiftKeyDown());
     }
 
     void reloadAssets() {
@@ -636,7 +651,7 @@ final class EditorScreen extends GuiScreen {
                 && panel.contains(x, y)
                 && workspace.pointsAtWorld(x, y);
             if (!workspace.input.popupOpen()) {
-                transform.draw(paint, metrics, panel, rawX, rawY, interactive);
+                transform.draw(paint, metrics, panel, rawX, rawY, interactive, isShiftKeyDown());
                 scene.drawLabels(paint, metrics);
             }
             boolean hover = interactive && !camera.dragging()
@@ -729,6 +744,9 @@ final class EditorScreen extends GuiScreen {
         if (button >= 0 && pressed) pendingKeypadDigit = 0;
         if (camera.handleMouseButton(button, pressed)) return;
         if (transform.dragging()) {
+            int scroll = Mouse.getEventDWheel();
+            if (scroll != 0 && isShiftKeyDown())
+                transform.scrollCopies(Integer.signum(scroll) * Math.max(1, Math.abs(scroll) / 120));
             if (!pressed && EditorShortcut.pointer(button, false) == EditorShortcut.LOOK) {
                 int x = Mouse.getEventX(), y = Mouse.getEventY();
                 String copy = isShiftKeyDown() ? transform.releaseCopies(x, y) : null;
@@ -904,7 +922,13 @@ final class EditorScreen extends GuiScreen {
             else if (workspace.editingText() && !workspace.input.popupOpen()) workspace.dismissInput();
             else if (state.guides.pickingPlane && !workspace.input.popupOpen()) state.guides.clear();
             else if (!workspace.input.popupOpen() && workspace.leaveFocusMode()) layout();
-            else if (workspace.input.popupOpen() || !tools.cancelPlacement()) {
+            else if (!workspace.input.popupOpen() && state.canReturnToStack() && !builds.busy())
+                workspace.selectTool(Tool.STACK);
+            else if (!workspace.input.popupOpen() && state.reviewingCopies() && !builds.busy()) {
+                var handles = state.finishCopyReview(true);
+                workspace.selectTool(Tool.BOX);
+                state.handles = handles;
+            } else if (workspace.input.popupOpen() || !tools.cancelPlacement()) {
                 if (!workspace.dismissInput() && !tools.cancelPreview() && !workspace.cancelRecolorArea()) exit();
             }
             return;
@@ -965,11 +989,22 @@ final class EditorScreen extends GuiScreen {
             return true;
         }
         switch (action) {
+            case EDIT_BUILD -> {
+                if (!overWorld || workspace.input.hasFocus() || tools.placing()) return false;
+                if (!repeat) workspace.editBuildAt(scene.pick(Mouse.getX(), Mouse.getY()));
+            }
             case CYCLE -> {
                 if (!repeat) builds.cycleBlock();
             }
             case FOCUS -> {
                 if (!repeat) workspace.toggleFocusMode();
+            }
+            case FRAME_BLOCK -> {
+                if (!overWorld) return false;
+                if (!repeat && scene.focalPixels() > 0) {
+                    BlockPos block = scene.pick(Mouse.getX(), Mouse.getY());
+                    if (block != null) focus(List.of(), block);
+                }
             }
             case FRAME -> {
                 if (!overWorld) return false;

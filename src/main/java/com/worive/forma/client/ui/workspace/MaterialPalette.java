@@ -118,7 +118,7 @@ final class MaterialPalette extends Widget {
         search.enter = grid::activate;
         add(grid);
         group = add(grid.groupButton());
-        setList = add(new MaterialSetList(sets, this::resolve, clipboard, toasts, onPick));
+        setList = add(new MaterialSetList(sets, this::resolve, this::validDesignMaterial, clipboard, toasts, onPick));
         colorsTab = add(new Button("Color", null, () -> {
             colors = true;
             showSets = false;

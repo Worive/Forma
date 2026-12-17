@@ -960,7 +960,15 @@ public sealed interface BuildRequest {
     record ClearHistory() implements BuildRequest {}
 
     /** Zero lists the player's saved builds. A positive id requests one full preview. */
-    record SavedBuilds(long id) implements BuildRequest {
+    record SavedBuilds(long id, BlockPos at) implements BuildRequest {
+
+        public SavedBuilds(long id) {
+            this(id, null);
+        }
+
+        public SavedBuilds {
+            if (at != null && id != 0) throw new IllegalArgumentException("Choose a build or a position");
+        }
 
         public static final long HISTORY_ONLY = -1;
     }

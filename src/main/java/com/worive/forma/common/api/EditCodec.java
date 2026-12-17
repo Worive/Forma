@@ -163,9 +163,16 @@ public final class EditCodec {
                     request(value.edit());
                 }
                 case BuildRequest.Masked value -> {
-                    out.writeByte(value.mask() != null && value.mask().anyNeighbor() ? 46 : 16);
+                    BlockMask mask = value.mask();
+                    boolean extended = mask != null && (mask.skipDevices() || mask.face() != BlockMask.Face.ANY);
+                    out.writeByte(extended ? 52 : mask != null && mask.anyNeighbor() ? 46 : 16);
                     request(value.edit());
-                    mask(value.mask());
+                    if (extended) {
+                        out.writeBoolean(mask.anyNeighbor());
+                        out.writeByte(mask.face().ordinal());
+                        out.writeBoolean(mask.skipDevices());
+                    }
+                    mask(mask);
                 }
                 case BuildRequest.Copy value -> {
                     out.writeByte(17);
@@ -286,8 +293,13 @@ public final class EditCodec {
                     set(value.kinds(), item -> ordinal(item));
                 }
                 case BuildRequest.SavedBuilds value -> {
-                    out.writeByte(33);
-                    out.writeLong(value.id());
+                    if(value.at()==null){
+                        out.writeByte(33);
+                        out.writeLong(value.id());
+                    }else{
+                        out.writeByte(51);
+                        pos(value.at());
+                    }
                 }
                 case BuildRequest.ClearHistory value -> {
                     out.writeByte(30);
@@ -451,6 +463,11 @@ public final class EditCodec {
                 case OutputPattern.Wear wear -> {
                     out.writeByte(4);
                     out.writeInt(wear.scale());
+                }
+                case OutputPattern.Damp damp -> {
+                    out.writeByte(5);
+                    out.writeInt(damp.height());
+                    out.writeInt(damp.strength());
                 }
                 case OutputPattern.Gradient gradient -> {
                     out.writeByte(2);
@@ -620,7 +637,10 @@ public final class EditCodec {
                         in.readBoolean(),
                         ordinal(Terrain.Intent.values()));
                     case 15 -> new BuildRequest.SettleAfter(request());
-                    case 16, 46 -> new BuildRequest.Masked(request(), mask(tag == 46));
+                    case 16, 46 -> new BuildRequest.Masked(request(), mask(tag == 46, BlockMask.Face.ANY, false));
+                    case 52 -> new BuildRequest.Masked(
+                        request(),
+                        mask(in.readBoolean(), ordinal(BlockMask.Face.values()), in.readBoolean()));
                     case 17 -> new BuildRequest.Copy(list(this::box));
                     case 18 -> new BuildRequest.Hollow(list(this::box), in.readInt(), material());
                     case 19, 47 -> new BuildRequest.Paste(
@@ -700,6 +720,11 @@ public final class EditCodec {
                         string());
                     case 50 -> new BuildRequest.DetachSection(in.readLong(), in.readLong(), string(), list(this::pos));
                     case 33 -> new BuildRequest.SavedBuilds(in.readLong());
+                    case 51 -> {
+                        BlockPos at = pos();
+                        if (at == null) throw new IOException("Missing saved build position");
+                        yield new BuildRequest.SavedBuilds(0, at);
+                    }
                     default -> throw new IOException("Unknown edit type");
                 };
             } finally {
@@ -722,7 +747,7 @@ public final class EditCodec {
             return new BlockMask.Entry(variant(), in.readBoolean());
         }
 
-        private BlockMask mask(boolean anyNeighbor) throws IOException {
+        private BlockMask mask(boolean anyNeighbor, BlockMask.Face face, boolean skipDevices) throws IOException {
             if (!in.readBoolean()) return null;
             return new BlockMask(
                 in.readBoolean(),
@@ -736,7 +761,9 @@ public final class EditCodec {
                 list(this::maskEntry),
                 list(this::maskEntry),
                 in.readBoolean(),
-                anyNeighbor);
+                anyNeighbor,
+                face,
+                skipDevices);
         }
 
         private Scatter.Settings scatter() throws IOException {
@@ -838,6 +865,7 @@ public final class EditCodec {
                 case 1 -> new OutputPattern.Clustered(in.readInt());
                 case 3 -> new OutputPattern.Depth(in.readInt());
                 case 4 -> new OutputPattern.Wear(in.readInt());
+                case 5 -> new OutputPattern.Damp(in.readInt(), in.readInt());
                 case 2 -> new OutputPattern.Gradient(pos(), pos(), in.readBoolean(), in.readInt());
                 default -> throw new IOException("Unknown output pattern");
             };

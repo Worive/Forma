@@ -10,7 +10,41 @@ import java.util.List;
  * always apply: a neighbor list requires the block above, below, or beside the destination to match one entry.
  */
 public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean solid, boolean surface, Integer minY,
-    Integer maxY, List<Entry> above, List<Entry> below, List<Entry> touching, boolean sky, boolean anyNeighbor) {
+    Integer maxY, List<Entry> above, List<Entry> below, List<Entry> touching, boolean sky, boolean anyNeighbor,
+    Face face, boolean skipDevices) {
+
+    public enum Face {
+
+        ANY("Any face"),
+        TOP("Top"),
+        SIDE("Sides"),
+        RIM("Rim");
+
+        public final String label;
+
+        Face(String label) {
+            this.label = label;
+        }
+    }
+
+    public BlockMask(boolean except, List<Entry> blocks, boolean air, boolean solid, boolean surface, Integer minY,
+        Integer maxY, List<Entry> above, List<Entry> below, List<Entry> touching, boolean sky, boolean anyNeighbor) {
+        this(
+            except,
+            blocks,
+            air,
+            solid,
+            surface,
+            minY,
+            maxY,
+            above,
+            below,
+            touching,
+            sky,
+            anyNeighbor,
+            Face.ANY,
+            false);
+    }
 
     public BlockMask(boolean except, List<Entry> blocks, boolean air, boolean solid, boolean surface, Integer minY,
         Integer maxY, List<Entry> above, List<Entry> below, List<Entry> touching, boolean sky) {
@@ -49,6 +83,12 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
         /** Next to air or liquid. */
         boolean exposed();
 
+        boolean openTop();
+
+        boolean openSide();
+
+        boolean device();
+
         /** Nothing opaque above. */
         boolean sky();
 
@@ -80,6 +120,8 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
     public boolean active() {
         return !blocks.isEmpty() || air
             || solid
+            || face != Face.ANY
+            || skipDevices
             || surface
             || minY != null
             || maxY != null
@@ -93,7 +135,12 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
     public boolean allows(Site site) {
         int y = site.y();
         if (minY != null && y < minY || maxY != null && y > maxY) return false;
-        if (surface && !site.exposed()) return false;
+        if (skipDevices && site.device()) return false;
+        if (face != Face.ANY) {
+            if (site.air() || !site.solid()) return false;
+            if (face != Face.SIDE && !site.openTop()) return false;
+            if (face != Face.TOP && !site.openSide()) return false;
+        } else if (surface && !site.exposed()) return false;
         if (sky && !site.sky()) return false;
         if (!neighborsMatch(site)) return false;
         if (blocks.isEmpty() && !air && !solid) return true;

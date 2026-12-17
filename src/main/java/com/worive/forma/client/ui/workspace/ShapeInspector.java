@@ -26,6 +26,7 @@ import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPath.Curve;
 import com.worive.forma.common.core.PathCopies;
 import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.PathSurface;
 import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.Shape.Anchor;
 import com.worive.forma.common.core.Shape.Fill;
@@ -54,6 +55,9 @@ final class ShapeInspector extends Widget {
     private final Button deck;
     private final Button profile;
     private final Button array;
+    private final Button surface;
+    private final NumberSlider split;
+    private final NumberSlider thickness;
     private final NumberSlider spacing;
     private final NumberSlider piers;
     private final Slider deckWidth;
@@ -125,6 +129,34 @@ final class ShapeInspector extends Widget {
             PathStyle.PROFILE,
             "Sweep a copied upright slice along the path. Copy it one block thick.");
         array = style("Array", PathStyle.ARRAY, "Repeat the clipboard from the first pin, keeping its orientation");
+        surface = style(
+            "Surface",
+            PathStyle.SURFACE,
+            "Draw A, then B in the same direction. Set A pins to divide the profiles.");
+        split = add(
+            new NumberSlider(
+                2,
+                BlockPath.MAX_POINTS - 2,
+                () -> state.path.surface()
+                    .split(),
+                n -> state.path = state.path.withSurface(
+                    new PathSurface(
+                        n,
+                        state.path.surface()
+                            .thickness())),
+                true));
+        split.help = "First N pins form A. The remaining pins form B. Each needs at least two pins.";
+        thickness = add(
+            new NumberSlider(
+                PathSurface.MAX_THICKNESS,
+                () -> state.path.surface()
+                    .thickness(),
+                n -> state.path = state.path.withSurface(
+                    new PathSurface(
+                        state.path.surface()
+                            .split(),
+                        n))));
+        thickness.help = "Layers across the surface. Even sizes add one extra on the positive side.";
         spacing = add(
             new NumberSlider(PathCopies.MAX_SPACING, () -> state.arraySpacing, value -> state.arraySpacing = value));
         spacing.help = "Distance between copies, measured along the path";
@@ -196,7 +228,7 @@ final class ShapeInspector extends Widget {
         pinMaterial = add(
             MaterialPalette.pickerButton(
                 () -> palette.open(
-                    "Pin " + (state.focusedPin + 1) + " override",
+                    pinLabel() + " override",
                     () -> pin() == null ? null : pin().material(),
                     state::setFocusedPinMaterial,
                     value -> true),
@@ -302,18 +334,19 @@ final class ShapeInspector extends Widget {
                     value,
                     state.shapeRepeat.opening()),
                 false));
-        detach = add(new Button("Detach bay…", null, () -> state.detachBay((state.shapeRepeat.count() + 1) / 2)));
+        detach = add(new Button("Detach bay…", null, () -> state.detachBay(state.suggestedBay())));
         detach.centerLabel = true;
         detach.help = "Keep one bay in place so you can edit its blocks independently.";
         detach.enabled = () -> state.detachProblem()
             .isEmpty();
         detach.disabledHelp = state::detachProblem;
         detachNumber = add(new NumberSlider(2, state::detachBay, state::detachBay));
-        detachNumber.help = "Choose the highlighted bay, counting from the pin.";
+        detachNumber.help = "Pick a bay in the viewport or count from the pin.";
         leaveOpening = add(new Button("Leave opening", null, () -> {
             ShapeRepeat group = state.shapeRepeat;
-            state.shapeRepeat = group.withOpening(group.opening() == 0 ? (group.count() + 1) / 2 : 0);
+            state.shapeRepeat = group.withOpening(group.opening() == 0 ? state.suggestedBay() : 0);
         }));
+        leaveOpening.help = "Skip one bay. When revising, the original terrain returns beneath the removed blocks.";
         leaveOpening.active = () -> state.shapeRepeat.opening() != 0;
         bay = add(
             new NumberSlider(
@@ -386,13 +419,24 @@ final class ShapeInspector extends Widget {
     }
 
     boolean editingText() {
-        if (input.focused(radius) || bays.editing() || openings.editing() || spacing.editing() || piers.editing())
-            return true;
+        if (input.focused(radius) || bays.editing()
+            || openings.editing()
+            || split.editing()
+            || thickness.editing()
+            || spacing.editing()
+            || piers.editing()) return true;
         if (detachNumber.editing() || repeat.editing() || gap.editing() || bay.editing()) return true;
         for (TextField size : sizes) {
             if (input.focused(size)) return true;
         }
         return false;
+    }
+
+    private String pinLabel() {
+        String name = "Pin " + (state.focusedPin + 1);
+        if (state.path.surface() == null) return name;
+        return (state.focusedPin < state.path.surface()
+            .split() ? "A · " : "B · ") + name;
     }
 
     private EditorState.PathPin pin() {
@@ -405,7 +449,7 @@ final class ShapeInspector extends Widget {
 
     private int pathHeight(boolean compact) {
         int settings = switch (state.pathStyle()) {
-            case PATH -> 2;
+            case PATH, SURFACE -> 2;
             case ROAD -> 4;
             case ARRAY -> 1;
             case STAIRS, PROFILE -> 0;
@@ -495,7 +539,8 @@ final class ShapeInspector extends Widget {
         boolean focused = path && pin() != null;
         boolean road = path && state.deck != null;
         boolean tube = path && state.pathStyle() == PathStyle.PATH;
-        curve.button.visible = round.visible = deck.visible = stepped.visible = profile.visible = array.visible = path;
+        curve.button.visible = round.visible = deck.visible = stepped.visible = profile.visible = array.visible = surface.visible = path;
+        split.visible = thickness.visible = path && state.path.surface() != null;
         spacing.visible = path && state.pathStyle() == PathStyle.ARRAY;
         piers.visible = road;
         radius.visible = radiusSlider.visible = tube;
@@ -537,9 +582,9 @@ final class ShapeInspector extends Widget {
             deck.bounds = new Rect(x + third + 4, next, width - 2 * third - 8, ROW);
             stepped.bounds = new Rect(x + width - third, next, third, ROW);
             next += step;
-            int side = (width - 4) / 2;
-            profile.bounds = new Rect(x, next, side, ROW);
-            array.bounds = new Rect(x + side + 4, next, width - side - 4, ROW);
+            profile.bounds = new Rect(x, next, third, ROW);
+            array.bounds = new Rect(x + third + 4, next, width - 2 * third - 8, ROW);
+            surface.bounds = new Rect(x + width - third, next, third, ROW);
             next += step;
             if (!tube) fill.menu.visible = false;
             if (road) {
@@ -551,6 +596,10 @@ final class ShapeInspector extends Widget {
                 curbs.bounds = new Rect(x, next + 2 * step, width, ROW);
                 piers.bounds = new Rect(controlX, next + 3 * step, controlWidth, ROW);
                 next += 4 * step;
+            } else if (split.visible) {
+                split.bounds = new Rect(controlX, next, controlWidth, ROW);
+                thickness.bounds = new Rect(controlX, next + step, controlWidth, ROW);
+                next += 2 * step;
             } else if (spacing.visible) {
                 spacing.bounds = new Rect(controlX, next, controlWidth, ROW);
                 next += step;
@@ -717,6 +766,9 @@ final class ShapeInspector extends Widget {
                     Face.SMALL,
                     Align.LEFT);
                 label(paint, "Piers", bounds.x, piers.bounds);
+            } else if (split.visible) {
+                label(paint, "A pins", bounds.x, split.bounds);
+                label(paint, "Thickness", bounds.x, thickness.bounds);
             } else if (spacing.visible) {
                 label(paint, "Spacing", bounds.x, spacing.bounds);
             } else if (radius.visible) {
@@ -726,12 +778,7 @@ final class ShapeInspector extends Widget {
             if (slack.visible) label(paint, "Slack", bounds.x, slack.bounds);
             EditorState.PathPin pin = pin();
             if (pin == null) return;
-            section(
-                paint,
-                "Pin " + (state.focusedPin + 1) + " of " + state.pathPoints.size(),
-                bounds.x,
-                pinY,
-                bounds.width);
+            section(paint, pinLabel() + " of " + state.pathPoints.size(), bounds.x, pinY, bounds.width);
             if (pinMaterial.visible) label(paint, "Override", bounds.x, pinMaterial.bounds);
             if (pinRadius.visible) label(paint, "Radius", bounds.x, pinRadius.bounds);
             return;
@@ -809,6 +856,7 @@ final class ShapeInspector extends Widget {
                 : "Right-click to add a second pin";
             return guided ? dimensions() + " blocks" : "Right-click to pin the shape";
         }
+        if (state.mirroredShapeTooLarge && split.visible) return "Reduce surface span, thickness or symmetry";
         if (state.mirroredShapeTooLarge && state.copyPath()) return "Reduce copies or clipboard size";
         if (state.mirroredShapeTooLarge) return "Reduce the size or turn off symmetry";
         if (!state.copyPath() && state.material == null)
@@ -817,8 +865,9 @@ final class ShapeInspector extends Widget {
         if (state.needsPathPreview()) {
             var cells = state.maskedDeckCells();
             if (cells == null)
-                return state.copyPath() ? "Waiting for path chunks to load" : "Waiting for deck chunks to load";
+                return state.deck == null ? "Waiting for path chunks to load" : "Waiting for deck chunks to load";
             if (cells.isEmpty() && state.copyPath()) return "Check path direction, mask and clipping";
+            if (cells.isEmpty() && split.visible) return "Check surface mask and clipping";
             if (cells.isEmpty()) return "No deck blocks · Check mask and clipping";
             count = cells.size();
         }

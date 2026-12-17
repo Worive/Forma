@@ -69,6 +69,29 @@ public final class WorldMask {
                 return false;
             }
 
+            private boolean open(int dx, int dy, int dz) {
+                int x = pos.x + dx, y = pos.y + dy, z = pos.z + dz;
+                if (!accessible(world, x, y, z)) return false;
+                Block neighbor = world.getBlock(x, y, z);
+                return neighbor.isAir(world, x, y, z) || neighbor.getMaterial()
+                    .isLiquid();
+            }
+
+            @Override
+            public boolean openTop() {
+                return open(0, 1, 0);
+            }
+
+            @Override
+            public boolean openSide() {
+                return open(1, 0, 0) || open(-1, 0, 0) || open(0, 0, 1) || open(0, 0, -1);
+            }
+
+            @Override
+            public boolean device() {
+                return block.hasTileEntity(metadata) || "gregtech:gt.blockmachines".equals(registry());
+            }
+
             @Override
             public boolean sky() {
                 return world.canBlockSeeTheSky(pos.x, pos.y + 1, pos.z);

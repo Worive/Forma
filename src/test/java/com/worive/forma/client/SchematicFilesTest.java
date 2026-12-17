@@ -30,6 +30,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.worive.forma.client.editor.ArchitectureCopy;
 import com.worive.forma.client.editor.SchematicImport;
 import com.worive.forma.client.editor.SchematicRepeat;
 import com.worive.forma.client.ui.workspace.Workspace;
@@ -378,6 +379,24 @@ public class SchematicFilesTest {
     }
 
     @Test
+    public void architectureExportPreservesHolesForMachineWithoutDataAndChestWithData() throws IOException {
+        SchematicFiles files = files(IDS);
+        BlockClipboard original = sample();
+        BlockClipboard shell = ArchitectureCopy.filter(original, block -> true);
+        files.save("architecture", shell);
+        SchematicImport loaded = files.load("architecture");
+        assertEquals(original.extent, loaded.clipboard().extent);
+        assertEquals(1, loaded.clipboard().cells.size());
+        assertEquals(new BlockVariant("minecraft:stone", 3), loaded.clipboard().cells.get(0).block);
+        assertEquals(Set.of(new BlockPos(1, 0, 0), new BlockPos(2, 1, 3)), loaded.clipboard().omitted);
+        assertEquals("2 omitted cells preserved", loaded.report());
+        assertEquals(0, loaded.clipboard().blockEntities);
+        assertEquals(3, original.cells.size());
+        assertEquals(1, original.blockEntities);
+        assertTrue(original.omitted.isEmpty());
+    }
+
+    @Test
     public void rejectsOmissionsOverBlocksOrOutsideTheFile() throws IOException {
         SchematicFiles files = files(IDS);
         NBTTagCompound root = files.encode(sample());
@@ -639,6 +658,12 @@ public class SchematicFilesTest {
                 new BlockClipboard.Cell(new BlockPos(1, 0, 0), gt, second),
                 new BlockClipboard.Cell(new BlockPos(2, 0, 0), gt),
                 new BlockClipboard.Cell(new BlockPos(3, 0, 0), gt, first)));
+        assertEquals(301, SchematicFiles.clipboardMachineId(source.cells.get(0)));
+        assertEquals(302, SchematicFiles.clipboardMachineId(source.cells.get(1)));
+        assertEquals(0, SchematicFiles.clipboardMachineId(source.cells.get(2)));
+        assertEquals(
+            0,
+            SchematicFiles.clipboardMachineId(new BlockClipboard.Cell(new BlockPos(0, 0, 0), gt, new byte[0])));
         SchematicImport imported = files.decode(files.encode(source));
         List<SchematicImport.Source> sources = imported.sources();
         assertEquals(3, sources.size());

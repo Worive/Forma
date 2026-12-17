@@ -63,6 +63,46 @@ public class OutputPatternTest {
     }
 
     @Test
+    public void dampTracksTheNearestGroundBesideEachWallColumn() {
+        var damp = pattern(new OutputPattern.Damp(4, 100));
+        Brush.ReadCells wall = (x, y, z) -> z == 0 || y <= (z < 0 ? 2 : 10 + x) ? Brush.Cell.FULL : Brush.Cell.AIR;
+        for (int x = -4; x <= 4; x++) {
+            assertEquals(0, damp.index(new BlockPos(x, 10 + x, 0), wall));
+            assertEquals(1, damp.index(new BlockPos(x, 11 + x, 0), wall));
+            assertEquals(1, damp.index(new BlockPos(x, 12 + x, 0), wall));
+            assertEquals(0, damp.index(new BlockPos(x, 13 + x, 0), wall));
+        }
+        BlockPos base = new BlockPos(0, 11, 0);
+        assertEquals(
+            0,
+            damp.index(
+                base,
+                (x, y, z) -> z == 0 ? Brush.Cell.FULL : y >= 11 ? Brush.Cell.AIR : Brush.Cell.UNAVAILABLE));
+        assertEquals(0, damp.index(base, (x, y, z) -> Brush.Cell.FULL));
+        assertEquals(0, damp.index(base, (x, y, z) -> Brush.Cell.AIR));
+        assertThrows(IllegalArgumentException.class, () -> new OutputPattern.Damp(0, 50));
+        assertThrows(IllegalArgumentException.class, () -> new OutputPattern.Damp(4, 101));
+    }
+
+    @Test
+    public void dampStrengthAddsColumnsWithoutMovingExistingOnes() {
+        var dry = pattern(new OutputPattern.Damp(4, 0));
+        var light = pattern(new OutputPattern.Damp(4, 25));
+        var heavy = pattern(new OutputPattern.Damp(4, 75));
+        Brush.ReadCells wall = (x, y, z) -> z == 0 || y <= 10 ? Brush.Cell.FULL : Brush.Cell.AIR;
+        int wet = 0;
+        for (int x = -128; x < 128; x++) {
+            BlockPos pos = new BlockPos(x, 11, 0);
+            assertEquals(0, dry.index(pos, wall));
+            int row = light.index(pos, wall);
+            assertEquals(row, light.index(new BlockPos(x, 12, 0), wall));
+            assertTrue(row <= heavy.index(pos, wall));
+            wet += row;
+        }
+        assertTrue(wet > 0 && wet < 128);
+    }
+
+    @Test
     public void freeSpaceLayoutsDependOnlyOnPositionAndSeed() {
         OutputPattern.Layout[] layouts = { new OutputPattern.Uniform(), new OutputPattern.Clustered(5),
             new OutputPattern.Gradient(new BlockPos(0, 0, 0), new BlockPos(20, 9, -4), true, 6) };

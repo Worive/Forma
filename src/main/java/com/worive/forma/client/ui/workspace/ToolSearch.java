@@ -251,6 +251,12 @@ final class ToolSearch {
             "Sweep profile",
             "profile sweep cross section",
             s -> s.setPathStyle(PathStyle.PROFILE));
+        add(
+            Tool.SHAPE,
+            "SURFACE",
+            "Ruled surface",
+            "surface loft sheet profiles",
+            s -> s.setPathStyle(PathStyle.SURFACE));
         add(Tool.SHAPE, "ARRAY", "Path array", "array repeat posts", s -> s.setPathStyle(PathStyle.ARRAY));
         add(Tool.SHAPE, "PIERS", "Bridge piers", "pier piers supports pillars", s -> {
             s.setPathStyle(PathStyle.ROAD);

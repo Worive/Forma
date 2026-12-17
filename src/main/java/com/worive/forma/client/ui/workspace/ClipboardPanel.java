@@ -14,14 +14,14 @@ import com.worive.forma.common.core.BlockPos;
 
 final class ClipboardPanel extends Widget {
 
-    static final int HEIGHT = 128;
+    static final int HEIGHT = 158;
     private final Workspace.Host host;
     private final EditorState state;
     private final Supplier<BlockClipboard> clipboard;
-    private final Button paste, save, browse;
+    private final Button paste, save, browse, architecture;
 
     ClipboardPanel(Workspace.Host host, EditorState state, Supplier<BlockClipboard> clipboard, Button paste,
-        Button save, Button browse) {
+        Button save, Button browse, Button architecture) {
         this.host = host;
         this.state = state;
         this.clipboard = clipboard;
@@ -29,6 +29,9 @@ final class ClipboardPanel extends Widget {
         this.paste.label = () -> paste.enabled.getAsBoolean() && state.hasPasteDraft(clipboard.get()) ? "Resume"
             : "Paste";
         this.save = mirror("Save…", save);
+        this.architecture = mirror("Architecture only", architecture);
+        this.architecture.label = architecture.label;
+        this.architecture.help = architecture.help;
         this.browse = mirror("Browse schematics…", browse);
     }
 
@@ -45,6 +48,7 @@ final class ClipboardPanel extends Widget {
         int half = (area.width - 4) / 2;
         paste.bounds = new Rect(area.x, area.y + 70, half, 26);
         save.bounds = new Rect(area.x + half + 4, area.y + 70, half, 26);
+        architecture.bounds = new Rect(area.x, area.y + 130, area.width, 26);
         browse.bounds = new Rect(area.x, area.y + 100, area.width, 26);
     }
 
@@ -57,6 +61,8 @@ final class ClipboardPanel extends Widget {
             BlockPos e = value.extent;
             size = (e.x + 1) + " × " + (e.y + 1) + " × " + (e.z + 1);
             detail = value.cells.size() + " blocks · " + value.blockEntities + " block entities";
+            if (!value.omitted.isEmpty())
+                detail = value.cells.size() + " blocks · " + value.omitted.size() + " omitted";
             String air = state.pasteAir ? "Paste air" : "Skip air";
             String policy = value.blockEntities == 0 ? air : switch (state.blockEntities) {
                 case WITH_DATA -> "Keep data";

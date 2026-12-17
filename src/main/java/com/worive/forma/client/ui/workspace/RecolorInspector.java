@@ -170,11 +170,12 @@ final class RecolorInspector extends Widget {
                 v -> true));
         rename = button("Rename", this::rename);
         lock = button("Lock", () -> {
-            draft.active().locked = !draft.active().locked;
-            draft.invalidate();
+            merging = false;
+            draft.toggleLock();
         });
         lock.active = () -> draft.active() != null && draft.active().locked;
-        lock.help = "Keep this output when switching palettes";
+        lock.label = () -> lock.active.getAsBoolean() ? "Unlock" : "Lock";
+        lock.help = "Keep this output through palette changes, generation and reset · Apply still uses it";
         exclude = button("Exclude", () -> {
             draft.active().excluded = !draft.active().excluded;
             draft.invalidate();
@@ -354,6 +355,9 @@ final class RecolorInspector extends Widget {
         };
     }
 
+    private long countedVersion = -1;
+    private int lockedCount;
+
     String status() {
         if (input.dragging() != null) {
             if (tab == Tab.GENERATE && generator.droppingEndpoints()) return "Drop a block on either gradient endpoint";
@@ -377,6 +381,17 @@ final class RecolorInspector extends Widget {
             return "Adding to " + draft.active().name + " · Select a row to replace";
         if (!draft.status()
             .isEmpty()) return draft.status();
+        if (countedVersion != draft.version()) {
+            countedVersion = draft.version();
+            lockedCount = 0;
+            for (Role role : draft.roles()) if (role.locked) lockedCount++;
+        }
+        if (lockedCount > 0) {
+            String detail = state.targetPreviewStatus;
+            if (detail.isEmpty()) detail = lockedCount == draft.roles()
+                .size() ? "Unlock in Groups to edit" : "Only unlocked groups can change";
+            return lockedCount + " locked · " + detail;
+        }
         if (tab == Tab.GROUPS && draft.active() != null && !apply.enabled.getAsBoolean() && !state.invalidRecolor)
             return "Right-click a block to pick its group";
         return draft.roles()

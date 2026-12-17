@@ -14,6 +14,23 @@ import com.worive.forma.common.core.Cuboid;
 public class ConstructionGuidesTest {
 
     @Test
+    public void isolatedLayerUsesWorldCoordinatesAndResets() {
+        Cutaway cut = new Cutaway();
+        Cuboid box = new Cuboid(new BlockPos(-5, 3, -7), new BlockPos(2, 7, -2));
+        cut.reset(box);
+        cut.single(true);
+        cut.nextAxis();
+        cut.layers(1);
+        assertEquals("Layer Z -3", cut.layerLabel());
+        assertEquals(-3, cut.clip(box).min.z);
+        cut.flip();
+        assertEquals(-6, cut.clip(box).max.z);
+        assertNull(cut.clip(new Cuboid(box.max, box.max)));
+        cut.reset(box);
+        assertEquals(box, cut.clip(box));
+    }
+
+    @Test
     public void worldStepsAlignNegativeAndPositiveCoordinatesWithoutMovingIdleAxes() {
         ConstructionGuides guides = new ConstructionGuides();
         guides.cycleDragStep();

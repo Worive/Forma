@@ -1,6 +1,8 @@
 package com.worive.forma.client.editor;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -19,13 +21,22 @@ public final class MaterialSets {
     public static final int RECENT = 12;
     public static final int MAX_NAME = 48;
 
+    private static final String SHARE_PREFIX = "M1:";
+    private static final int MAX_SHARE = 16 * 1024;
+
     public record Entry(BlockVariant block, int weight) {}
 
     /** A weighted output can travel across tools and worlds. Its gradient pins belong to the current site. */
-    public record Pattern(PatternMode mode, long seed, int scale, boolean spherical, int dither) {
+    public record Pattern(PatternMode mode, long seed, int scale, boolean spherical, int dither, int strength) {
+
+        public Pattern(PatternMode mode, long seed, int scale, boolean spherical, int dither) {
+            this(mode, seed, scale, spherical, dither, OutputPattern.DEFAULT_DAMP_STRENGTH);
+        }
 
         public Pattern {
             if (mode == null || scale < 1
+                || strength < 0
+                || strength > 100
                 || scale > OutputPattern.MAX_SCALE
                 || dither < 0
                 || dither > OutputPattern.MAX_DITHER) throw new IllegalArgumentException("Invalid material pattern");
@@ -38,7 +49,8 @@ public final class MaterialSets {
                 state.patternSeed,
                 state.clusterScale,
                 state.gradientSpherical,
-                state.gradientDither);
+                state.gradientDither,
+                state.patternMode == PatternMode.DAMP ? state.dampStrength : OutputPattern.DEFAULT_DAMP_STRENGTH);
         }
 
         public void restore(EditorState state) {
@@ -47,6 +59,7 @@ public final class MaterialSets {
             state.clusterScale = scale;
             state.gradientSpherical = spherical;
             state.gradientDither = dither;
+            if (mode == PatternMode.DAMP) state.dampStrength = strength;
             state.gradientPicking = 0;
             state.gradientFrom = state.gradientTo = null;
         }
@@ -164,6 +177,56 @@ public final class MaterialSets {
         if (sets.remove(set)) persist();
     }
 
+    /** Import without replacing a builder's local mix. Repeated pastes select the same entry. */
+    public Set importSet(Set incoming) {
+        String base = incoming.name();
+        String candidate = base;
+        int number = 2;
+        Set existing;
+        while ((existing = find(candidate)) != null) {
+            if (existing.entries.equals(incoming.entries)
+                && java.util.Objects.equals(existing.pattern, incoming.pattern)) return existing;
+            String suffix = " (" + number++ + ")";
+            int length = Math.min(base.length(), MAX_NAME - suffix.length());
+            if (Character.isHighSurrogate(base.charAt(length - 1))) length--;
+            candidate = base.substring(0, length) + suffix;
+        }
+        return save(candidate, incoming.entries, incoming.pattern);
+    }
+
+    /** A single clipboard token, or null if the set cannot be shared. */
+    public static String share(Set set) {
+        if (set == null || set.entries.stream()
+            .map(Entry::block)
+            .distinct()
+            .count() != set.entries.size()) return null;
+        String line = encode(set);
+        if (line.length() > MAX_SHARE || !set.equals(decode(line))) return null;
+        return token(line);
+    }
+
+    private static String token(String line) {
+        if (line.chars()
+            .anyMatch(c -> c != '\t' && Character.isISOControl(c))) return null;
+        String text = SHARE_PREFIX + Base64.getEncoder()
+            .encodeToString(line.getBytes(StandardCharsets.UTF_8));
+        return text.length() <= MAX_SHARE ? text : null;
+    }
+
+    /** Preview one set without saving it or updating recent blocks. */
+    public static Set shared(String text) {
+        if (text == null || text.length() > MAX_SHARE || !text.startsWith(SHARE_PREFIX)) return null;
+        try {
+            byte[] bytes = Base64.getDecoder()
+                .decode(text.substring(SHARE_PREFIX.length()));
+            Set set = decode(new String(bytes, StandardCharsets.UTF_8));
+            // Require canonical Base64 and lossless UTF-8.
+            return text.equals(share(set)) ? set : null;
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     private void persist() {
         String[] recentLines = recent.stream()
             .map(block -> block.registry() + "\t" + block.metadata())
@@ -197,6 +260,7 @@ public final class MaterialSets {
             .append(pattern.spherical ? 1 : 0)
             .append(':')
             .append(pattern.dither)
+            .append(pattern.mode == PatternMode.DAMP ? ":" + pattern.strength : "")
             .append('\t');
         return line.append(set.name)
             .toString();
@@ -213,14 +277,16 @@ public final class MaterialSets {
         try {
             if (end % 3 == 1) {
                 String[] options = parts[--end].split(":", -1);
-                if (options.length != 6 || !options[0].equals("p1")
+                if (options.length < 6 || options.length != (options[1].equals("DAMP") ? 7 : 6)
+                    || !options[0].equals("p1")
                     || !options[4].equals("0") && !options[4].equals("1")) return null;
                 pattern = new Pattern(
                     PatternMode.valueOf(options[1]),
                     Long.parseLong(options[2]),
                     Integer.parseInt(options[3]),
                     options[4].equals("1"),
-                    Integer.parseInt(options[5]));
+                    Integer.parseInt(options[5]),
+                    options.length == 7 ? Integer.parseInt(options[6]) : OutputPattern.DEFAULT_DAMP_STRENGTH);
             }
             if (end % 3 != 0) return null;
             for (int i = 0; i < end; i += 3) {

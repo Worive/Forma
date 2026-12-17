@@ -141,6 +141,10 @@ public final class Workspace {
 
         void pasteClipboard();
 
+        default boolean ordinaryBlock(BlockVariant variant) {
+            return false;
+        }
+
         /** Start aiming without confirming an existing pin. */
         default boolean resumePaste() {
             return false;
@@ -237,6 +241,10 @@ public final class Workspace {
         }
 
         /** Reads a schematic and its missing registry entries before changing the clipboard. */
+        default int machineId(BlockClipboard.Cell cell) {
+            return 0;
+        }
+
         default SchematicImport readSchematic(String name) throws IOException {
             throw new IOException("Schematics need an open world");
         }
@@ -498,7 +506,7 @@ public final class Workspace {
 
     private FillStart pickingFromBox;
     private final Widget cutMenu = popup();
-    private final Button cutaway, cutAxis, cutFlip, cutReset;
+    private final Button cutaway, cutAxis, cutFlip, cutReset, cutSingle, cutBack, cutForward;
     private final TextField cutLayers;
     private final Widget recentHistory = popup();
     private final HistoryList recentRows;
@@ -704,6 +712,11 @@ public final class Workspace {
                         if (state.scatterSources.size() < BuildRequest.ScatterSchematics.MAX_SOURCES)
                             state.scatterSources.add(new EditorState.ScatterSource(name, picked));
                     }),
+                    () -> builds.linkStack(
+                        materials,
+                        () -> !closed && state.tool == Tool.STACK && previewProblem().isEmpty(),
+                        () -> selectTool(Tool.SHAPE)),
+                    this::sectionProblem,
                     this::fixFill,
                     () -> host.contextualShortcuts()
                         .stream()
@@ -857,11 +870,26 @@ public final class Workspace {
             () -> input.openPopup(cutMenu));
         cutaway.quiet = false;
         cutaway.centerLabel = true;
-        cutaway.active = () -> cut.layers() > 0;
+        cutaway.active = () -> cut.layers() > 0 || cut.single();
         cutAxis = action(cutMenu, "", null, "Cycle the cut axis", cut::nextAxis);
         cutAxis.label = () -> "Hide " + cut.label();
         cutFlip = action(cutMenu, "Flip", null, "Cut from the opposite side", cut::flip);
-        cutReset = action(cutMenu, "Reset", null, "Show every selected layer", () -> cut.layers(0));
+        cutReset = action(cutMenu, "Reset", null, "Show every selected layer", () -> {
+            cut.layers(0);
+            cut.single(false);
+        });
+        cutSingle = action(
+            cutMenu,
+            "Single layer",
+            null,
+            "Show only the layer at the cut. The selection stays intact.",
+            () -> cut.single(!cut.single()));
+        cutSingle.label = cut::layerLabel;
+        cutSingle.active = cut::single;
+        cutBack = action(cutMenu, "−", null, "Hide one fewer layer", () -> cut.layers(cut.layers() - 1));
+        cutForward = action(cutMenu, "+", null, "Hide one more layer", () -> cut.layers(cut.layers() + 1));
+        cutBack.enabled = () -> cut.layers() > 0;
+        cutForward.enabled = () -> cut.layers() < cut.limit();
         cutLayers = cutMenu.add(NumberText.field(cut::layers, cut::layers, 0, cut::limit, input, clipboard));
         cutLayers.help = "Layers to hide from this side";
         isolate.quiet = contextViews.quiet = false;
@@ -876,7 +904,7 @@ public final class Workspace {
             inspectorContent,
             "Presets",
             null,
-            "Save or load brush and shape settings in three slots",
+            "Save or load brush, shape or formula settings in three slots",
             () -> input.openPopup(toolPresets));
         changeOutput = action(
             inspectorContent,
@@ -1044,6 +1072,27 @@ public final class Workspace {
         saveSchematic.enabled = () -> builds.clipboard() != null;
         saveSchematic.disabledHelp = () -> ToolInspector.NEED_CLIPBOARD;
         Button browse = schematics.item("Browse schematics…", Icon.SEARCH, () -> schematicBrowser.open(false));
+        Button architecture = schematics.item("Architecture only", Icon.CLIPBOARD, () -> {
+            BlockClipboard before = builds.clipboard();
+            if (!builds.toggleArchitecture(host::ordinaryBlock)) {
+                toasts.push(Toasts.Kind.WARNING, "No architecture left. Clipboard unchanged.", null, null);
+                return;
+            }
+            host.discardPaste();
+            String summary = builds.architectureOnly()
+                ? "Architecture only · " + builds.clipboard().omitted.size()
+                    + " cells omitted · "
+                    + before.entities.size()
+                    + " entities removed"
+                : "Original clipboard restored";
+            toasts.push(Toasts.Kind.INFO, summary, null, null);
+        });
+        architecture.label = () -> builds.architectureOnly() ? "Restore original clipboard" : "Architecture only";
+        architecture.enabled = () -> builds.clipboard() != null && !builds.busy() && !state.movePending();
+        architecture.disabledHelp = () -> builds.clipboard() == null ? ToolInspector.NEED_CLIPBOARD
+            : "Finish the edit first";
+        architecture.help = "Switch the clipboard for Paste and Save. Omit block entities, GT machines and entities. "
+            + "Restore before copying or loading another build.";
         Button heightmap = schematics.item("Heightmap…", Icon.FRAME, heightmaps::open);
         heightmap.enabled = () -> guideProblem().isEmpty();
         heightmap.disabledHelp = this::guideProblem;
@@ -1214,7 +1263,7 @@ public final class Workspace {
             shelf,
             maskPanel,
             history,
-            new ClipboardPanel(host, state, builds::clipboard, paste, saveSchematic, browse),
+            new ClipboardPanel(host, state, builds::clipboard, paste, saveSchematic, browse, architecture),
             new WorkspaceLayout(Panel.values().length));
         root.add(toasts);
         loadLayout(0);
@@ -1549,6 +1598,27 @@ public final class Workspace {
         Tool tool = toolPreferences.loadPreset(slot, state, materials);
         if (tool != null) selectTool(tool);
         else toasts.push(Toasts.Kind.ERROR, "Preset " + (slot + 1) + " is empty or unavailable", null, null);
+    }
+
+    public void editBuildAt(BlockPos at) {
+        String problem = at == null ? "Point at a block in your saved build" : sectionProblem();
+        if (!problem.isEmpty()) {
+            toasts.push(Toasts.Kind.WARNING, problem, null, null);
+            return;
+        }
+        Tool from = state.tool;
+        long revision = state.selection.revision();
+        builds.openAt(
+            at,
+            materials,
+            () -> !closed && state.tool == from
+                && state.selection.revision() == revision
+                && previewProblem().isEmpty()
+                && !state.pausedPath()
+                && !state.globalMask.active()
+                && !state.settleEdits
+                && !state.symmetry.active(),
+            () -> selectTool(Tool.SHAPE));
     }
 
     public void previewCopies(String problem) {
@@ -2052,11 +2122,14 @@ public final class Workspace {
         cutaway.visible = state.isolated;
         right = placeViewButton(cutaway, right, y, 88);
         int left = Math.max(4, cutaway.bounds.right() - 280);
-        cutMenu.bounds = new Rect(left, y + 32, 280, 76);
+        cutMenu.bounds = new Rect(left, y + 32, 280, 110);
         cutAxis.bounds = new Rect(left + 6, y + 38, 90, 28);
         cutFlip.bounds = new Rect(left + 98, y + 38, 80, 28);
         cutReset.bounds = new Rect(left + 180, y + 38, 94, 28);
         cutLayers.bounds = new Rect(left + 6, y + 72, 268, 28);
+        cutBack.bounds = new Rect(left + 6, y + 106, 40, 28);
+        cutSingle.bounds = new Rect(left + 50, y + 106, 180, 28);
+        cutForward.bounds = new Rect(left + 234, y + 106, 40, 28);
         if (input.popupOpen(cutMenu) && !input.focused(cutLayers)) {
             String layers = Integer.toString(state.guides.cutaway.layers());
             if (!layers.equals(cutLayers.value())) cutLayers.set(layers);
@@ -2764,6 +2837,11 @@ public final class Workspace {
         if (!input.popupOpen()) docks.drawTargets(paint);
         drawPopoverLabels(paint);
         drawDrag(paint, pointerX, pointerY);
+        if (!state.copyDragHint.isEmpty()) {
+            drawGestureHint(paint, state.copyDragHint);
+            tooltipText = "";
+            return;
+        }
         if (state.tool == Tool.PAINT && state.stroke == EditorState.Stroke.ACTIVE && !host.cameraCaptured()) {
             drawGestureHint(paint, "Release to paint · Esc cancels");
             tooltipText = "";

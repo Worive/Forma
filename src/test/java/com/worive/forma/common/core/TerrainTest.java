@@ -79,6 +79,10 @@ public class TerrainTest {
     public void curvesKeepTheLegacyRoundValuesAndRespectTheFootprint() {
         Area area = Terrain.area(DAB, 5, Footprint.CUBE);
         int[] heights = new int[area.columns()];
+        int[] soft = Terrain.reshape(area, heights, Mode.RAISE, 5, 0, Terrain.Falloff.SOFT);
+        assertEquals(5, soft[column(area, 10, -3)]);
+        assertEquals(0, soft[column(area, 8, -5)]);
+        assertTrue(soft[column(area, 11, -3)] < 4);
         int[] rounded = Terrain.reshape(area, heights, Mode.RAISE, 5, 0, Terrain.Falloff.ROUND);
         assertArrayEquals(Terrain.reshape(area, heights, Mode.RAISE, 5, 0), rounded);
         assertEquals(4, rounded[column(area, 11, -3)]);

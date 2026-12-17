@@ -13,7 +13,8 @@ import com.worive.forma.common.core.Shape.Preview;
  * the
  * footprint radius, and a 1-wide path can mark where it climbs so the editor places stairs and slabs there.
  */
-public record BlockPath(int radius, Curve curve, boolean hollow, int slack, boolean inverted, boolean stepped) {
+public record BlockPath(int radius, Curve curve, boolean hollow, int slack, boolean inverted, boolean stepped,
+    PathSurface surface) {
 
     public static final int MAX_RADIUS = 6;
     public static final int MAX_POINTS = 64;
@@ -90,28 +91,36 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
         return curve == Curve.SMOOTH;
     }
 
+    public BlockPath(int radius, Curve curve, boolean hollow, int slack, boolean inverted, boolean stepped) {
+        this(radius, curve, hollow, slack, inverted, stepped, null);
+    }
+
+    public BlockPath withSurface(PathSurface value) {
+        return new BlockPath(radius, curve, hollow, slack, inverted, stepped, value);
+    }
+
     public BlockPath withRadius(int value) {
-        return new BlockPath(value, curve, hollow, slack, inverted, stepped);
+        return new BlockPath(value, curve, hollow, slack, inverted, stepped, surface);
     }
 
     public BlockPath withCurve(Curve value) {
-        return new BlockPath(radius, value, hollow, slack, inverted, stepped);
+        return new BlockPath(radius, value, hollow, slack, inverted, stepped, surface);
     }
 
     public BlockPath withHollow(boolean value) {
-        return new BlockPath(radius, curve, value, slack, inverted, stepped);
+        return new BlockPath(radius, curve, value, slack, inverted, stepped, surface);
     }
 
     public BlockPath withSlack(int value) {
-        return new BlockPath(radius, curve, hollow, value, inverted, stepped);
+        return new BlockPath(radius, curve, hollow, value, inverted, stepped, surface);
     }
 
     public BlockPath withInverted(boolean value) {
-        return new BlockPath(radius, curve, hollow, slack, value, stepped);
+        return new BlockPath(radius, curve, hollow, slack, value, stepped, surface);
     }
 
     public BlockPath withStepped(boolean value) {
-        return new BlockPath(radius, curve, hollow, slack, inverted, value);
+        return new BlockPath(radius, curve, hollow, slack, inverted, value, surface);
     }
 
     /** Whether every pin sweeps a single block, which steps need. */
@@ -132,7 +141,8 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
     }
 
     public List<BlockPos> blocks(List<BlockPos> points, Selection selection, int worldHeight) {
-        return new ArrayList<>(cells(pins(points), selection, worldHeight).keySet());
+        var result = cells(pins(points), selection, worldHeight);
+        return result == null ? List.of() : new ArrayList<>(result.keySet());
     }
 
     /** Gathers all cells before clipping for a reflected placement. */
@@ -169,6 +179,14 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
         for (Pin pin : pins) points.add(pin.pos());
         if (pins.isEmpty() || !fits(points)) return List.of();
 
+        if (surface != null && pins.size() > surface.split()) {
+            int split = surface.split();
+            BlockPath profile = withSurface(null);
+            List<Point> joined = new ArrayList<>(profile.centerline(pins.subList(0, split)));
+            for (Point p : profile.centerline(pins.subList(split, pins.size())))
+                joined.add(new Point(p.x, p.y, p.z, split + p.endPin, p.fraction));
+            return joined;
+        }
         BlockPos first = points.get(0);
         List<Point> line = new ArrayList<>();
         line.add(new Point(first.x, first.y, first.z, 1, 0));
@@ -205,6 +223,8 @@ public record BlockPath(int radius, Curve curve, boolean hollow, int slack, bool
     public Map<BlockPos, Cell> cells(List<Pin> pins, Selection selection, int worldHeight, PathDeck deck) {
         List<Point> line = centerline(pins);
         if (line.isEmpty()) return Map.of();
+        if (surface != null)
+            return pins.size() < surface.split() + 2 ? Map.of() : surface.cells(line, selection, worldHeight);
         if (deck != null) return deck.cells(line, selection, worldHeight);
 
         Map<BlockPos, Sample> centers = new LinkedHashMap<>();

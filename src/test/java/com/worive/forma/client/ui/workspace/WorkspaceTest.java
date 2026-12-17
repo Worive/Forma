@@ -1846,11 +1846,18 @@ public class WorkspaceTest {
     @Test
     public void clipboardCountsFollowTheSourceAndResetWhenItChanges() {
         BlockPos at = new BlockPos(0, 0, 0);
-        builds.loadClipboard(new BlockClipboard(at, List.of(new BlockClipboard.Cell(at, mossy.block()))));
+        builds.loadClipboard(
+            BlockClipboard.imported(
+                new BlockPos(1, 0, 0),
+                List.of(new BlockClipboard.Cell(at, mossy.block())),
+                java.util.Set.of(new BlockPos(1, 0, 0)),
+                List.of()),
+            java.util.Map.of("missing:brick", 1));
         workspace.selectTool(Tool.CLIPBOARD);
         workspace.layout(1280, 720);
         Rect preview = controls(workspace, label("Preview paste")).get(0);
         assertTrue(tooltipAt(preview.x + 5, preview.y + 5).contains("Clipboard blocks"));
+        assertTrue(tooltipAt(preview.x + 5, preview.y + 5).contains("Unresolved mappings"));
         assertEquals(
             mossy.block(),
             builds.clipboardCounts()
@@ -1858,6 +1865,9 @@ public class WorkspaceTest {
                 .get(0)
                 .getKey());
         builds.loadClipboard(new BlockClipboard(at, List.of(new BlockClipboard.Cell(at, bricks.block()))));
+        assertTrue(
+            builds.unresolvedBlocks()
+                .isEmpty());
         assertEquals(
             bricks.block(),
             builds.clipboardCounts()

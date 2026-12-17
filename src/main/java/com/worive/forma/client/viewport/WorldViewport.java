@@ -295,6 +295,7 @@ public final class WorldViewport {
     private BlockTransform turnedBy;
     private BlockPos turnedFrom;
     private Cuboid movingSpan;
+    private Cuboid dragSource;
     // The pasted clipboard after the pending turn and mirror.
     private BlockClipboard pasteSource;
     private BlockClipboard pasteTurned;
@@ -605,7 +606,8 @@ public final class WorldViewport {
             world.provider.hasNoSky ? 0 : chunk.getSavedLightValue(EnumSkyBlock.Sky, x, point.y, z),
             tile == null ? block.hasTileEntity(metadata) ? "Unavailable" : ""
                 : tile.getClass()
-                    .getName());
+                    .getName(),
+            state.editPin == null ? null : GregTechBlockName.bounds(target, tile, world.getHeight()));
     }
 
     private static Target readTarget(BlockPos point, Block block, int metadata, Target previous) {
@@ -766,7 +768,7 @@ public final class WorldViewport {
         shapeSettings = null;
         Material material = candidate == null ? state.material : candidate;
         long revision = state.clipsShape() ? state.selection.revision() : -1;
-        BlockMask mask = state.deck == null && !state.copyPath() ? null : state.mask();
+        BlockMask mask = state.deck == null && state.path.surface() == null && !state.copyPath() ? null : state.mask();
         long maskTick = !state.needsPathPreview() ? 0 : mc.theWorld.getTotalWorldTime() / 10;
         BlockClipboard source = state.copyPath() ? state.pathSource : null;
         if (shapePreview == null || pathPins != state.pathPoints
@@ -991,17 +993,19 @@ public final class WorldViewport {
     public void drawSecondary() {
         if (preview != null && previewTool == state.tool && previewRevision == state.selection.revision()) {
             preview.run();
-        } else renderOverlays(null, null, null, null, null, null, false, null, Collections.emptyList());
+        } else renderOverlays(null, null, null, null, null, null, null, false, null, Collections.emptyList());
     }
 
-    void drawOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid resized, BlockPos moveOffset, BlockPos stack,
-        BlockPos stackPivot, boolean editing, AxisGuide guide, Collection<FaceBlock> paintPreview) {
+    void drawOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid resized, BoundsEdit.Copies copies,
+        BlockPos moveOffset, BlockPos stack, BlockPos stackPivot, boolean editing, AxisGuide guide,
+        Collection<FaceBlock> paintPreview) {
         previewTool = state.tool;
         previewRevision = state.selection.revision();
         preview = () -> renderOverlays(
             clipboard,
             anchor,
             resized,
+            copies,
             moveOffset,
             stack,
             stackPivot,
@@ -1011,8 +1015,9 @@ public final class WorldViewport {
         preview.run();
     }
 
-    private void renderOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid resized, BlockPos moveOffset,
-        BlockPos stack, BlockPos stackPivot, boolean editing, AxisGuide guide, Collection<FaceBlock> paintPreview) {
+    private void renderOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid resized, BoundsEdit.Copies copies,
+        BlockPos moveOffset, BlockPos stack, BlockPos stackPivot, boolean editing, AxisGuide guide,
+        Collection<FaceBlock> paintPreview) {
         hasGhost = false;
         if (!frame.live) return;
         GL11.glPushAttrib(
@@ -1041,6 +1046,14 @@ public final class WorldViewport {
             // Moved blocks go first so the selection tint and hidden edges layer over them like real blocks.
             boolean displaced = moveOffset != null
                 && (moveOffset.x != 0 || moveOffset.y != 0 || moveOffset.z != 0 || !state.moveTransform.identity());
+            // Extrusion reads just the face, without resizing the actual selection until release.
+            Cuboid source = copies == null ? null : copies.source();
+            if (source != dragSource && (source == null || dragSource == null
+                || !source.min.equals(dragSource.min)
+                || !source.max.equals(dragSource.max))) {
+                clearMove();
+                dragSource = source;
+            }
             boolean modeledMove = false;
             if (moveOffset != null) {
                 refreshMoving(editing);
@@ -1053,7 +1066,7 @@ public final class WorldViewport {
                     state.moveOverwritten = state.moveCleared = 0;
                     deleteShadow();
                 }
-            } else if (stack != null) refreshMoving(editing);
+            } else if (stack != null || copies != null) refreshMoving(editing);
             else if (moving != null) clearMove();
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             Selection selection = state.visibleSelection();
@@ -1096,7 +1109,8 @@ public final class WorldViewport {
                 else if (modeledMove || state.tool == Tool.RECOLOR) selectionEdges(hulls.get(active), SELECTION_EDGE);
                 else selectionVolume(hulls.get(active), SELECTION_TINT, SELECTION_EDGE, breath);
             }
-            if (stack != null && span != null) drawStack(span, stack);
+            if (copies != null) drawStack(copies.source(), Stack.offsets(copies.step(), copies.count(), false), true);
+            else if (stack != null && span != null) drawStack(span, state.stackOffsets(stack), false);
             drawStackAround(stackPivot, breath, editing);
             Cuboid pending = state.pending();
             if (pending != null) selectionVolume(pending, PENDING_TINT, PENDING_EDGE, breath);
@@ -1171,13 +1185,16 @@ public final class WorldViewport {
                 && (!state.detaching() || state.detachProblem()
                     .isEmpty())) {
                 Cuboid bay = state.detachedBounds();
+                boolean opening = bay == null && showGhost();
+                if (opening) bay = state.openingBounds();
                 if (bay != null) {
                     AxisAlignedBB box = bounds(bay);
-                    if (state.detaching()) {
+                    int color = opening ? REMOVED : SELECTION_EDGE;
+                    if (opening || state.detaching()) {
                         GL11.glDisable(GL11.GL_CULL_FACE);
-                        faces(box, 0, FACES.length, SELECTION_EDGE, 0.22f);
+                        faces(box, 0, FACES.length, color, 0.22f);
                     }
-                    keyedOutline(box, SELECTION_EDGE);
+                    keyedOutline(box, color);
                 }
             }
             if (state.tool == Tool.SHAPE && state.shapeConflict != null)
@@ -1189,13 +1206,16 @@ public final class WorldViewport {
         }
     }
 
-    private void drawStack(Cuboid source, BlockPos step) {
-        List<BlockPos> offsets = state.stackOffsets(step);
+    private void drawStack(Cuboid source, List<BlockPos> offsets, boolean dragging) {
         int height = mc.theWorld.getHeight();
-        state.stackPreviewUpperBound = state.stackSkipAir && moving == null;
-        long sourceCount = state.stackSkipAir && moving != null ? moving.cells.size() : state.selection.count();
-        state.stackPreviewCount = sourceCount * offsets.size();
-        boolean models = moving != null && showGhost();
+        boolean scanned = moving != null && movingIds != null && movingIds.length > 0;
+        if (!dragging) {
+            state.stackPreviewUpperBound = state.stackSkipAir && !scanned;
+            long sourceCount = state.stackSkipAir && scanned ? moving.cells.size() : state.selection.count();
+            state.stackPreviewCount = sourceCount * offsets.size();
+        }
+        boolean models = scanned && (long) moving.cells.size() * offsets.size() <= MAX_MODELED_CLIPBOARD_CELLS
+            && showGhost();
         for (BlockPos offset : offsets) {
             if (models && Stack.inWorld(source.translated(offset), height)) {
                 drawReplaced(moving, movingFrom.add(offset), !state.stackSkipAir, false);
@@ -1996,7 +2016,7 @@ public final class WorldViewport {
     private void rebuildMove(int[] ids) {
         clearMove();
         movingRevision = state.selection.revision();
-        movingBoxes = new ArrayList<>(state.selection.outlines());
+        movingBoxes = dragSource == null ? new ArrayList<>(state.selection.outlines()) : List.of(dragSource);
         movingSpan = Cuboid.span(movingBoxes);
         movingFrom = movingSpan.min;
         movingIds = ids;
@@ -2075,6 +2095,7 @@ public final class WorldViewport {
 
     /** Larger selections are not scanned for a move preview; their moved bounds still show. */
     private List<Cuboid> movePreviewBoxes() {
+        if (dragSource != null) return dragSource.volume() <= MAX_MOVE_PREVIEW_VOLUME ? List.of(dragSource) : List.of();
         return state.selection.count() <= MAX_MOVE_PREVIEW_VOLUME ? state.selection.disjointSnapshot()
             : Collections.emptyList();
     }

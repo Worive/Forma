@@ -299,6 +299,24 @@ public final class Selection {
         remember(before);
     }
 
+    /** Allow an unapplied face pull to restore both selection history stacks, including pending redo. */
+    public Runnable previewResize(Cuboid box) {
+        if (activeIndex < 0) return () -> {};
+        int index = activeIndex;
+        List<Cuboid> previous = parts.get(index);
+        History saved = history;
+        if (saved != null)
+            history = new History(saved.limit, new ArrayDeque<>(saved.undo), new ArrayDeque<>(saved.redo));
+        resizeActive(box);
+        long expected = revision;
+        return () -> {
+            if (revision != expected) return;
+            parts.set(index, previous);
+            history = saved;
+            rebuildCoverage();
+        };
+    }
+
     public void resizeActive(Cuboid box) {
         if (activeIndex < 0) return;
         Snapshot before = snapshot();

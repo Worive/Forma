@@ -53,7 +53,7 @@ final class PathSegments {
             Point b = line.get(i);
             ProjectedPoint p = previous;
             ProjectedPoint q = previous = projector.project(b.x() + 0.5, b.y() + 0.5, b.z() + 0.5);
-            if (p == null || q == null) continue;
+            if (p == null || q == null || b.fraction() == 0) continue;
             double px = p.x() * screen.width / screen.pixelsWide;
             double py = screen.height - p.y() * screen.height / screen.pixelsHigh;
             double dx = (q.x() - p.x()) * screen.width / screen.pixelsWide;

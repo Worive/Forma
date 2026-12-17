@@ -20,6 +20,29 @@ import org.junit.Test;
 public class SelectionTest {
 
     @Test
+    public void cancelledFacePullPreservesRedoAndCannotReplaceANewerSelection() {
+        Selection selection = Selection.withHistory(2);
+        BlockPos a = new BlockPos(1, 1, 1), b = new BlockPos(4, 1, 1);
+        selection.commit(new Cuboid(b, a), false);
+        selection.resizeActive(new Cuboid(b, b));
+        selection.undo();
+        Runnable cancel = selection.previewResize(new Cuboid(a, a));
+        assertEquals(1, selection.count());
+        cancel.run();
+        assertEquals(4, selection.count());
+        assertEquals(b, selection.activeBox().cornerA);
+        assertTrue(selection.canRedo());
+        selection.redo();
+        assertEquals(b, selection.activeBox().min);
+        cancel.run();
+        assertEquals(1, selection.count());
+        Runnable stale = selection.previewResize(new Cuboid(a, a));
+        selection.commit(new Cuboid(b, a), false);
+        stale.run();
+        assertEquals(4, selection.count());
+    }
+
+    @Test
     public void duplicateRejectsAnyOverlapWithoutChangingUndo() {
         Selection selection = Selection.withHistory(8);
         selection.commit(List.of(new Cuboid(0, 0, 0, 1, 0, 0), new Cuboid(0, 2, 0, 1, 2, 0)), false);

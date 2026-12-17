@@ -36,6 +36,7 @@ final class IsolatedSelection extends PreviewAccess {
     private World world;
     private long revision;
     private int layers;
+    private boolean single;
     private int side;
     private Section current;
     // Valid only while compiling one section. Unselected and clipped cells are air, even inside solid terrain.
@@ -194,7 +195,8 @@ final class IsolatedSelection extends PreviewAccess {
                     }
             }
         }
-        if (reset || layers != cut.layers() || layers > 0 && side != cut.side()) {
+        if (reset || single != cut.single() || layers != cut.layers() || (single || layers > 0) && side != cut.side()) {
+            single = cut.single();
             layers = cut.layers();
             side = cut.side();
             // Reconcile against the last compiled cut, even if the previous update was interrupted.

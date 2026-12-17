@@ -82,6 +82,7 @@ public class EditorShortcutTest {
         assertEquals(EditorShortcut.REDO, EditorShortcut.key(Keyboard.KEY_Y, true, false));
         assertNull(EditorShortcut.key(Keyboard.KEY_Y, true, true));
         assertEquals(EditorShortcut.FRAME, EditorShortcut.key(Keyboard.KEY_F, false, false));
+        assertEquals(EditorShortcut.FRAME_BLOCK, EditorShortcut.key(Keyboard.KEY_F, false, true));
         assertEquals(EditorShortcut.FLIP, EditorShortcut.key(Keyboard.KEY_F, true, false));
         assertEquals(EditorShortcut.ROTATE, EditorShortcut.key(Keyboard.KEY_R, true, false));
         assertEquals(EditorShortcut.TILT, EditorShortcut.key(Keyboard.KEY_R, true, true));

@@ -18,8 +18,10 @@
 | --- | --- |
 | Ctrl+Tab | Search [all 23 tools](TOOL-CATALOG.md) and their actions |
 | Left-drag · WASD · Space / Shift | Look around, fly, rise or descend |
+| G over a placed block | Reopen your saved build in this dimension without moving the camera |
+| Left Shift + drag a selection handle | Preview copies with a move handle or extend a face with a resize handle |
 | Ctrl+left-drag · Ctrl+right-drag · Ctrl+wheel | Orbit, pan or zoom |
-| F · F4 | Frame the selection or hide the panels |
+| F · Shift+F · F4 | Frame the selection, frame the block under the pointer or hide the panels |
 | B · P | Switch to Select or Shape & Path |
 | Alt+left-click | Sample a block as a material |
 | H · arrow keys · Page Up / Down | Cycle handles, nudge horizontally or move vertically |
@@ -52,15 +54,27 @@ Forma remembers the current layout when you close the workspace. Under **View �
 
 To mark a point in midair, choose **Guides → Construction plane**, right-click a face and aim along its plane. Choose it again to clear it.
 
+To inspect a service floor, select the room, choose **Isolate** and open **Cutaway → Single layer**. Step through the floors or change the axis for a vertical slice. This changes what you see and can pick. Edits still use your full selection.
+
+In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer or Implosion Compressor controller. When its alignment is available, **Select machine bounds** replaces your selection with the expected volume, including air. This is a layout aid. It does not check whether the machine is assembled.
+
 ## Change a building
 
 **Pick a variant.** Click a recent swatch to reuse a block. In the block picker, search for `wool`. Turn on **Group** to collect variants by registry ID, open the numbered tile and choose a color. For red wool, search for `minecraft:wool:14` directly.
 
+**Reuse a wall’s palette.** Select the wall and open the output picker in **Paint → Sets**. Enter a name and choose **Save selection** to keep painting with your current output. **Load** switches to the saved mix. **Sample selection** uses it immediately. Four red wool blocks for every yellow block give a 4:1 mix. The picker accepts up to 32 non-air variants and may round large ratios. Hover over a disabled action to find an unavailable variant or block entity.
+
+**Share a mix.** Select a saved set and choose **Copy**. Send the copied text to another builder. They can copy that text and choose **Paste** in **Sets**. This saves the variants, weights and pattern. Gradient endpoints stay local. Identical sets are reused and different mixes with the same name get a numbered suffix. Check for missing blocks before choosing **Load**, which uses the available variants.
+
 **Replace one material.** Select the building, choose **Fill / Replace → Replace**, then set **From** and **To**. In Grid mode, look for **Replace output** below the tools. Sample an existing block with **Alt+left-click**. Check windows and trim in the difference view. A **Mask** restricts which destinations can change. For example, restrict a fill to air to preserve existing masonry.
 
-**Recolor a façade.** Choose **Recolor** and right-click a wall to pick its group. Click its texture to browse replacements. Try **Mix** for a weathered wall or **Gradient** for a transition along an axis. Use **Limit area** to change only the lower floors. Lock a group to keep its chosen output while trying palettes, or exclude it to leave the original blocks alone. Return to **After** before applying.
+**Recolor a façade.** Choose **Recolor** and right-click a wall to pick its group. Click its texture to browse replacements. Try **Mix** for a weathered wall or **Gradient** for a transition along an axis. Use **Limit area** to change only the lower floors. Choose **Lock** on a group to keep its current output through palette changes, generation and **Reset all**. The status shows how many groups are locked. **Unlock** lets you change the output again. Use **Exclude** to leave the original blocks alone. Return to **After** before applying.
 
 **Hollow Existing** keeps a shell along exposed faces. Set the thickness and choose air for an empty interior. Check thin walls and openings before confirming.
+
+For a weathered wall, mix clean blocks first and stained blocks later. Choose **Damp**, adjust **Height** and **Strength**, then reseed to vary the pattern near the ground. Save the mix to reuse it.
+
+Use **Mask → Any face** to cycle through **Top**, **Sides** and **Rim**. Rim requires both an open top and an open side. Air and liquids count as open. For edits that use the mask, **Skip devices** protects target blocks recognized as machines or block entities. It cannot prevent indirect changes from neighboring blocks.
 
 ## Build a road and repeat a section
 
@@ -70,6 +84,8 @@ To mark a point in midair, choose **Guides → Construction plane**, right-click
 2. Use **Shape & Path** for arches, roofs or stairs. **Edit → Revise last shape or path** reopens an editable design. Adjust its pins or dimensions and apply when ready.
 3. Select a finished section. Choose **Stack → Line**, pick a direction and set **Air gap (blocks)**. Zero puts copies edge to edge. A gap of two leaves two blocks untouched between copies, even if they already contain a wall. Choosing a direction resets the gap to zero. For a circular layout, try **Rotated copies** around a pivot. Check the far end of the preview for gaps.
 4. Use **Move Blocks** to reposition the original. To keep it, use **Ctrl+C** then **Ctrl+V**. Right-click to pin the copy, **Ctrl+R** to rotate, **Ctrl+F** to mirror and **Enter** to paste.
+
+For a custom canopy, choose **Shape & Path → Path → Surface**. Draw one edge, then draw the opposite edge starting at the same end. Set **A pins** to the number of points on the first edge. The edges can have different numbers of pins. Adjust the pins and **Thickness** (1–12 blocks) in the preview. Steep changes can leave steps where the thickness direction changes.
 
 ### Repeat an editable shape
 
@@ -81,6 +97,18 @@ For a second material, choose **Arch ring** on an arch or arcade, **Lintel** on 
 
 For a reusable group, turn off clipping, masks, symmetry and settling. The group can contain up to 131,072 blocks. In **Edit → Saved builds…**, choose **Reopen** to adjust the whole group or **Use a copy** to start an independent one. Shrinking a group restores the terrain under removed copies.
 
+### Duplicate or extend a selection
+
+Select one box with **Select**. Drag its center or an axis arrow to set the distance to the first copy. Hold **Left Shift** while dragging to see the blocks that will be copied. Scroll to add or remove copies at that spacing. For example, drag one window bay six blocks to the right, then scroll up twice to preview three new bays at six-block intervals.
+
+Press **H** to cycle handles. **Resize** shows a small cube on an axis extending from each face. Red controls X, green Y and blue Z. Pull a cube to resize along one axis, or drag a face or edge directly. Watch the dimensions while dragging. **Move** uses arrows. On a pinned paste or in **Move Blocks**, drag a rotation ring to turn the build in quarter turns.
+
+To extend a wall, select one box and hold **Left Shift** in **Resize**. The cubes turn into arrows. Pull an arrow outward to repeat the outer layer of blocks. The pull distance sets the number of layers. To fly down while these handles are visible, hold Shift while looking around with the mouse.
+
+Release Shift before the mouse to move or resize just the selection. Release the mouse with Shift down to review in **Stack**. Scroll over the world to fine-tune the number of copies or layers. **Esc** cancels the drag or returns from that review to the original selection. Confirm the Stack action to place the copies in one undoable edit. Large previews may show outlines only.
+
+For a straight row of non-overlapping copies, choose **Keep copies editable…** before placing. This keeps the first destination, spacing and count. The new copies form one editable group and the original stays independent. Press **Esc** in the group preview to return to the independent copies at their original spacing. Use a single axis, skip air and entities, and turn off masks, symmetry and settling. Sections containing block entity data cannot become editable groups.
+
 ### Repeat a hand-built section
 
 Select one finished section, such as a brick pier with a stone lintel. Choose **Edit → Repeat selection…**. Two copies appear beside the original. Drag the arrows to move them, adjust **Repeat**, direction and **Gap**, then choose **Place group**. The count excludes the original. Empty spaces in the section leave existing blocks untouched.
@@ -89,13 +117,15 @@ Select one finished section, such as a brick pier with a stone lintel. Choose **
 
 For example, try birch planks for both the brick piers and stone lintels. The original swatches stay separate. Use the curved arrow on the stone row to restore only the lintels, or **Reset all** to return to the captured palette. While editing the section, **Undo** and **Redo** step through draft material changes. Use **Edit → Undo world edit** for a placed build.
 
-Your clipboard stays intact. The group saves a snapshot, so later edits to the source won’t change the copies. Use **Edit → Saved builds… → Reopen** to change materials, adjust the number of copies or leave a bay open. Hold the comparison key to see the placed blocks before you apply the revision. Undo rolls back the whole revision.
+Your clipboard stays intact. The group saves a snapshot, so later edits to the source won’t change the copies.
+
+**Revise in place.** Point at a block of a placed group and press **G**. The camera stays put. Choose **Leave opening** to skip the bay you pointed at. The red outline marks its position even when the original terrain was solid. Right-click a different bay to move the opening before applying. Clicking outside the group leaves it in place. You can also change materials and adjust the number of copies. If multiple builds overlap, choose one in **Edit → Saved builds… → Reopen**. The lookup only checks your own saved builds in the current dimension. Hold the comparison key to see the placed blocks before you apply the revision. Undo rolls back the whole revision.
 
 Choose up to 8,192 ordinary blocks available in the palette. Complex sections can exceed the save limit. Remove entities and blocks with stored data first. Turn off masks, symmetry and settling. Sections keep their orientation.
 
 ### Detach a bay for custom work
 
-To customize one pier in a row, choose **Edit → Saved builds… → Reopen** on a complete group with at least two bays. Choose **Detach bay…**, select the numbered bay and check the amber highlight. Count from the original pin, starting at 1. Confirm with **Detach bay**. You can now edit those blocks independently. **Cancel** returns to the group settings without changing ownership.
+To customize one pier in a complete group of at least two bays, point at the pier and press **G**. Choose **Detach bay…** and check the amber highlight. Right-click a different bay or change its number to move the highlight. Count from the original pin, starting at 1. Confirm with **Detach bay**. You can now edit those blocks independently. **Cancel** returns to the group settings without changing ownership.
 
 **Leave opening** skips a position and can restore the terrain under a previously placed bay. **Detach bay** keeps every block in place. The group remembers the detached space even if you shorten the row. If a later revision would build there, keep that bay open or move the group clear.
 
@@ -118,11 +148,19 @@ Start with a short stretch of hillside. For brush strokes, **release to apply** 
 3. Use **Paint** to break up uniform surfaces. In **Vegetation**, choose **Plants** for meadow or woodland patches. For custom trees, select the ground and the air above it, then use **Scatter** with a schematic or clipboard. Density controls how often a column is tried. Spacing sets the minimum distance between centers.
 4. To reuse the landscape, **Schematics → Heightmap…** saves the top solid blocks as a PNG. East is right and south is down. Previewing an imported heightmap replaces the clipboard.
 
+Choose **Soft** falloff in Sculpt for a smooth transition at the edge of a stroke.
+
 For procedural work, **Generate / Deform** can place blocks where an expression is positive, remap where blocks are copied from or distort a region with seeded noise. Start with a small box and keep the seed fixed while adjusting strength.
+
+For a reusable radius, choose centered coordinates and enter `radius=4; x^2 + z^2 < radius^2`. Up to three leading integer assignments from 0 to 256 become sliders. Save the expression in **Presets** to reuse it with the current material, selection and mask.
 
 ## Schematics
 
 Copy a selection, then choose **Schematics → Save as schematic…**. Add notes so you can distinguish versions later. Open **Browse schematics…** to preview a build, restore a version or recover a deleted file from **Trash**. Files live under `schematics/`. Versions and trash stay on disk until removed.
+
+**Copy a shell.** Choose **Architecture only** in the clipboard panel or Schematics menu before pasting or saving. This excludes recognized machines, block entities and copied entities. Excluded cells remain holes even with Paste air enabled. Use **Restore original clipboard** before loading or copying another build to recover the full source. Filtering the source does not protect equipment at the destination.
+
+**Plan a rebuild.** Hover over **Place** in schematic review or **Preview paste** in the clipboard to see source block counts. Right-click the button to copy a tab-separated report without placing anything. It lists registry names, metadata, known GregTech machine IDs, block entities to configure manually and excluded cells. Resolve missing mappings before building. The report counts source blocks before destination masks and existing terrain. Survival item costs may differ.
 
 In **Paste & Schematics**, choose **Block only** for empty inventories and default settings. **With data** preserves inventories and settings. Check machine IDs and facing after rotating or changing packs. Replacing a material discards its old block entity data.
 

@@ -513,8 +513,9 @@ final class TargetPreview {
         if (before.equals(after)) return;
         if (!fill && !uncertain
             && mask != null
-            && (mask.surface() || !mask.touching()
-                .isEmpty()))
+            && (mask.surface() || mask.face() != BlockMask.Face.ANY
+                || !mask.touching()
+                    .isEmpty()))
             uncertain = missingNeighbor(pos);
         if (mask != null && !WorldMask.allows(world, mask, pos)) {
             masked++;

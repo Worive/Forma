@@ -136,7 +136,7 @@ public final class BlockEdits {
         job.mask = mask;
         switch (request) {
             // Navigation resolves interrupted history itself, and Copy only reads, so neither waits on the write guards.
-            case BuildRequest.SavedBuilds query -> history.browse(job, query.id());
+            case BuildRequest.SavedBuilds query -> history.browse(job, query.id(),query.at());
             case BuildRequest.Navigate navigate -> history.navigate(job, world, navigate.target());
             case BuildRequest.ClearHistory clear -> guardedWrite(job, world, () -> history.clear(job));
             case BuildRequest.Copy copy -> copy(job, world, copy.selection());

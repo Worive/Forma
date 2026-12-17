@@ -13,6 +13,7 @@ import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.PathCopies;
 import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.PathSurface;
 import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Terrain;
@@ -23,6 +24,7 @@ final class ToolPreset {
     private ToolPreset() {}
 
     static String capture(EditorState state) {
+        if (state.tool == Tool.DEFORM) return FormulaPreset.capture(state);
         List<String> values = new ArrayList<>();
         values.add(state.tool.name());
         Material material = state.tool == Tool.SHAPE && !state.copyPath() || state.tool == Tool.PAINT ? state.material
@@ -59,6 +61,16 @@ final class ToolPreset {
                 values.add(state.deckEdge == null ? "" : state.deckEdge.registry);
                 values.add(state.deckEdge == null ? "0" : Integer.toString(state.deckEdge.metadata));
                 if (state.deck.pierSpacing() > 0) values.add(Integer.toString(state.deck.pierSpacing()));
+            } else if (state.pathMode && path.surface() != null) {
+                values.add("SURFACE");
+                values.add(
+                    Integer.toString(
+                        path.surface()
+                            .split()));
+                values.add(
+                    Integer.toString(
+                        path.surface()
+                            .thickness()));
             } else if (state.copyPath()) {
                 values.add(state.copyStyle.name());
                 values.add(Integer.toString(state.arraySpacing));
@@ -102,6 +114,7 @@ final class ToolPreset {
             values.add(Integer.toString(state.clusterScale));
             values.add(Boolean.toString(state.gradientSpherical));
             values.add(Integer.toString(state.gradientDither));
+            if (state.patternMode == PatternMode.DAMP) values.add(Integer.toString(state.dampStrength));
             values.add(Integer.toString(state.weightedFill ? state.fillMix.size() : 0));
             if (state.weightedFill) {
                 for (MixEntry row : state.fillMix) {
@@ -130,6 +143,7 @@ final class ToolPreset {
         if (tool == null) return null;
         String[] parts = preset.split("\\|", -1);
         try {
+            if (tool == Tool.DEFORM) return FormulaPreset.apply(parts, state) ? tool : null;
             if (parts.length < 10) return null;
             int meta = integer(parts[2], 0, 15);
             Material selected = parts[1].isEmpty() ? null : resolve(materials, parts[1], meta);
@@ -167,15 +181,17 @@ final class ToolPreset {
     private static Consumer<EditorState> paint(String[] parts, List<Material> materials) {
         // Original ten-field presets always represented a single block.
         boolean legacy = parts.length == 10;
-        if (!legacy && (parts.length < 16 || (parts.length - 16) % 3 != 0))
-            throw new IllegalArgumentException("Incomplete Paint preset");
         PatternMode mode = legacy ? PatternMode.RANDOM : PatternMode.valueOf(parts[10]);
+        int start = mode == PatternMode.DAMP ? 17 : 16;
+        if (!legacy && (parts.length < start || (parts.length - start) % 3 != 0))
+            throw new IllegalArgumentException("Incomplete Paint preset");
         long seed = legacy ? 0 : Long.parseLong(parts[11]);
         int scale = legacy ? 6 : integer(parts[12], 1, OutputPattern.MAX_SCALE);
         boolean spherical = !legacy && flag(parts[13]);
         int dither = legacy ? 0 : integer(parts[14], 0, OutputPattern.MAX_DITHER);
         List<MixEntry> rows = new ArrayList<>();
-        for (int i = 16; i < parts.length; i += 3) {
+        int strength = mode == PatternMode.DAMP ? integer(parts[15], 0, 100) : OutputPattern.DEFAULT_DAMP_STRENGTH;
+        for (int i = start; i < parts.length; i += 3) {
             Material material = resolve(materials, parts[i], integer(parts[i + 1], 0, 15));
             for (MixEntry row : rows) {
                 if (row.material.block()
@@ -185,7 +201,7 @@ final class ToolPreset {
             row.weight = integer(parts[i + 2], 1, OutputPattern.MAX_WEIGHT);
             rows.add(row);
         }
-        if (!legacy && Integer.parseInt(parts[15]) != rows.size())
+        if (!legacy && Integer.parseInt(parts[start - 1]) != rows.size())
             throw new IllegalArgumentException("Incomplete Paint mix");
         return state -> {
             state.weightedFill = state.fillMixStarted = !rows.isEmpty();
@@ -196,6 +212,7 @@ final class ToolPreset {
             state.clusterScale = scale;
             state.gradientSpherical = spherical;
             state.gradientDither = dither;
+            if (mode == PatternMode.DAMP) state.dampStrength = strength;
             state.gradientFrom = state.gradientTo = null;
             state.gradientPicking = 0;
         };
@@ -219,7 +236,8 @@ final class ToolPreset {
     }
 
     private static Consumer<EditorState> shape(String[] parts, List<Material> materials) {
-        // 14 legacy, 18 base, 20 copied path, 22 deck or 23 deck with piers. Repeated openings append a bay count.
+        // 14 legacy, 18 base, 20 copied path, 21 surface, 22 deck or 23 deck with piers. Repeated openings append a bay
+        // count.
         Shape.Type type = Shape.Type.valueOf(parts[3]);
         int end = parts.length;
         boolean trimmed = end >= 21 && parts[end - 3].equals("TRIM");
@@ -239,7 +257,7 @@ final class ToolPreset {
                 opening ? integer(parts[end + 1], 1, PlaceShape.MAX_REVISION_CELLS) : 0)
             : ShapeRepeat.SINGLE;
         int size = end - (grouped ? 4 : 0) - (type.repeated() ? 1 : 0);
-        if (size != 18 && size != 20 && size != 22 && size != 23 && (size != 14 || type.repeated()))
+        if (size != 18 && size != 20 && size != 21 && size != 22 && size != 23 && (size != 14 || type.repeated()))
             throw new IllegalArgumentException("Invalid shape preset");
         Shape shape = new Shape(
             type,
@@ -261,6 +279,13 @@ final class ToolPreset {
                 integer(parts[15], 0, BlockPath.MAX_SLACK),
                 Boolean.parseBoolean(parts[16]),
                 Boolean.parseBoolean(parts[17]));
+        if (size == 21 && (!parts[18].equals("SURFACE") || !flag(parts[10]) || path.stepped()))
+            throw new IllegalArgumentException("Invalid surface");
+        PathSurface surface = size == 21
+            ? new PathSurface(
+                integer(parts[19], 2, BlockPath.MAX_POINTS - 2),
+                integer(parts[20], 1, PathSurface.MAX_THICKNESS))
+            : null;
         EditorState.PathStyle copyStyle = size == 20 ? EditorState.PathStyle.valueOf(parts[18]) : null;
         if (size == 20 && (copyStyle != EditorState.PathStyle.ARRAY && copyStyle != EditorState.PathStyle.PROFILE
             || !flag(parts[10])
@@ -282,7 +307,7 @@ final class ToolPreset {
             state.arraySpacing = spacing;
             state.deck = deck;
             state.deckEdge = edge;
-            state.path = path;
+            state.path = path.withSurface(surface);
             state.separateShapeXZ = type.architectural() || Boolean.parseBoolean(parts[9]);
             state.pathMode = Boolean.parseBoolean(parts[10]);
             state.clearShape();

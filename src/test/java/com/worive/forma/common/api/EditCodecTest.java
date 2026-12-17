@@ -29,6 +29,15 @@ import com.worive.forma.common.core.Terrain;
 public class EditCodecTest {
 
     @Test
+    public void savedBuildLookupPreservesIdFormat() throws IOException {
+        for (var query : List
+            .of(new BuildRequest.SavedBuilds(0, new BlockPos(12, 65, -10)), new BuildRequest.SavedBuilds(23))) {
+            assertEquals(query.at() == null ? 33 : 51, input(query).readUnsignedByte());
+            assertEquals(query, new EditCodec.Reader(input(query)).request());
+        }
+    }
+
+    @Test
     public void detachSectionHasItsOwnWireFormatAndBounds() throws IOException {
         var cells = List.of(new BlockPos(-5, 65, 3), new BlockPos(2, 70, 4));
         var request = new BuildRequest.DetachSection(11, 12, "remaining", cells);
@@ -136,8 +145,28 @@ public class EditCodecTest {
             true);
         var masked = new BuildRequest.Masked(pairs, mask);
         assertEquals(46, input(masked).readUnsignedByte());
+        var protectedRim = new BuildRequest.Masked(
+            pairs,
+            new BlockMask(
+                false,
+                List.of(),
+                false,
+                false,
+                false,
+                null,
+                null,
+                List.of(a),
+                List.of(b),
+                List.of(),
+                false,
+                true,
+                BlockMask.Face.RIM,
+                true));
+        assertEquals(52, input(protectedRim).readUnsignedByte());
+        assertEquals(protectedRim, new EditCodec.Reader(input(protectedRim)).request());
         assertEquals(masked, new EditCodec.Reader(input(masked)).request());
-        for (var layout : List.of(new OutputPattern.Depth(6), new OutputPattern.Wear(4))) {
+        for (var layout : List
+            .of(new OutputPattern.Depth(6), new OutputPattern.Wear(4), new OutputPattern.Damp(8, 61))) {
             var replace = new BuildRequest.Replace(List.of(), List.of(a), new OutputPattern(rows, 7, layout));
             assertEquals(2, input(replace).readUnsignedByte());
             assertEquals(replace, new EditCodec.Reader(input(replace)).request());

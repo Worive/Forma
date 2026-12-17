@@ -14,8 +14,36 @@ import com.worive.forma.client.ui.core.TextEdit;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
 import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.Cuboid;
 
 public class InspectInspectorTest {
+
+    @Test
+    public void machineBoundsReplaceTheSelectionOnlyWhilePinned() {
+        EditorState state = new EditorState();
+        InspectInspector inspector = new InspectInspector(state, null, new Widget());
+        BlockPos at = new BlockPos(-16, 64, 3);
+        state.selection.commit(new Cuboid(at, at), false);
+        Target controller = new Target(at, "Freezer", "gregtech:gt.blockmachines", 0);
+        Cuboid volume = new Cuboid(new BlockPos(-18, 63, 2), new BlockPos(-16, 65, 4));
+        state.inspection = new Inspection(controller, 0, "Plains", 0, 15, "Machine", volume);
+        state.editPin = at;
+        Rect panel = new Rect(0, 0, 224, inspector.contentHeight());
+        inspector.layout(panel, true, true, panel);
+        Button select = (Button) inspector.childrenView()
+            .stream()
+            .filter(w -> w instanceof Button b && "Select machine bounds".equals(b.label.get()))
+            .findFirst()
+            .get();
+        assertTrue(select.visible);
+        assertTrue(select.press());
+        assertEquals(27, state.selection.count());
+        state.selection.undo();
+        assertEquals(1, state.selection.count());
+        state.editPin = null;
+        assertFalse(select.press());
+        assertEquals(1, state.selection.count());
+    }
 
     @Test
     public void copiesOnlyCurrentPinnedBlock() {
@@ -38,7 +66,14 @@ public class InspectInspectorTest {
             .get(0);
         BlockPos at = new BlockPos(-17, 64, 32);
         Target chest = new Target(at, "Chest", "minecraft:chest", 2);
-        state.inspection = new Inspection(chest, 0, "Plains (#1)", 0, 15, "net.minecraft.tileentity.TileEntityChest");
+        state.inspection = new Inspection(
+            chest,
+            0,
+            "Plains (#1)",
+            0,
+            15,
+            "net.minecraft.tileentity.TileEntityChest",
+            null);
         Rect panel = new Rect(0, 0, 256, inspector.contentHeight());
         Rect footer = new Rect(0, panel.bottom(), panel.width, 26);
 

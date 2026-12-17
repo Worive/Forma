@@ -22,11 +22,12 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
     public static final int MAX_WEIGHT = 999;
     public static final int MAX_SCALE = 64;
     public static final int MAX_DITHER = 32;
+    public static final int DEFAULT_DAMP_STRENGTH = 80;
 
     public record Entry(Material material, int weight) {}
 
     /** How positions pick a row: each row's weight is its expected share of the cells, or of the gradient's span. */
-    public sealed interface Layout permits Uniform,Clustered,Gradient,Depth,Wear {
+    public sealed interface Layout permits Uniform,Clustered,Gradient,Depth,Wear,Damp {
     }
 
     /** Every position draws independently. */
@@ -70,6 +71,15 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
         }
     }
 
+    /** Later rows climb exposed walls from the adjacent ground. Strength controls coverage in percent. */
+    public record Damp(int height, int strength) implements Layout {
+
+        public Damp {
+            if (height < 1 || height > MAX_SCALE || strength < 0 || strength > 100)
+                throw new IllegalArgumentException("Invalid dampness");
+        }
+    }
+
     public OutputPattern {
         entries = Collections.unmodifiableList(new ArrayList<>(entries));
         Objects.requireNonNull(layout);
@@ -97,6 +107,7 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
             case Uniform uniform -> mix;
             case Clustered clustered -> mix + " · clustered";
             case Depth depth -> mix + " · depth";
+            case Damp damp -> mix + " · damp";
             case Wear wear -> mix + " · wear";
             case Gradient gradient -> mix + " · gradient";
         };
@@ -115,6 +126,7 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
             case Uniform uniform -> Long.remainderUnsigned(hash(seed, pos.x, pos.y, pos.z), total);
             case Clustered clustered -> scaled(unit(hash(seed, cell(clustered.scale, pos), 0, 0)), total);
             case Depth depth -> scaled(depth(pos, surface, depth.scale), total);
+            case Damp damp -> scaled(damp(pos, surface, damp), total);
             case Wear wear -> scaled(wear(pos, surface, wear.scale), total);
             case Gradient gradient -> scaled(gradient(gradient, pos), total);
         };
@@ -141,6 +153,32 @@ public record OutputPattern(List<Entry> entries, long seed, Layout layout) {
         double patch = unit(hash(seed, cell(scale, pos), 0, 0));
         double grain = unit(hash(seed, pos.x, pos.y, pos.z));
         return 0.4 * patch + 0.2 * grain + 0.2 * Math.min(2, faces - 1);
+    }
+
+    private double damp(BlockPos pos, Brush.ReadCells surface, Damp damp) {
+        if (damp.strength == 0) return 0;
+        // A shared draw along each column keeps the wet edge continuous as it rises.
+        double coverage = unit(hash(seed, pos.x, 0, pos.z));
+        if (coverage >= damp.strength / 100.0) return 0;
+        if (surface == null) return Math.max(0, 1 - (double) pos.y / damp.height);
+        if (!surface.at(pos.x, pos.y, pos.z)
+            .paintable()) return 0;
+        int distance = ground(surface, pos.x - 1, pos.y, pos.z, damp.height);
+        distance = ground(surface, pos.x + 1, pos.y, pos.z, distance);
+        distance = ground(surface, pos.x, pos.y, pos.z - 1, distance);
+        distance = ground(surface, pos.x, pos.y, pos.z + 1, distance);
+        return 1 - (double) distance / damp.height;
+    }
+
+    /** Count open blocks down to the first solid ledge. Closed sides and unknown terrain contribute nothing. */
+    private static int ground(Brush.ReadCells surface, int x, int y, int z, int limit) {
+        if (limit == 0) return 0;
+        for (int down = 0; down <= limit; down++) {
+            Brush.Cell cell = surface.at(x, y - down, z);
+            if (cell == Brush.Cell.AIR || cell == Brush.Cell.NON_OCCLUDING) continue;
+            return down > 0 && cell.paintable() ? down - 1 : limit;
+        }
+        return limit;
     }
 
     private static long scaled(double unit, long total) {

@@ -14,6 +14,8 @@ public final class MaskSettings {
     public boolean air;
     public boolean solid;
     public boolean surface;
+    public BlockMask.Face face = BlockMask.Face.ANY;
+    public boolean skipDevices;
     public boolean sky;
     public boolean anyNeighbor;
     public Integer minY;
@@ -29,6 +31,8 @@ public final class MaskSettings {
     public boolean active() {
         return !blocks.isEmpty() || air
             || solid
+            || face != BlockMask.Face.ANY
+            || skipDevices
             || surface
             || sky
             || minY != null
@@ -49,6 +53,8 @@ public final class MaskSettings {
         below.clear();
         touching.clear();
         except = air = solid = surface = sky = anyNeighbor = false;
+        face = BlockMask.Face.ANY;
+        skipDevices = false;
         minY = maxY = null;
     }
 
@@ -67,7 +73,9 @@ public final class MaskSettings {
             MatchEntry.entries(below),
             MatchEntry.entries(touching),
             sky,
-            anyNeighbor && combinesNeighbors());
+            anyNeighbor && combinesNeighbors(),
+            face,
+            skipDevices);
     }
 
     /** A short summary, such as "Only Stone +1 · Below Grass · Y 10–64", or "" when inactive. */
@@ -83,7 +91,9 @@ public final class MaskSettings {
         neighbor(neighbors, "Below ", below);
         neighbor(neighbors, "Touching ", touching);
         if (!neighbors.isEmpty()) rules.add(String.join(anyNeighbor ? " or " : " · ", neighbors));
-        if (surface) rules.add("Surface");
+        if (skipDevices) rules.add("Skip devices");
+        if (face != BlockMask.Face.ANY) rules.add(face.label);
+        else if (surface) rules.add("Surface");
         if (sky) rules.add("Open to sky");
         if (minY != null || maxY != null)
             rules.add("Y " + (minY == null ? "…" : minY) + "–" + (maxY == null ? "…" : maxY));

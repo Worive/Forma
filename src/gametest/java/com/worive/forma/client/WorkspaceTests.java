@@ -195,6 +195,19 @@ public final class WorkspaceTests {
                         throw new AssertionError("Wrong layer count");
                 })
             .capture("cutaway")
+            .click(FormaUi.label("Single layer"))
+            .click(FormaUi.help("move one layer up", "Hide one fewer layer"))
+            .awaitClient("show only the equipment layer", c -> {
+                var screen = c.screen(EditorScreen.class);
+                var cut = state(screen).guides.cutaway;
+                assertCount(screen, 75);
+                if (!cut.single() || cut.layers() != 1
+                    || !platform.center.add(new BlockPos(0, 1, 0))
+                        .equals(PathTargets.pickCenter(screen.viewport())))
+                    throw new AssertionError("Wrong layer");
+            })
+            .capture("single-layer")
+            .click(FormaUi.help("return to floor", "Hide one more layer"))
             .escape()
             .awaitClient("cutaway picks through gold and preserves selection", c -> {
                 assertCount(c.screen(), 75);
@@ -219,6 +232,9 @@ public final class WorkspaceTests {
         Platform platform = platform(helper, Blocks.stone);
         for (int i = 0; i < 5; i++) helper.setBlock(2, 0, i, Blocks.brick_block);
         double x = platform.center.x + 1, y = platform.center.y + 0.5, z = platform.center.z + 0.5;
+        Point tip = new Point();
+        Point end = new Point();
+        Cuboid source = new Cuboid(platform.first, platform.block(2, 4));
         selectPlatform(lookingDownAtPlatform(helper), platform).click(FormaUi.label("Guides"))
             .capture("guides-menu")
             .click(FormaUi.label("Drag step · 1 block"))
@@ -227,53 +243,80 @@ public final class WorkspaceTests {
                 EditorState state = state(c.screen(EditorScreen.class));
                 c.afterTest(() -> { while (state.guides.dragStep() != 1) state.guides.cycleDragStep(); });
                 if (state.guides.dragStep() != 2) throw new AssertionError("Expected two-block steps");
-                var oldStep = state.stackStep;
-                int copies = state.stackCopies;
-                var mode = state.stackMode;
-                boolean both = state.stackBothSides;
-                c.afterTest(() -> {
-                    LwjglInput.release();
-                    state.stackMode = mode;
-                    state.stackBothSides = both;
-                    state.setStackStep(oldStep);
-                    state.setStackCopies(copies);
-                    state.handles = EditorState.Handles.ALL;
-                });
-                state.selection.commit(new Cuboid(platform.first, platform.block(2, 4)), false);
+                restoreCopySettings(c, state);
+                state.selection.commit(source, false);
                 state.handles = EditorState.Handles.RESIZE;
             })
             .capture("extrude-source")
-            .client("hold Shift while releasing the face", c -> {
+            .client("pull the face with Shift held", c -> beginCopyDrag(c, end, x, y, z, 1.25))
+            .awaitClient("preview before mouse up", c -> assertCopyDrag(c, source, true))
+            .capture("extrude-held")
+            .server("held extrusion leaves the wall intact", () -> assertWall(helper, 2))
+            .client("release Shift only", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', false))
+            .awaitClient("ordinary resize resumes", c -> assertCopyDrag(c, source, false))
+            .client("press Shift again", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', true))
+            .awaitClient("extrusion resumes without moving", c -> assertCopyDrag(c, source, true))
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("cancel before releasing the face", c -> {
+                assertCopyDrag(c, source, false);
+                endCopyDrag(c, end);
+                assertCopyDrag(c, source, false);
+            })
+            .server("cancel leaves the wall intact", () -> assertWall(helper, 2))
+            .client("hover over the positive X resize cube", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
-                Point start = gripPoint(screen, x, y, z);
-                Point end = gripPoint(screen, x + 1.25, y, z);
-                if (start == null || end == null) throw new AssertionError("Face outside view");
-                LwjglInput.mouse(screen, start.x, start.y, 0, true);
-                LwjglInput.key(screen, Keyboard.KEY_LSHIFT, '\0', true);
-                LwjglInput.mouse(screen, end.x, end.y, 0, false);
-                LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', false);
+                ScreenMetrics metrics = pathMetrics(screen);
+                Rect face = PathTargets.point(screen.viewport(), metrics, x, y, z);
+                Rect target = PathTargets.point(screen.viewport(), metrics, x + 1.25, y, z);
+                if (face == null || target == null) throw new AssertionError("Drag outside view");
+                int dx = target.x - face.x;
+                int dy = target.y - face.y;
+                double length = Math.hypot(dx, dy);
+                if (length == 0) throw new AssertionError("Positive X projects to a point");
+                int offsetX = (int) Math.round(60 * dx / length);
+                int offsetY = (int) Math.round(60 * dy / length);
+                tip.setLocation(offsetGrip(screen, face, offsetX, offsetY));
+                end.setLocation(offsetGrip(screen, target, offsetX, offsetY));
+                LwjglInput.move(screen, tip.x, tip.y);
+            })
+            .capture("resize-square")
+            .client("resize from the cube", c -> {
+                LwjglInput.mouse(c.screen(), tip.x, tip.y, 0, true);
+                LwjglInput.dragMove(c.screen(), end.x, end.y);
+                LwjglInput.mouse(c.screen(), end.x, end.y, 0, false);
                 EditorState state = state(c.screen(EditorScreen.class));
-                if (state.tool != Tool.STACK || state.stackCopies != 2
-                    || !state.stackStep()
-                        .equals(new BlockPos(1, 0, 0))
-                    || state.selection.count() != 5)
-                    throw new AssertionError(
-                        state.tool + " " + state.stackCopies + " " + state.stackStep() + " " + state.selection.count());
+                assertCopySource(state, new Cuboid(platform.first, platform.last));
+                state.selection.undo();
+                assertCopySource(state, source);
+                LwjglInput.move(c.screen(), tip.x, tip.y);
+                LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', true);
             })
+            .capture("extrude-arrow")
+            .client("pull from the arrow tip", c -> {
+                LwjglInput.mouse(c.screen(), tip.x, tip.y, 0, true);
+                LwjglInput.dragMove(c.screen(), end.x, end.y);
+            })
+            .awaitClient("preview returns", c -> assertCopyDrag(c, source, true))
+            .client("release into Stack review", c -> {
+                endCopyDrag(c, end);
+                EditorState state = state(c.screen(EditorScreen.class));
+                assertCopySource(state, new Cuboid(platform.block(2, 0), platform.block(2, 4)));
+                if (!state.copyDragHint.isEmpty() || state.tool != Tool.STACK
+                    || state.stackCopies != 2
+                    || !new BlockPos(1, 0, 0).equals(state.stackStep()))
+                    throw new AssertionError(state.tool + " " + state.stackCopies + " " + state.stackStep());
+            })
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("leaving review restores the entire selection", c -> assertCopyDrag(c, source, false))
+            .client("repeat extrusion", c -> beginCopyDrag(c, end, x, y, z, 1.25))
+            .awaitClient("ready to release", c -> assertCopyDrag(c, source, true))
+            .client("review again", c -> endCopyDrag(c, end))
             .capture("extrude")
-            .server("no writes before confirmation", () -> helper.assertBlockPresent(Blocks.stone, 3, 0, 2))
+            .server("no writes before confirmation", () -> assertWall(helper, 2))
             .click(FormaUi.label("Stack 2 copies"))
-            .awaitServer("two layers extruded", () -> {
-                for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) {
-                    helper.assertBlockPresent(i >= 2 ? Blocks.brick_block : Blocks.stone, i, 0, j);
-                }
-            })
+            .awaitServer("two layers extruded", () -> assertWall(helper, 4))
             .click(FormaUi.help("undo extrusion", "Undo the last edit"))
-            .awaitServer("one undo restores the wall", () -> {
-                for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) {
-                    helper.assertBlockPresent(i == 2 ? Blocks.brick_block : Blocks.stone, i, 0, j);
-                }
-            })
+            .awaitServer("one undo restores the wall", () -> assertWall(helper, 2))
             .client("repeat the same wall with a gap", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
                 EditorState state = state(screen);
@@ -302,7 +345,240 @@ public final class WorkspaceTests {
             })
             .click(FormaUi.help("undo spaced copy", "Undo the last edit"))
             .awaitServer("undo spaced copy", () -> helper.assertBlockPresent(Blocks.stone, 4, 0, 2))
+            .client("frame the selection at an angle", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                workspace(screen).selectTool(Tool.BOX);
+                EditorState state = state(screen);
+                state.handles = EditorState.Handles.RESIZE;
+                Cuboid room = new Cuboid(platform.first, platform.last.add(new BlockPos(0, 3, 0)));
+                state.selection.commit(room, false);
+                camera(screen).lookAlong(-32, 27);
+                camera(screen).frame(List.of(room), null);
+                LwjglInput.move(screen, 1, 1);
+            })
+            .capture("resize-angled")
+            .client("show extrusion controls", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', true))
+            .capture("extrude-angled")
+            .client("compare the move gizmo at the same camera angle", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                LwjglInput.key(screen, Keyboard.KEY_LSHIFT, '\0', false);
+                state(screen).handles = EditorState.Handles.MOVE;
+            })
+            .capture("move-angled")
             .succeed();
+    }
+
+    private static void assertWall(GameTestHelper helper, int lastBrick) {
+        for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+            helper.assertBlockPresent(x >= 2 && x <= lastBrick ? Blocks.brick_block : Blocks.stone, x, 0, z);
+        }
+    }
+
+    private static void restoreCopySettings(ClientTest c, EditorState state) {
+        var handles = state.handles;
+        var oldStep = state.stackStep;
+        int copies = state.stackCopies;
+        var mode = state.stackMode;
+        boolean both = state.stackBothSides;
+        c.afterTest(() -> {
+            LwjglInput.release();
+            state.stackMode = mode;
+            state.stackBothSides = both;
+            state.setStackStep(oldStep);
+            state.setStackCopies(copies);
+            state.handles = handles;
+        });
+    }
+
+    private static Point offsetGrip(EditorScreen screen, Rect grip, int dx, int dy) {
+        Rect shifted = new Rect(grip.x + dx, grip.y + dy, grip.width, grip.height);
+        Rectangle area = FormaUi.toScreen(screen, workspace(screen), shifted);
+        if (area == null) throw new AssertionError("Arrow outside view");
+        return new Point(area.x + area.width / 2, area.y + area.height / 2);
+    }
+
+    private static void beginCopyDrag(ClientTest c, Point end, double x, double y, double z, double dx) {
+        EditorScreen screen = c.screen(EditorScreen.class);
+        Point start = gripPoint(screen, x, y, z);
+        Point target = gripPoint(screen, x + dx, y, z);
+        if (start == null || target == null) throw new AssertionError("Drag outside view");
+        end.setLocation(target);
+        LwjglInput.mouse(screen, start.x, start.y, 0, true);
+        LwjglInput.key(screen, Keyboard.KEY_LSHIFT, '\0', true);
+        LwjglInput.dragMove(screen, end.x, end.y);
+    }
+
+    private static void endCopyDrag(ClientTest c, Point end) {
+        LwjglInput.mouse(c.screen(), end.x, end.y, 0, false);
+        LwjglInput.key(c.screen(), Keyboard.KEY_LSHIFT, '\0', false);
+    }
+
+    private static void assertCopyDrag(ClientTest c, Cuboid source, boolean preview) {
+        EditorState state = state(c.screen(EditorScreen.class));
+        if (state.tool != Tool.BOX || state.copyDragHint.isEmpty() == preview)
+            throw new AssertionError("Tool " + state.tool + ", copy hint " + state.copyDragHint);
+        assertCopySource(state, source);
+    }
+
+    private static void assertCopySource(EditorState state, Cuboid source) {
+        List<Cuboid> boxes = state.selection.disjointSnapshot();
+        if (boxes.size() != 1 || !source.min.equals(boxes.get(0).min) || !source.max.equals(boxes.get(0).max))
+            throw new AssertionError("Copy source changed to " + boxes);
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void duplicateSelectionDrag(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        helper.setBlock(1, 0, 1, Blocks.brick_block);
+        helper.setBlock(1, 0, 2, Blocks.gold_block);
+        helper.setBlock(1, 0, 3, Blocks.brick_block);
+        Cuboid source = new Cuboid(platform.block(1, 1), platform.block(1, 3));
+        Point end = new Point();
+        lookingDownAtPlatform(helper).rightClick(FormaUi.block("first corner", source.min))
+            .rightClick(FormaUi.block("second corner", source.max))
+            .awaitClient("select the patterned column", c -> assertCopyDrag(c, source, false))
+            .client("drag the center one block east with Shift", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                restoreCopySettings(c, state);
+                beginCopyDrag(c, end, source.min.x + 0.5, source.min.y + 0.5, platform.center.z + 0.5, 1);
+            })
+            .awaitClient("duplicate preview while held", c -> assertCopyDrag(c, source, true))
+            .client("add two copies while dragging", c -> {
+                LwjglInput.scroll(c.screen(), end.x, end.y, 120);
+                LwjglInput.scroll(c.screen(), end.x, end.y, 120);
+            })
+            .awaitClient("wheel keeps the source selected", c -> assertCopyDrag(c, source, true))
+            .capture("duplicate-held")
+            .server("preview leaves the world intact", () -> assertDuplicateColumns(helper, 1))
+            .client("release into Stack review", c -> {
+                endCopyDrag(c, end);
+                EditorState state = state(c.screen(EditorScreen.class));
+                assertCopySource(state, source);
+                if (!state.copyDragHint.isEmpty() || state.tool != Tool.STACK
+                    || state.stackCopies != 3
+                    || !new BlockPos(1, 0, 0).equals(state.stackStep()))
+                    throw new AssertionError(state.tool + " " + state.stackCopies + " " + state.stackStep());
+            })
+            .server("review still requires confirmation", () -> assertDuplicateColumns(helper, 1))
+            .client("refine the count without leaving the viewport", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                LwjglInput.scroll(screen, end.x, end.y, -120);
+                if (state(screen).stackCopies != 2) throw new AssertionError("Wheel did not remove a copy");
+                LwjglInput.scroll(screen, end.x, end.y, 120);
+                if (state(screen).stackCopies != 3) throw new AssertionError("Wheel did not add a copy");
+            })
+            .capture("duplicate-review")
+            .click(FormaUi.label("Stack 3 copies"))
+            .awaitServer("three copies match the source", () -> assertDuplicateColumns(helper, 4))
+            .click(FormaUi.help("undo duplicates", "Undo the last edit"))
+            .awaitServer("one undo removes all copies", () -> assertDuplicateColumns(helper, 1))
+            .awaitClient("ready to link", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (screen.builds()
+                    .busy()) throw new AssertionError("Waiting for undo");
+                if (!screen.builds()
+                    .linkStackProblem()
+                    .isEmpty())
+                    throw new AssertionError(
+                        screen.builds()
+                            .linkStackProblem());
+            })
+            .click(FormaUi.label("Keep copies editable…"))
+            .awaitClient("same three destinations as one editable group", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                EditorState state = state(screen);
+                if (!state.editingSection() || !screen.builds()
+                    .canPlaceShape()
+                    || state.affected != 9
+                    || !source.min.add(new BlockPos(1, 0, 0))
+                        .equals(state.shapePin)
+                    || state.shapeRepeat.count() != 3
+                    || state.shapeRepeat.gap() != 0)
+                    throw new AssertionError(
+                        "Waiting for linked copies " + screen.builds()
+                            .status() + " " + state.shapeRepeat + " " + state.shapePin + " " + state.affected);
+            })
+            .capture("duplicate-linked")
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .client("back to independent copies with the same spacing", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.tool != Tool.STACK || state.stackCopies != 3
+                    || !state.stackStep()
+                        .equals(new BlockPos(1, 0, 0)))
+                    throw new AssertionError("Lost Stack preview");
+            })
+            .click(FormaUi.label("Keep copies editable…"))
+            .awaitClient("group ready again", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!state(screen).editingSection() || !screen.builds()
+                    .canPlaceShape()) throw new AssertionError("Waiting for group");
+            })
+            .server("linking only previews", () -> assertDuplicateColumns(helper, 1))
+            .click(FormaUi.label("Place group"))
+            .awaitServer("linked copies match drag", () -> assertDuplicateColumns(helper, 4))
+            .awaitClient("aim at the last copy", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (screen.builds()
+                    .busy() || state(screen).shapePinned()) throw new AssertionError("Waiting for placement");
+                Point point = FormaUi.pointNearestCenterOf(screen.viewport(), screen, platform.block(4, 2));
+                if (point == null) throw new AssertionError("Missing last bay");
+                LwjglInput.move(screen, point.x, point.y);
+            })
+            .key(Keyboard.KEY_G, 'g')
+            .awaitClient("reopen in place", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.revisingShape || state.suggestedBay() != 3)
+                    throw new AssertionError("Waiting for the third bay");
+            })
+            .click(FormaUi.label("Leave opening"))
+            .awaitClient("opening marks only the picked bay", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                Cuboid expected = new Cuboid(platform.block(4, 1), platform.block(4, 3));
+                Cuboid opening = state.openingBounds();
+                if (state.shapeRepeat.opening() != 3 || opening == null
+                    || !expected.min.equals(opening.min)
+                    || !expected.max.equals(opening.max)) throw new AssertionError("Wrong opening");
+            })
+            .capture("picked-opening")
+            .rightClick(FormaUi.block("move opening to middle bay", platform.block(3, 2)))
+            .rightClick(FormaUi.block("miss the group", platform.block(0, 0)))
+            .awaitClient("only the opening moved", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.shapeRepeat.opening() != 2 || state.bayAt(platform.block(2, 2)) != 1)
+                    throw new AssertionError("Opening or group moved unexpectedly");
+            })
+            .capture("moved-opening")
+            .server("moving the opening is a preview", () -> assertDuplicateColumns(helper, 4))
+            .click(FormaUi.label("Leave opening"))
+            .click(FormaUi.label("Detach bay…"))
+            .client(
+                "picked bay stays focused",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).detachBay() != 3)
+                        throw new AssertionError("Wrong detach target");
+                })
+            .rightClick(FormaUi.block("first bay", platform.block(2, 2)))
+            .client(
+                "move detach highlight onto another bay",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).detachBay() != 1)
+                        throw new AssertionError("Expected first bay");
+                })
+            .capture("picked-detach")
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .server("cancelling the revision keeps every copy", () -> assertDuplicateColumns(helper, 4))
+            .click(FormaUi.help("undo group", "Undo the last edit"))
+            .awaitServer("undo group", () -> assertDuplicateColumns(helper, 1))
+            .succeed();
+    }
+
+    private static void assertDuplicateColumns(GameTestHelper helper, int lastColumn) {
+        for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) {
+            boolean patterned = x >= 1 && x <= lastColumn && z >= 1 && z <= 3;
+            Block block = z == 2 ? Blocks.gold_block : Blocks.brick_block;
+            helper.assertBlockPresent(patterned ? block : Blocks.stone, x, 0, z);
+        }
     }
 
     @GameTest(timeoutTicks = 1200)
@@ -324,6 +600,17 @@ public final class WorkspaceTests {
             window -> gripPoint(editor(window), pin.x + 2, pin.y + 1, pin.z + 0.5),
             window -> true);
         selectPlatform(lookingDownAtPlatform(helper), platform).key(Keyboard.KEY_H, 'h')
+            .client("hover over the resize edge", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Point point = gripPoint(screen, x, y, z);
+                LwjglInput.move(screen, point.x, point.y);
+            })
+            .capture("box-edge")
+            .client("hover over the selected face", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                Point point = gripPoint(screen, x - 1, y + 0.5, z - 1);
+                LwjglInput.move(screen, point.x, point.y);
+            })
             .capture("box-grips")
             .drag(edge)
             .to(window -> gripPoint(editor(window), x + 1, y, z + 1))
@@ -1103,7 +1390,7 @@ public final class WorkspaceTests {
             workspace(screen).selectTool(Tool.DEFORM);
             state.material = STONE_BRICKS;
             state.formulaBrush = false;
-            state.generateExpression = "x^2 + z^2 < 1";
+            state.generateExpression = "radius=1; x^2 + z^2 < radius";
             state.deformExpression = "y += 1";
         })
             .click(FormaUi.label("Generate"))
@@ -3918,6 +4205,81 @@ public final class WorkspaceTests {
                 for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++)
                     helper.assertBlockPresent(z == 1 ? Blocks.cobblestone : Blocks.stone, x, 0, z);
             })
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 900)
+    public static void saveSelectionPalette(GameTestHelper helper) {
+        File file = new File(
+            Loader.instance()
+                .getConfigDir(),
+            "forma-materials.cfg");
+        String name = "hqastripes";
+        helper.afterTest(() -> {
+            MaterialSets saved = EditorPreferences.materialSets(file);
+            if (saved.find(name) != null) saved.delete(saved.find(name));
+        });
+        Platform platform = platform(helper, Blocks.stone);
+        for (int x = 0; x < PLATFORM_SIZE; x++) for (int z = 0; z < PLATFORM_SIZE; z++) helper.getWorld()
+            .setBlock(
+                platform.block(x, z).x,
+                platform.block(x, z).y,
+                platform.block(x, z).z,
+                Blocks.wool,
+                z == 1 ? 4 : 14,
+                3);
+        ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), platform).client("prepare Paint", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.PAINT);
+            EditorState state = state(screen);
+            boolean weighted = state.weightedFill, started = state.fillMixStarted;
+            var before = List.copyOf(state.fillMix);
+            c.afterTest(() -> {
+                state.fillMix.clear();
+                state.fillMix.addAll(before);
+                state.weightedFill = weighted;
+                state.fillMixStarted = started;
+            });
+            state.weightedFill = false;
+        })
+            .click(FormaUi.help("Paint output picker", "Choose a block from the palette"))
+            .click(FormaUi.label("Sets"))
+            .click(FormaUi.widget("set name", w -> w instanceof TextField f && f.help.startsWith("Name such")));
+        type(scenario, name).click(FormaUi.label("Save selection"))
+            .awaitClient("save exact wool colors without switching Paint", c -> {
+                var set = EditorPreferences.materialSets(file)
+                    .find(name);
+                if (state(c.screen(EditorScreen.class)).weightedFill || set == null
+                    || !"4:1".equals(set.ratio())
+                    || !set.entries()
+                        .get(0)
+                        .block()
+                        .equals(new BlockVariant("minecraft:wool", 14))
+                    || !set.entries()
+                        .get(1)
+                        .block()
+                        .equals(new BlockVariant("minecraft:wool", 4)))
+                    throw new AssertionError("Unexpected palette " + set);
+            })
+            .capture("saved-stripes")
+            .click(FormaUi.label("Load"))
+            .awaitClient("load exact frequency mix", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (!state.usesFillMix() || state.fillMix.size() != 2
+                    || state.fillMix.get(0).weight != 4
+                    || state.fillMix.get(1).weight != 1
+                    || state.fillMix.get(0).material.block()
+                        .metadata() != 14
+                    || state.fillMix.get(1).material.block()
+                        .metadata() != 4)
+                    throw new AssertionError("Wrong Paint output");
+            })
+            .click(FormaUi.label("Damp"))
+            .awaitClient("weathering the saved mix", c -> {
+                if (state(c.screen(EditorScreen.class)).patternMode != EditorState.PatternMode.DAMP)
+                    throw new AssertionError("Damp pattern not active");
+            })
+            .capture("damp-pattern")
             .succeed();
     }
 

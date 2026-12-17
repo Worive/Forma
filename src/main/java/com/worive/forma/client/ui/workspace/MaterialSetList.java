@@ -29,14 +29,16 @@ final class MaterialSetList extends Widget {
 
     private final MaterialSets sets;
     private final Function<BlockVariant, Material> resolve;
+    private final Predicate<Material> supported;
     private final Toasts toasts;
     private final Runnable loaded;
     private final TextField name;
     private final Button save;
     private final Button load;
-    private final Button sample;
+    private final Button sample, saveSelection;
     private final Button rename;
     private final Button delete;
+    private final Button copy, paste;
     private Rect list = Rect.EMPTY;
     private int first;
     private Set selected;
@@ -45,10 +47,11 @@ final class MaterialSetList extends Widget {
     MaterialPalette.SetTarget target;
     Predicate<Material> available;
 
-    MaterialSetList(MaterialSets sets, Function<BlockVariant, Material> resolve, TextEdit.Clipboard clipboard,
-        Toasts toasts, Runnable loaded) {
+    MaterialSetList(MaterialSets sets, Function<BlockVariant, Material> resolve, Predicate<Material> supported,
+        TextEdit.Clipboard clipboard, Toasts toasts, Runnable loaded) {
         this.sets = sets;
         this.resolve = resolve;
+        this.supported = supported;
         this.toasts = toasts;
         this.loaded = loaded;
         name = add(
@@ -60,13 +63,13 @@ final class MaterialSetList extends Widget {
                 () -> {},
                 value -> value.isEmpty() || MaterialSets.validName(value)));
         name.help = "Name such as Oak trim or Andesite rubble 3:1";
-        save = add(new Button("Save", null, this::save));
+        save = add(new Button("Save", null, () -> save(false)));
         save.centerLabel = true;
         save.label = () -> armed == save ? "Confirm overwrite" : sets.find(name.value()) != null ? "Overwrite" : "Save";
         save.enabled = () -> MaterialSets.validName(name.value()) && !current().isEmpty();
         save.disabledHelp = () -> current().isEmpty() ? "Choose a block or finish the mix"
             : "Use a name without < or >";
-        name.enter = () -> { if (save.enabled.getAsBoolean()) save(); };
+        name.enter = () -> { if (save.enabled.getAsBoolean()) save(false); };
         load = add(new Button("Load", null, this::load));
         load.primary = true;
         load.centerLabel = true;
@@ -74,9 +77,18 @@ final class MaterialSetList extends Widget {
         load.disabledHelp = this::loadProblem;
         sample = add(new Button("Sample selection", null, this::sample));
         sample.centerLabel = true;
-        sample.help = "Use selected blocks as a weighted mix. Air and block data are ignored.";
+        sample.help = "Replace the output with a weighted mix of selected non-air blocks.";
         sample.enabled = () -> sampleProblem().isEmpty();
         sample.disabledHelp = this::sampleProblem;
+        saveSelection = add(new Button("Save selection", null, () -> save(true)));
+        saveSelection.centerLabel = true;
+        saveSelection.label = () -> armed == saveSelection ? "Confirm overwrite" : "Save selection";
+        saveSelection.help = "Save up to 32 non-air variants by frequency without changing the output. Large ratios may be rounded.";
+        saveSelection.enabled = () -> MaterialSets.validName(name.value()) && sampleProblem().isEmpty();
+        saveSelection.disabledHelp = () -> {
+            String problem = sampleProblem();
+            return problem.isEmpty() ? "Enter a set name without < or >" : problem;
+        };
         rename = add(new Button("Rename", null, this::rename));
         rename.centerLabel = true;
         rename.label = () -> armed == rename ? "Confirm rename" : "Rename";
@@ -90,6 +102,24 @@ final class MaterialSetList extends Widget {
         delete.danger = true;
         delete.label = () -> armed == delete ? "Confirm delete" : "Delete";
         delete.enabled = () -> selected != null;
+        copy = add(new Button("Copy", null, () -> {
+            armed = null;
+            String text = MaterialSets.share(selected);
+            if (text == null) {
+                toasts.push(Toasts.Kind.WARNING, "This set cannot be shared", null, null);
+                return;
+            }
+            clipboard.write(text);
+            toasts.push(Toasts.Kind.SUCCESS, "Copied " + selected.name(), null, null);
+        }));
+        copy.centerLabel = true;
+        copy.enabled = () -> selected != null && clipboard != null;
+        copy.help = "Copy the selected set with its variants, weights and pattern.";
+        copy.disabledHelp = () -> "Select a set to share";
+        paste = add(new Button("Paste", null, () -> paste(clipboard.read())));
+        paste.centerLabel = true;
+        paste.enabled = () -> clipboard != null;
+        paste.help = "Add a copied set without replacing existing sets or changing the output.";
     }
 
     void reset() {
@@ -109,18 +139,25 @@ final class MaterialSetList extends Widget {
     void layout(Rect area) {
         bounds = area;
         int bottom = area.bottom();
-        sample.visible = target != null && target.selection() != null
+        saveSelection.visible = sample.visible = target != null && target.selection() != null
             && target.selection()
                 .hasSelection();
         int gap = sample.visible ? 32 : 0;
         list = new Rect(area.x, area.y, area.width, Math.max(ROW, area.height - 70 - gap));
-        sample.bounds = new Rect(area.x, bottom - 94, area.width, 26);
+        int half = (area.width - 4) / 2;
+        sample.bounds = new Rect(area.x, bottom - 94, half, 26);
+        saveSelection.bounds = new Rect(area.right() - half, bottom - 94, half, 26);
         int third = (area.width - 8) / 3;
         load.bounds = new Rect(area.x, bottom - 62, third, 26);
         rename.bounds = new Rect(load.bounds.right() + 4, bottom - 62, third, 26);
         delete.bounds = new Rect(rename.bounds.right() + 4, bottom - 62, area.right() - rename.bounds.right() - 4, 26);
-        name.bounds = new Rect(area.x, bottom - 28, area.width - 154, 26);
-        save.bounds = new Rect(area.right() - 150, bottom - 28, 150, 26);
+        int width = Math.min(60, area.width / 7);
+        copy.bounds = new Rect(area.x, bottom - 28, width, 26);
+        paste.bounds = new Rect(copy.bounds.right() + 4, bottom - 28, width, 26);
+        int start = paste.bounds.right() + 4;
+        int saveWidth = Math.min(150, area.width / 3);
+        name.bounds = new Rect(start, bottom - 28, area.right() - start - saveWidth - 4, 26);
+        save.bounds = new Rect(area.right() - saveWidth, bottom - 28, saveWidth, 26);
     }
 
     private List<MaterialSets.Entry> current() {
@@ -152,14 +189,39 @@ final class MaterialSetList extends Widget {
         return false;
     }
 
-    private void save() {
-        Set existing = sets.find(name.value());
-        if (existing != null && !confirmed(save)) return;
-        selected = sets.save(
+    private void save(boolean fromSelection) {
+        Button action = fromSelection ? saveSelection : save;
+        if (!action.enabled.getAsBoolean()) return;
+        if (sets.find(name.value()) != null && !confirmed(action)) return;
+        armed = null;
+        selected = fromSelection ? sets.save(
             name.value(),
-            current(),
-            target.pattern()
-                .get());
+            target.selection()
+                .sample())
+            : sets.save(
+                name.value(),
+                current(),
+                target.pattern()
+                    .get());
+        reveal();
+    }
+
+    private void paste(String text) {
+        armed = null;
+        Set incoming = MaterialSets.shared(text);
+        if (incoming == null) {
+            toasts.push(Toasts.Kind.WARNING, "Copy a material set from Forma first", null, null);
+            return;
+        }
+        selected = sets.importSet(incoming);
+        name.set(selected.name());
+        reveal();
+    }
+
+    private void reveal() {
+        int index = sets.sets()
+            .indexOf(selected);
+        first = Math.max(index - page() + 1, Math.min(first, index));
         toasts.push(Toasts.Kind.SUCCESS, "Saved " + selected.name(), null, null);
     }
 
@@ -170,8 +232,12 @@ final class MaterialSetList extends Widget {
         if (!problem.isEmpty()) return problem;
         for (var entry : target.selection()
             .sample()) {
-            if (resolve.apply(entry.block()) == null) return "Unavailable block: " + entry.block()
-                .registry();
+            BlockVariant block = entry.block();
+            Material material = resolve.apply(block);
+            if (material != null && supported.test(material)) continue;
+            String reason = material == null ? "Unavailable block"
+                : material.blockEntity ? "Block entity" : "Unsupported variant";
+            return reason + " · " + block.registry() + ":" + block.metadata();
         }
         return "";
     }
@@ -340,6 +406,7 @@ final class MaterialSetList extends Widget {
         if (pattern != null && target.selection() != null) text.append(switch (pattern.mode()) {
             case RANDOM -> "Random";
             case DEPTH -> "Depth · " + pattern.scale() + " blocks";
+            case DAMP -> "Damp · Height " + pattern.scale() + " · " + pattern.strength() + "%";
             case WEAR -> "Wear · Scale " + pattern.scale();
             case CLUSTERED -> "Clustered · Scale " + pattern.scale();
             case GRADIENT -> (pattern.spherical() ? "Spherical" : "Planar") + " gradient · Dither "

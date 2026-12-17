@@ -18,6 +18,7 @@ import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
 import com.worive.forma.client.ui.widget.TextField;
 import com.worive.forma.client.ui.widget.Theme;
+import com.worive.forma.common.core.BlockMask;
 
 /** The Mask sidebar section: which existing blocks the edits of every tool that uses the mask may change. */
 final class MaskPanel extends Widget {
@@ -35,6 +36,7 @@ final class MaskPanel extends Widget {
     private final Button solid;
     private final Button surface;
     private final Button sky;
+    private final Button face, devices;
     private final Button anyNeighbor;
     private final TextField minY;
     private final TextField maxY;
@@ -65,6 +67,18 @@ final class MaskPanel extends Widget {
         surface.help = "Require a face beside air or liquid";
         sky = toggle("Open to sky", () -> mask.sky = !mask.sky, () -> mask.sky);
         sky.help = "Require nothing opaque above";
+        face = add(new Button("Any face", null, () -> {
+            BlockMask.Face[] choices = BlockMask.Face.values();
+            mask.face = choices[(mask.face.ordinal() + 1) % choices.length];
+        }));
+        face.centerLabel = true;
+        face.label = () -> mask.face.label;
+        face.active = () -> mask.face != BlockMask.Face.ANY;
+        face.help = "Cycle solid surfaces beside air or liquid · Top, Sides or Rim (both). Any face clears this rule.";
+        devices = toggle("Skip devices", () -> mask.skipDevices = !mask.skipDevices, () -> mask.skipDevices);
+        devices.help = "Skip destination blocks that declare block entities, including chests and GT machines.";
+        surface.enabled = () -> mask.face == BlockMask.Face.ANY;
+        surface.disabledHelp = () -> "Choose Any face to edit the general Surface rule";
         anyNeighbor = toggle(
             "Match any neighbor rule",
             () -> mask.anyNeighbor = !mask.anyNeighbor,
@@ -130,7 +144,7 @@ final class MaskPanel extends Widget {
 
     int contentHeight() {
         int height = (state.maskTool()
-            .masked() ? 32 : 0) + statusHeight() + 4 * 28 + 6 + 6 + 25;
+            .masked() ? 32 : 0) + statusHeight() + 5 * 28 + 6 + 6 + 25;
         for (int i = 0; i < chips.length; i++) height += (i == 0 ? 0 : HEADING) + chips[i].contentHeight() + 6;
         return height + (mask.combinesNeighbors() ? 28 : 0);
     }
@@ -154,7 +168,9 @@ final class MaskPanel extends Widget {
         maxY.bounds = new Rect(x + half + 4, y, w - half - 4, 24);
         surface.bounds = new Rect(x, y + 28, half, 24);
         sky.bounds = new Rect(x + half + 4, y + 28, w - half - 4, 24);
-        y += 62;
+        face.bounds = new Rect(x, y + 56, half, 24);
+        devices.bounds = new Rect(x + half + 4, y + 56, w - half - 4, 24);
+        y += 90;
         anyNeighbor.visible = mask.combinesNeighbors();
         anyNeighbor.bounds = new Rect(x, y, w, 24);
         if (anyNeighbor.visible) y += 28;

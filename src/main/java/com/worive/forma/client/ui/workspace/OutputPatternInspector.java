@@ -54,6 +54,7 @@ final class OutputPatternInspector extends Widget {
     private final Button addBlock;
     private final Button[] patternModes = new Button[PatternMode.values().length];
     private final Slider clusterScale;
+    private final Slider strength;
     private final Button[] gradientPins = new Button[2];
     private final Button[] gradientShapes = new Button[2];
     private final Slider dither;
@@ -118,6 +119,11 @@ final class OutputPatternInspector extends Widget {
         patternModes[PatternMode.GRADIENT.ordinal()].help = "Rows follow each other in order between two pins";
         patternModes[PatternMode.DEPTH.ordinal()].help = "First row on top, last row deeper in the existing surface";
         patternModes[PatternMode.WEAR.ordinal()].help = "Weather existing edges and corners with later rows";
+        patternModes[PatternMode.DAMP.ordinal()].help = "Later rows climb walls from nearby ground";
+        strength = add(
+            new NumberSlider(0, 100, () -> state.dampStrength, value -> state.dampStrength = value, false)
+                .format(1, "%"));
+        strength.help = "Chance of dampness per wall column · 0% keeps the first row";
         clusterScale = add(
             new NumberSlider(
                 1,
@@ -205,6 +211,7 @@ final class OutputPatternInspector extends Widget {
         return switch (state.patternMode) {
             case RANDOM -> 0;
             case CLUSTERED, DEPTH, WEAR -> 1;
+            case DAMP -> 2;
             case GRADIENT -> 3;
         };
     }
@@ -387,7 +394,7 @@ final class OutputPatternInspector extends Widget {
         boolean showPattern = weighted && !state.pairOutputs();
         patternTop = area.y + mixHeight() + 2;
         for (int i = 0; i < patternModes.length; i++) {
-            int columns = i < 3 ? 3 : 2;
+            int columns = 3;
             int column = i % 3;
             int left = (area.width - LABEL_WIDTH + 2) * column / columns;
             int right = (area.width - LABEL_WIDTH + 2) * (column + 1) / columns;
@@ -397,9 +404,11 @@ final class OutputPatternInspector extends Widget {
         }
         controlsTop = patternTop + 2 * CONTROL_ROW;
         Rect slider = new Rect(area.x + LABEL_WIDTH, controlsTop, area.width - LABEL_WIDTH, 25);
-        clusterScale.visible = showPattern && controlRows() == 1;
+        strength.visible = showPattern && state.patternMode == PatternMode.DAMP;
+        strength.bounds = new Rect(slider.x, controlsTop + CONTROL_ROW, slider.width, 25);
+        clusterScale.visible = showPattern && (controlRows() == 1 || strength.visible);
         clusterScale.help = state.patternMode == PatternMode.DEPTH ? "Blocks from surface to last row"
-            : "Patch size in blocks";
+            : strength.visible ? "Height of the damp band above ground in blocks" : "Patch size in blocks";
         clusterScale.bounds = slider;
         boolean gradient = showPattern && state.patternMode == PatternMode.GRADIENT;
         int half = (area.width - LABEL_WIDTH) / 2;
@@ -423,8 +432,9 @@ final class OutputPatternInspector extends Widget {
         swatchAction.visible = showPattern;
         swatchAction.bounds = new Rect(area.x, swatch.y + (SWATCH_HEIGHT - 24) / 2, SWATCH_INSET - 4, 24);
         swatchAction.help = state.patternMode == PatternMode.WEAR ? "Reseed wear · Swatch samples an exposed edge"
-            : hardGradient() ? "Reverse the rows and their weights"
-                : "Shuffle the pattern · The preview shows what Apply places";
+            : strength.visible ? "Reseed damp columns · Swatch shows a wall from top to base"
+                : hardGradient() ? "Reverse the rows and their weights"
+                    : "Shuffle the pattern · The preview shows what Apply places";
         totalWeight = 0;
         for (MixEntry entry : state.fillMix) {
             if (entry.weight < 1) {
@@ -451,8 +461,11 @@ final class OutputPatternInspector extends Widget {
             return;
         }
         paint.label("Pattern", new Rect(bounds.x, patternTop, 60, 24), Theme.MUTED, Face.SMALL, Align.LEFT);
-        if (clusterScale.visible)
-            sliderLabel(paint, state.patternMode == PatternMode.DEPTH ? "Depth" : "Scale", clusterScale);
+        if (strength.visible) sliderLabel(paint, "Strength", strength);
+        if (clusterScale.visible) sliderLabel(
+            paint,
+            state.patternMode == PatternMode.DEPTH ? "Depth" : strength.visible ? "Height" : "Scale",
+            clusterScale);
         if (dither.visible) {
             paint.label("Pins", new Rect(bounds.x, controlsTop, 60, 25), Theme.MUTED, Face.SMALL, Align.LEFT);
             paint.label(
@@ -517,6 +530,7 @@ final class OutputPatternInspector extends Widget {
     }
 
     private BlockPos sample(OutputPattern.Layout layout, int column, int line, int columns, int lines) {
+        if (layout instanceof OutputPattern.Damp damp) return new BlockPos(column, line == 0 ? damp.height() : 0, 0);
         if (layout instanceof OutputPattern.Depth depth) {
             return new BlockPos((int) Math.round((double) column * depth.scale() / Math.max(1, columns - 1)), 0, 0);
         }
@@ -635,6 +649,7 @@ final class OutputPatternInspector extends Widget {
                 case RANDOM -> "Chance per block · Weight divided by total weight";
                 case CLUSTERED -> "Expected share of the area";
                 case DEPTH -> "Share of the surface depth";
+                case DAMP -> "Share of the damp band · Last row at ground level";
                 case WEAR -> "Share of the wear range · Later rows favor corners";
                 case GRADIENT -> "Share of the distance between pins";
             };

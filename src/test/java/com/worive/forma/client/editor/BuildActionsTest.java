@@ -35,6 +35,7 @@ import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Expression;
 import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.PathSurface;
 import com.worive.forma.common.core.Shape;
 import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.ShapeRepeat.Direction;
@@ -46,6 +47,78 @@ public class BuildActionsTest {
     private final EditorState state = new EditorState();
     private final Backend backend = new Backend();
     private final BuildActions actions = new BuildActions(state, backend, () -> 4);
+
+    @Test
+    public void maskedSurfaceRequiresFreshPreviewAfterThicknessChange() {
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.addPathPoint(new BlockPos(0, 1, 0));
+        state.addPathPoint(new BlockPos(6, 1, 0));
+        state.addPathPoint(new BlockPos(0, 1, 4));
+        state.addPathPoint(new BlockPos(6, 1, 4));
+        state.globalMask.air = true;
+        assertFalse(actions.canPlaceShape());
+        state.previewMaskedDeck(state.pathCells(4));
+        assertTrue(actions.canPlaceShape());
+        state.path = state.path.withSurface(new PathSurface(2, 2));
+        assertFalse(actions.canPlaceShape());
+        var preview = state.pathCells(4);
+        preview.remove(new BlockPos(0, 1, 0));
+        state.previewMaskedDeck(preview);
+        actions.placeShape();
+        var masked = (BuildRequest.Masked) backend.request;
+        var request = (BuildRequest.PlaceShape) masked.edit();
+        assertEquals(List.copyOf(preview.keySet()), request.blocks());
+    }
+
+    @Test
+    public void surfacePinsAndMaterialsRoundTripThroughPlacementAndRecipe() {
+        state.tool(Tool.SHAPE);
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        Material brick = new Material("Bricks", "minecraft:brick_block", 0, null);
+        state.addPathPoint(new BlockPos(0, 1, 0));
+        state.addPathPoint(new BlockPos(6, 1, 0));
+        state.addPathPoint(new BlockPos(0, 1, 4));
+        assertFalse(actions.canPlaceShape());
+        state.addPathPoint(new BlockPos(6, 2, 4));
+        state.setFocusedPinMaterial(brick);
+        assertFalse(state.splitPath(2, new BlockPos(3, 1, 2), 0.5));
+        assertTrue(state.splitPath(1, new BlockPos(3, 2, 0), 0.5));
+        assertEquals(
+            3,
+            state.path.surface()
+                .split());
+        state.navigatePins(true);
+        assertEquals(
+            2,
+            state.path.surface()
+                .split());
+        state.navigatePins(false);
+        assertEquals(
+            3,
+            state.path.surface()
+                .split());
+        state.path = state.path.withSurface(new PathSurface(3, 2))
+            .withCurve(BlockPath.Curve.SMOOTH);
+        var preview = state.pathCells(4);
+        assertTrue(actions.canPlaceShape());
+        actions.placeShape();
+        var request = (BuildRequest.PlaceShape) backend.request;
+        assertEquals(List.copyOf(preview.keySet()), request.blocks());
+        assertEquals(
+            brick.block(),
+            request.variants()
+                .get(new BlockPos(6, 2, 4)));
+        var design = new BuildTimeline.Design(18, request.recipe(), List.of());
+        EditorState restored = new EditorState();
+        BuildRecipe.decode(design, List.of(state.material, brick), 4)
+            .restore(restored);
+        assertEquals(state.path, restored.path);
+        assertEquals(state.pathPoints, restored.pathPoints);
+        assertEquals(preview, restored.pathCells(4));
+    }
 
     @Test
     public void trimmedWallKeepsExactRotatedVariantsAroundAnOpening() {
@@ -163,6 +236,148 @@ public class BuildActionsTest {
         state.discardShapePreview();
         assertFalse(state.editingSection());
         assertEquals(ShapeRepeat.SINGLE, state.shapeRepeat);
+    }
+
+    @Test
+    public void linkedStackKeepsEveryPreviewDestinationIncludingEmptyMargins() {
+        BuildActions builds = new BuildActions(state, backend, () -> 256);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        BlockPos origin = new BlockPos(-17, 64, 12);
+        BlockPos extent = new BlockPos(1, 2, 3);
+        BlockPos cell = new BlockPos(1, 0, 2);
+        BlockClipboard source = new BlockClipboard(extent, List.of(new BlockClipboard.Cell(cell, brick.block())));
+        state.selection.commit(new Cuboid(origin, origin.add(extent)), false);
+        Map<Direction, BlockPos> steps = Map.of(
+            Direction.EAST,
+            new BlockPos(4, 0, 0),
+            Direction.WEST,
+            new BlockPos(-4, 0, 0),
+            Direction.UP,
+            new BlockPos(0, 5, 0),
+            Direction.DOWN,
+            new BlockPos(0, -5, 0),
+            Direction.SOUTH,
+            new BlockPos(0, 0, 6),
+            Direction.NORTH,
+            new BlockPos(0, 0, -6));
+        steps.forEach((direction, step) -> {
+            state.tool(Tool.STACK);
+            state.setStackStep(step);
+            state.setStackCopies(3);
+            Set<BlockPos> expected = new HashSet<>();
+            for (BlockPos offset : state.stackOffsets(step)) expected.add(
+                origin.add(offset)
+                    .add(cell));
+            assertEquals("", builds.linkStackProblem());
+            builds.linkStack(List.of(brick), () -> true, () -> state.tool(Tool.SHAPE));
+            assertTrue(backend.request instanceof BuildRequest.Copy);
+            backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+            assertEquals(origin.add(step), state.shapePin);
+            assertEquals(new ShapeRepeat(3, direction, 2), state.shapeRepeat);
+            assertEquals(
+                expected,
+                state.sectionCells(state.shapePin, 256)
+                    .keySet());
+            assertTrue(builds.canPlaceShape());
+            state.discardShapePreview();
+        });
+    }
+
+    @Test
+    public void linkRejectsStackOptionsThatSectionsCannotRepresent() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        state.tool(Tool.STACK);
+        state.selection.commit(new Cuboid(zero, new BlockPos(1, 0, 0)), false);
+        assertEquals("", actions.linkStackProblem());
+        state.stackBothSides = true;
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.stackBothSides = false;
+        state.stackSkipAir = false;
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.stackSkipAir = true;
+        state.entities = Entities.INCLUDE;
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.entities = Entities.SKIP;
+        state.globalMask.air = true;
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.globalMask.clear();
+        state.settleEdits = true;
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.settleEdits = false;
+        state.symmetry = new Symmetry(zero, 1);
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.symmetry = Symmetry.OFF;
+        state.distributeTo(new BlockPos(6, 0, 0));
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.setStackStep(new BlockPos(2, 0, 1));
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.setStackStep(new BlockPos(-1, 0, 0));
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.setStackStep(new BlockPos(ShapeRepeat.MAX_GAP + 3, 0, 0));
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        state.setStackStep(new BlockPos(ShapeRepeat.MAX_GAP + 2, 0, 0));
+        assertEquals("", actions.linkStackProblem());
+        BlockPos extra = new BlockPos(4, 0, 0);
+        state.selection.commit(new Cuboid(extra, extra), true);
+        assertFalse(
+            actions.linkStackProblem()
+                .isEmpty());
+        actions.linkStack(List.of(), () -> true, () -> state.tool(Tool.SHAPE));
+        assertNull(backend.request);
+    }
+
+    @Test
+    public void pendingLinkCancelsOnSettingsChangesAndRejectsCapturedEntities() {
+        BlockPos zero = new BlockPos(0, 0, 0);
+        Material brick = new Material("Brick", "minecraft:brick_block", 0, null);
+        Cuboid box = new Cuboid(zero, zero);
+        state.tool(Tool.STACK);
+        state.selection.commit(box, false);
+        BlockClipboard.Cell cell = new BlockClipboard.Cell(zero, brick.block());
+        BlockClipboard source = new BlockClipboard(zero, List.of(cell));
+        Runnable link = () -> actions.linkStack(List.of(brick), () -> true, () -> state.tool(Tool.SHAPE));
+        for (Runnable change : List.<Runnable>of(
+            () -> state.setStackCopies(2),
+            () -> state.setStackStep(new BlockPos(-1, 0, 0)),
+            () -> state.blockEntities = BlockEntities.SKIP,
+            () -> state.stackSelectResult = true,
+            () -> state.stackBothSides = true)) {
+            link.run();
+            change.run();
+            backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, source));
+            assertEquals(Tool.STACK, state.tool);
+            assertFalse(state.editingSection());
+        }
+        state.stackBothSides = false;
+        link.run();
+        BlockClipboard.Builder builder = new BlockClipboard.Builder();
+        builder.add(cell);
+        BlockClipboard entities = builder
+            .build(zero, List.of(box), List.of(new BlockClipboard.Entity(0, 0, 0, new byte[1])));
+        backend.finish(new BuildResult("Copied", BuildTimeline.EMPTY, entities));
+        assertEquals(BuildResult.Outcome.BLOCKED, actions.outcome());
+        assertEquals(Tool.STACK, state.tool);
+        assertNull(actions.clipboard());
     }
 
     @Test
@@ -378,6 +593,45 @@ public class BuildActionsTest {
         assertEquals(
             new BuildRequest.Cleanup(List.of(region), Set.of(BuildRequest.Cleanup.Kind.ITEMS)),
             backend.request);
+    }
+
+    @Test
+    public void architecturePasteProtectsEquipmentAndRestoresExactClipboardUntilNextLoad() {
+        BlockPos first = new BlockPos(0, 0, 0);
+        BlockPos tile = new BlockPos(1, 0, 0);
+        BlockPos missing = new BlockPos(3, 0, 0);
+        BlockPos end = new BlockPos(4, 0, 0);
+        BlockClipboard.Cell wall = new BlockClipboard.Cell(first, new BlockVariant("mod:wall", 2));
+        BlockClipboard source = BlockClipboard.restored(
+            end,
+            List.of(wall, new BlockClipboard.Cell(tile, new BlockVariant("mod:wall", 3))),
+            List.of(new Cuboid(first, tile), new Cuboid(missing, end)),
+            Set.of(missing),
+            List.of(new BlockClipboard.Entity(0, 0, 0, new byte[] { 1 })));
+        actions.loadClipboard(source);
+        assertFalse(actions.toggleArchitecture(block -> false));
+        assertSame(source, actions.clipboard());
+        assertFalse(actions.architectureOnly());
+        assertTrue(actions.toggleArchitecture(block -> block.metadata() == 2));
+        BlockClipboard shell = actions.clipboard();
+        assertSame(shell, state.pathSource);
+        assertEquals(source.region, shell.region);
+        assertEquals(end, shell.extent);
+        assertEquals(List.of(wall), shell.cells);
+        assertEquals(Set.of(tile, missing), shell.omitted);
+        assertTrue(shell.entities.isEmpty());
+        state.pasteAir = true;
+        assertTrue(actions.paste(first));
+        assertSame(shell, ((BuildRequest.Paste) backend.request).clipboard());
+        backend.finish(new BuildResult("Pasted", BuildTimeline.EMPTY, null, true));
+        assertTrue(actions.toggleArchitecture(block -> false));
+        assertSame(source, actions.clipboard());
+        assertEquals(1, source.entities.size());
+        assertEquals(Set.of(missing), source.omitted);
+        assertTrue(actions.toggleArchitecture(block -> true));
+        actions.loadClipboard(shell);
+        assertFalse(actions.architectureOnly());
+        assertSame(shell, actions.clipboard());
     }
 
     @Test

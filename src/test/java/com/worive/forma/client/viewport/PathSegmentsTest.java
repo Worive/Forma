@@ -19,6 +19,24 @@ public class PathSegmentsTest {
     private final PathSegments.Projector side = (x, y, z) -> new ProjectedPoint(40 * x, 40 * y, 1, (float) z / 20);
 
     @Test
+    public void surfaceOffersInsertionOnBothProfilesButNeverAcrossTheirBreak() {
+        state.setPathStyle(EditorState.PathStyle.SURFACE);
+        state.addPathPoint(new BlockPos(0, 10, 0));
+        state.addPathPoint(new BlockPos(8, 10, 0));
+        state.addPathPoint(new BlockPos(0, 6, 0));
+        state.addPathPoint(new BlockPos(8, 6, 0));
+        assertNull(segments.pick(state, side, screen, 90, 130, 256));
+        assertEquals(
+            1,
+            segments.pick(state, side, screen, 90, 90, 256)
+                .index());
+        assertEquals(
+            3,
+            segments.pick(state, side, screen, 90, 170, 256)
+                .index());
+    }
+
+    @Test
     public void insertionFollowsSagAcrossUiScalesAndIgnoresEndpointsAndEmptySpace() {
         state.addPathPoint(new BlockPos(0, 10, 0));
         state.addPathPoint(new BlockPos(8, 10, 0));

@@ -23,9 +23,13 @@ import com.worive.forma.client.editor.MaterialSets.Entry;
 import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.TextEdit;
+import com.worive.forma.client.ui.core.UiKey;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
+import com.worive.forma.common.api.OutputPattern;
 import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.Cuboid;
 
 public class MaterialPaletteTest {
@@ -37,15 +41,27 @@ public class MaterialPaletteTest {
     private final MaterialSets sets = MaterialSets.inMemory();
     private final Widget root = new Widget();
     private final Input input = new Input(root);
+    private BlockVariant firstBlock = white.block();
     private final SelectionBlocks selection = new SelectionBlocks(
         state.selection,
-        pos -> (pos.x == 0 ? white : red).block(),
+        pos -> pos.x == 0 ? firstBlock : red.block(),
         List.of(white, red, stone),
         NumberFormat.getIntegerInstance());
+    private String shared;
+    private final TextEdit.Clipboard clipboard = new TextEdit.Clipboard() {
+
+        public void write(String value) {
+            shared = value;
+        }
+
+        public String read() {
+            return shared;
+        }
+    };
     private final MaterialPalette palette = new MaterialPalette(
         state,
         input,
-        null,
+        clipboard,
         List.of(white, red, stone),
         NumberFormat.getIntegerInstance(),
         sets,
@@ -141,6 +157,40 @@ public class MaterialPaletteTest {
     }
 
     @Test
+    public void pasteSelectsAnIndependentMixWithoutOverwritingOrLoadingIt() {
+        String name = "A".repeat(MaterialSets.MAX_NAME);
+        var original = sets.save(name, List.of(new Entry(stone.block(), 1)));
+        state.tool = Tool.PAINT;
+        state.weightedFill = true;
+        output.addMaterial(white);
+        output.openSets();
+        assertFalse(button("Copy").press());
+        selectSet(0);
+        assertTrue(button("Copy").press());
+        assertEquals(original, MaterialSets.shared(shared));
+        shared = "ordinary text";
+        assertTrue(button("Paste").press());
+        assertEquals(List.of(original), sets.sets());
+        var entries = List.of(new Entry(red.block(), 4), new Entry(white.block(), 1));
+        shared = MaterialSets.share(new MaterialSets.Set(name, entries));
+        assertTrue(button("Paste").press());
+        assertTrue(button("Paste").press());
+        assertEquals(
+            2,
+            sets.sets()
+                .size());
+        assertEquals(original, sets.find(name));
+        assertEquals(
+            entries,
+            sets.find(name.substring(4) + " (2)")
+                .entries());
+        assertEquals(1, state.fillMix.size());
+        assertTrue(button("Load").press());
+        assertEquals(red.block(), state.fillMix.get(0).material.block());
+        assertEquals(4, state.fillMix.get(0).weight);
+    }
+
+    @Test
     public void pairsUseOutputOrderWithoutChangingTheSavedMix() {
         state.tool = Tool.FILL;
         state.replacing = true;
@@ -175,11 +225,96 @@ public class MaterialPaletteTest {
             PatternMode.DEPTH,
             MaterialSets.Pattern.capture(state)
                 .mode());
+        assertTrue(button("Damp").press());
+        state.dampStrength = 47;
+        var damp = MaterialSets.Pattern.capture(state);
+        state.dampStrength = 0;
+        damp.restore(state);
+        assertEquals(
+            new OutputPattern.Damp(state.clusterScale, 47),
+            state.outputPattern()
+                .layout());
         assertTrue(button("Wear").press());
         assertEquals(
             PatternMode.WEAR,
             MaterialSets.Pattern.capture(state)
                 .mode());
+    }
+
+    private void openSelectionSets() {
+        state.tool = Tool.PAINT;
+        state.material = stone;
+        state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), new BlockPos(3, 0, 0)), false);
+        output.openSets();
+        layout();
+        for (char c : "Trim".toCharArray()) input.key(UiKey.OTHER, c, false, false);
+    }
+
+    @Test
+    public void savingSelectionKeepsActiveOutputAndLoadsExactVariantsOnRequest() {
+        openSelectionSets();
+        state.weightedFill = state.fillMixStarted = true;
+        state.fillMix.add(new MixEntry(stone));
+        state.patternMode = PatternMode.GRADIENT;
+        assertFalse(button("Save selection").press());
+        selection.tick(true);
+        assertTrue(button("Save selection").press());
+        assertTrue(input.popupOpen());
+        assertTrue(
+            sets.recent()
+                .isEmpty());
+        assertEquals(1, state.fillMix.size());
+        assertSame(stone, state.fillMix.get(0).material);
+        assertEquals(PatternMode.GRADIENT, state.patternMode);
+        var saved = sets.find("Trim");
+        assertNull(saved.pattern());
+        assertEquals(List.of(new Entry(red.block(), 3), new Entry(white.block(), 1)), saved.entries());
+        assertTrue(button("Load").press());
+        assertFalse(input.popupOpen());
+        assertSame(red, state.fillMix.get(0).material);
+        assertSame(white, state.fillMix.get(1).material);
+        assertEquals(3, state.fillMix.get(0).weight);
+    }
+
+    @Test
+    public void selectionOverwriteRequiresItsOwnConfirmation() {
+        var old = sets.save("Trim", List.of(new Entry(stone.block(), 1)));
+        openSelectionSets();
+        selection.tick(true);
+        assertTrue(button("Overwrite").press());
+        assertTrue(button("Save selection").press());
+        assertSame(old, sets.find("Trim"));
+        assertTrue(button("Confirm overwrite").press());
+        assertEquals(
+            selection.sample(),
+            sets.find("Trim")
+                .entries());
+        assertSame(stone, state.material);
+    }
+
+    @Test
+    public void unsupportedSelectionReportsExactVariantAndNeverSavesAPartialSet() {
+        openSelectionSets();
+        red.blockEntity = true;
+        selection.tick(true);
+        assertEquals("Block entity · minecraft:wool:14", button("Save selection").disabledHelp.get());
+        assertFalse(button("Save selection").press());
+        red.blockEntity = false;
+        for (String id : List.of("minecraft:wool", "missing:block")) {
+            firstBlock = new BlockVariant(id, 7);
+            selection.tick(false);
+            selection.tick(true);
+            Button save = button("Save selection");
+            assertTrue(
+                save.disabledHelp.get()
+                    .endsWith(id + ":7"));
+            assertFalse(save.press());
+            assertFalse(button("Sample selection").press());
+        }
+        assertTrue(
+            sets.sets()
+                .isEmpty());
+        assertSame(stone, state.material);
     }
 
     @Test

@@ -107,7 +107,22 @@ final class BuildHistory {
         }
     }
 
-    void browse(EditJob job, long id) {
+    void browse(EditJob job, long id, BlockPos at) {
+        if (at != null) {
+            // Only exact owned cells count. Gaps, detached bays and bounding-box interiors do not.
+            for (ShapeLayer layer : designs.values()) {
+                if (!layer.cells.containsKey(at)) continue;
+                if (id != 0) {
+                    job.finish("Several builds overlap here · Choose one in Saved builds", Outcome.BLOCKED);
+                    return;
+                }
+                id = layer.id;
+            }
+            if (id == 0) {
+                job.finish("No saved build on this block", Outcome.UNCHANGED);
+                return;
+            }
+        }
         if (id == com.worive.forma.common.api.BuildRequest.SavedBuilds.HISTORY_ONLY) {
             job.finish("", Outcome.UNCHANGED);
             return;

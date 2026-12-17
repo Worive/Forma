@@ -17,9 +17,13 @@ Right-click a result to pin or unpin it. In **All Tools**, **Ctrl+Enter** also t
 
 Hold right-click with **Magic Wand** to preview connected blocks. Drag to include more materials. Hold **Shift** to add, **Alt** to subtract or both to intersect. Release to select.
 
+Point at one of your saved builds and press **G** to reopen it in place. The picked bay becomes the starting point for **Leave opening** and **Detach bay…**.
+
 Use **Edit → Repeat selection…** to [repeat a hand-built section](PLAYER-GUIDE.md#repeat-a-hand-built-section) and reopen the group later. Under **Materials**, point at a source block to highlight its copies and choose a replacement for the whole group. Detached bays keep their own blocks.
 
 Reopen a complete group and choose **Detach bay…** to [keep a bay in place for independent editing](PLAYER-GUIDE.md#detach-a-bay-for-custom-work).
+
+With one box selected, [hold Left Shift while dragging](PLAYER-GUIDE.md#duplicate-or-extend-a-selection) to preview copies or extend a face. Scroll during a move drag to change the copy count. Release into **Stack** to confirm or choose **Keep copies editable…** for a compatible row.
 
 Use **Stack → Line** to repeat a selection. Choose a direction and set **Air gap (blocks)** to leave space between copies.
 
@@ -28,6 +32,8 @@ Use **Guides → Construction plane** to extend a face into empty space. **Snap 
 Switch tools to pause a **Paste & Schematics** preview. Return with the same clipboard to [resume or undo adjustments](PLAYER-GUIDE.md#adjust-a-paste). Use **Edit → Undo world edit** for a committed copy.
 
 ## Materials and previews
+
+In **Paint → Sets**, **Save selection** stores the selected variants and proportions without switching outputs. In [schematic review](PLAYER-GUIDE.md#schematics), right-click **Place** for a rebuild report.
 
 Choose **Material** for the output and **Mask** for the blocks an edit may change. In **Replace**, match the source under **From** and choose the replacement under **To**. Hold **O** to compare with the original.
 
@@ -44,3 +50,10 @@ Use **Shape & Path** for roofs, stairs, arches and roads. Choose a second block 
 Release a brush stroke to apply it or press **Esc** while dragging to discard it. Height brushes skip columns where edits would cross liquids, bedrock or block entities.
 
 [Player guide](PLAYER-GUIDE.md) · [Controls](PLAYER-GUIDE.md#everyday-controls) · [Panels and layouts](PLAYER-GUIDE.md#arrange-the-workspace)
+
+## Working around an existing build
+
+- **Inspect** can select the expected bounds of supported pinned controllers. **Isolate → Cutaway → Single layer** lets you inspect one floor without changing the selection.
+- **Path → Surface** spans two hand-drawn profiles. **Generate / Deform** presets retain expressions with adjustable integer parameters.
+- **Damp** varies a material mix near ground level. **Mask** can restrict edits to exposed tops, sides or rims and skip devices.
+- **Architecture only** removes equipment from the clipboard copy. Review the [player guide](PLAYER-GUIDE.md#schematics) before exporting or pasting.

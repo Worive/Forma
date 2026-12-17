@@ -331,7 +331,8 @@ final class RecolorGroups extends Widget {
             if (tiles.contains(x, y) && !r.excluded) {
                 int slot = RecolorBlocks.stripIndex(r.size(), tiles.width, x - tiles.x);
                 return slot < 0 ? "See all " + r.size() + " materials"
-                    : palette.blockName(r.material(RecolorBlocks.order(r, slot))) + " · Click to edit";
+                    : palette.blockName(r.material(RecolorBlocks.order(r, slot)))
+                        + (r.locked ? " · Locked · Click to view" : " · Click to edit");
             }
             StringBuilder text = new StringBuilder(r.name + " · Source blocks");
             for (int i = 0; i < Math.min(10, r.bands.size()); i++) {

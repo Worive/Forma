@@ -1,6 +1,7 @@
 package com.worive.forma.client.viewport;
 
 import com.worive.forma.client.editor.TransformFrame;
+import com.worive.forma.common.api.BuildRequest.Stack;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.Cuboid;
@@ -53,6 +54,37 @@ final class BoundsEdit {
     }
 
     record Copies(Cuboid source, BlockPos step, int count) {}
+
+    record CopyPlan(Copies copies, String problem, String hint) {
+
+        private static CopyPlan invalid(String problem) {
+            return new CopyPlan(null, problem, "");
+        }
+    }
+
+    static CopyPlan plan(Cuboid source, Cuboid preview, boolean singleBox, int requestedCopies, int height) {
+        if (source == null || preview == null || source.min.equals(preview.min) && source.max.equals(preview.max))
+            return null;
+        if (!singleBox) return CopyPlan.invalid("Select one box to duplicate or extrude");
+        Copies drag = copies(source, preview);
+        if (drag == null) return CopyPlan.invalid("Drag the center or pull one face outward");
+
+        boolean duplicate = drag.source() == source;
+        int count = duplicate ? requestedCopies : drag.count();
+        if (count < 1 || count > Stack.MAX_COPIES) {
+            return CopyPlan.invalid(
+                duplicate ? "Choose 1 to " + Stack.MAX_COPIES + " copies"
+                    : "Pull the face up to " + Stack.MAX_COPIES + " blocks");
+        }
+        if (!Stack.withinStepLimit(drag.step(), 1))
+            return CopyPlan.invalid("Duplicate within " + Stack.MAX_STEP + " blocks per axis");
+        if (!Stack.inWorld(source, height) || count > Stack.maxCopies(drag.source(), drag.step(), false, height))
+            return CopyPlan.invalid("Keep the selection and all copies inside the world");
+
+        String hint = duplicate ? count + (count == 1 ? " copy" : " copies") + " · Step " + drag.step()
+            : "Extrude " + count + (count == 1 ? " block" : " blocks");
+        return new CopyPlan(new Copies(drag.source(), drag.step(), count), "", hint);
+    }
 
     /** A translated box copies once. Pulling one face repeats only the outermost layer. */
     static Copies copies(Cuboid box, Cuboid preview) {

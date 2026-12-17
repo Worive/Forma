@@ -38,6 +38,7 @@ import com.worive.forma.common.core.Distort;
 import com.worive.forma.common.core.Expression;
 import com.worive.forma.common.core.PathCopies;
 import com.worive.forma.common.core.PathDeck;
+import com.worive.forma.common.core.PathSurface;
 import com.worive.forma.common.core.Selection;
 import com.worive.forma.common.core.SelectionShapes;
 import com.worive.forma.common.core.Shape;
@@ -73,7 +74,8 @@ public final class EditorState {
         ROAD,
         STAIRS,
         PROFILE,
-        ARRAY
+        ARRAY,
+        SURFACE
     }
 
     public enum Operation {
@@ -183,7 +185,7 @@ public final class EditorState {
 
     /** Target details available from the loaded client chunk. */
     public record Inspection(Target target, int dimension, String biome, int blockLight, int skyLight,
-        String blockEntity) {}
+        String blockEntity, Cuboid machineBounds) {}
 
     /** A detached camera position and look direction in one dimension. */
     public record CameraView(double x, double y, double z, float yaw, float pitch, boolean centered, int dimension) {}
@@ -299,6 +301,8 @@ public final class EditorState {
     public String pathProblem() {
         if (revisingShape && (copyPath() || supportedDeck())) return "Start a new path for this style";
         if (supportedDeck() && symmetry.active()) return "Turn off symmetry to add piers";
+        if (pathMode && path.surface() != null && !shapeReady()) return pathPoints.size() < path.surface()
+            .split() ? "Add pins for profile A" : "Draw B in the same direction as A";
         if (!copyPath()) return "";
         if (copyStyle == PathStyle.PROFILE && shapeReady()) {
             BlockPos start = pathPoints.get(0)
@@ -358,12 +362,29 @@ public final class EditorState {
     }
 
     public boolean maskedDeck() {
-        return pathMode && deck != null && mask() != null;
+        return pathMode && (deck != null || path.surface() != null) && mask() != null;
     }
 
     public List<PathPin> pathPoints = List.of();
 
-    private record Pins(List<PathPin> points, int focus) {}
+    private record Pins(List<PathPin> points, int focus, int split) {}
+
+    private Pins currentPins() {
+        return new Pins(
+            pathPoints,
+            focusedPin,
+            path.surface() == null ? 0
+                : path.surface()
+                    .split());
+    }
+
+    private void resizeProfile(int split) {
+        path = path.withSurface(
+            new PathSurface(
+                split,
+                path.surface()
+                    .thickness()));
+    }
 
     private final ArrayDeque<Pins> previousPins = new ArrayDeque<>();
     private final ArrayDeque<Pins> nextPins = new ArrayDeque<>();
@@ -413,11 +434,12 @@ public final class EditorState {
 
     public void navigatePins(boolean back) {
         if (!editingPins() || !(back ? canUndoPin() : canRedoPin())) return;
-        (back ? nextPins : previousPins).addLast(new Pins(pathPoints, focusedPin));
+        (back ? nextPins : previousPins).addLast(currentPins());
         restorePins((back ? previousPins : nextPins).removeLast());
     }
 
     private void restorePins(Pins snapshot) {
+        if (snapshot.split > 0 && path.surface() != null) resizeProfile(snapshot.split);
         pathPoints = snapshot.points;
         focusedPin = snapshot.focus;
         pathLimited = false;
@@ -427,7 +449,7 @@ public final class EditorState {
     }
 
     public void beginPinDrag() {
-        beforePinDrag = new Pins(pathPoints, focusedPin);
+        beforePinDrag = currentPins();
     }
 
     public void finishPinDrag(boolean cancel) {
@@ -439,7 +461,7 @@ public final class EditorState {
     }
 
     private void changePins(List<PathPin> points) {
-        Pins previous = new Pins(pathPoints, focusedPin);
+        Pins previous = currentPins();
         pathPoints = List.copyOf(points);
         if (beforePinDrag == null) rememberPins(previous);
     }
@@ -509,6 +531,48 @@ public final class EditorState {
     private BlockPos stackStart;
     private BlockPos stackEnd;
     private long stackEndRevision;
+
+    record CopyReview(long revision, Runnable restore, Handles handles) {}
+
+    private CopyReview copyReview;
+    private long stackReturnRevision = -1;
+
+    CopyReview copyReview() {
+        return copyReview;
+    }
+
+    void rememberStack(CopyReview review) {
+        copyReview = review;
+        stackReturnRevision = selection.revision();
+    }
+
+    public boolean canReturnToStack() {
+        return tool == Tool.SHAPE && editingSection() && !revisingShape && selection.revision() == stackReturnRevision;
+    }
+
+    public void beginCopyReview(Cuboid source) {
+        Cuboid active = selection.activeBox();
+        Runnable restore = active.min.equals(source.min) && active.max.equals(source.max) ? null
+            : selection.previewResize(source);
+        copyReview = new CopyReview(selection.revision(), restore, handles);
+    }
+
+    public boolean reviewingCopies() {
+        return tool == Tool.STACK && stackMode == StackMode.LINE
+            && first == null
+            && copyReview != null
+            && selection.revision() == copyReview.revision();
+    }
+
+    public Handles finishCopyReview(boolean cancel) {
+        Handles previous = copyReview == null ? handles : copyReview.handles();
+        if (cancel && reviewingCopies() && copyReview.restore() != null) copyReview.restore()
+            .run();
+        copyReview = null;
+        return previous;
+    }
+
+    public String copyDragHint = "";
     public int stackCopies = 1;
     public boolean stackBothSides;
     public boolean stackSkipAir = true;
@@ -722,6 +786,7 @@ public final class EditorState {
     public final List<MixEntry> fillMix = new ArrayList<>();
     public PatternMode patternMode = PatternMode.RANDOM;
     public int clusterScale = 6;
+    public int dampStrength = OutputPattern.DEFAULT_DAMP_STRENGTH;
     /** The gradient's pinned start and end, null until picked. */
     public BlockPos gradientFrom, gradientTo;
     public boolean gradientSpherical;
@@ -791,7 +856,8 @@ public final class EditorState {
         CLUSTERED("Clustered"),
         GRADIENT("Gradient"),
         DEPTH("Depth"),
-        WEAR("Wear");
+        WEAR("Wear"),
+        DAMP("Damp");
 
         public final String label;
 
@@ -870,6 +936,7 @@ public final class EditorState {
             return new OutputPattern(entries, patternSeed, switch (patternMode) {
                 case RANDOM -> new OutputPattern.Uniform();
                 case DEPTH -> new OutputPattern.Depth(clusterScale);
+                case DAMP -> new OutputPattern.Damp(clusterScale, dampStrength);
                 case WEAR -> new OutputPattern.Wear(clusterScale);
                 case CLUSTERED -> new OutputPattern.Clustered(clusterScale);
                 case GRADIENT -> new OutputPattern.Gradient(
@@ -969,6 +1036,7 @@ public final class EditorState {
             buildingOperation = null;
         }
         if (tool != next) {
+            if (next != Tool.STACK || tool != Tool.BOX && !canReturnToStack()) finishCopyReview(false);
             wand = null;
             if (tool == Tool.RECOLOR && recolor.task() == RecolorSession.Task.ISOLATE) {
                 recolor.restore(selection);
@@ -1094,15 +1162,18 @@ public final class EditorState {
     }
 
     public boolean shapeReady() {
-        return pathMode ? pathPoints.size() >= 2 : shapePin != null;
+        return pathMode ? pathPoints.size() >= (path.surface() == null ? 2
+            : path.surface()
+                .split() + 2)
+            : shapePin != null;
     }
 
     private void pausePath() {
         finishPinDrag(false);
-        paused = new PausedPath(new Pins(pathPoints, focusedPin), material, revisingShape, revisionAir);
+        paused = new PausedPath(currentPins(), material, revisingShape, revisionAir);
         revisingShape = false;
         revisionAir = Set.of();
-        restorePins(new Pins(List.of(), -1));
+        restorePins(new Pins(List.of(), -1, 0));
     }
 
     private void resumePath() {
@@ -1134,8 +1205,8 @@ public final class EditorState {
             return;
         }
         finishPinDrag(false);
-        Pins previous = new Pins(pathPoints, focusedPin);
-        restorePins(new Pins(List.of(), -1));
+        Pins previous = currentPins();
+        restorePins(new Pins(List.of(), -1, 0));
         rememberPins(previous);
     }
 
@@ -1152,6 +1223,8 @@ public final class EditorState {
         reopened = null;
         detached = null;
         detachBay = 0;
+        pickedBuildCell = null;
+        stackReturnRevision = -1;
         if (section != null) {
             section = null;
             sectionHighlight = null;
@@ -1181,6 +1254,22 @@ public final class EditorState {
     ShapeDraft reopened;
     Cuboid detached;
     private int detachBay;
+    BlockPos pickedBuildCell;
+
+    public int suggestedBay() {
+        int picked = bayAt(pickedBuildCell);
+        return picked == 0 ? (shapeRepeat.count() + 1) / 2 : picked;
+    }
+
+    public int bayAt(BlockPos point) {
+        if (point == null || pathMode || shapePin == null || !shapeRepeat.active()) return 0;
+        return shapeRepeat.bayAt(firstBay(), point);
+    }
+
+    private Cuboid firstBay() {
+        return section == null ? ShapeRepeat.SINGLE.bounds(shape, shapePin, shapeTurn)
+            : section.bounds(shapePin, ShapeRepeat.SINGLE);
+    }
 
     public boolean detachable() {
         return revisingShape && reopened != null
@@ -1228,11 +1317,16 @@ public final class EditorState {
         return "";
     }
 
+    public Cuboid openingBounds() {
+        int bay = shapeRepeat.opening();
+        if (bay == 0 || pathMode || shapePin == null || detached != null || !repeatPreviewProblem.isEmpty())
+            return null;
+        return shapeRepeat.bayBounds(firstBay(), bay);
+    }
+
     public Cuboid detachedBounds() {
         if (!detaching()) return detached;
-        Cuboid first = section == null ? ShapeRepeat.SINGLE.bounds(shape, shapePin, shapeTurn)
-            : section.bounds(shapePin, ShapeRepeat.SINGLE);
-        return shapeRepeat.bayBounds(first, detachBay);
+        return shapeRepeat.bayBounds(firstBay(), detachBay);
     }
 
     public BlockVariant sectionHighlight;
@@ -1446,7 +1540,10 @@ public final class EditorState {
         if (!turned.equals(pathPoints)) changePins(turned);
     }
 
+    private PathSurface lastSurface = new PathSurface(2, 1);
+
     public PathStyle pathStyle() {
+        if (path.surface() != null) return PathStyle.SURFACE;
         if (copyStyle != null) return copyStyle;
         return deck != null ? PathStyle.ROAD : path.stepped() ? PathStyle.STAIRS : PathStyle.PATH;
     }
@@ -1457,7 +1554,9 @@ public final class EditorState {
         if (deck != null) lastDeck = deck;
         copyStyle = style == PathStyle.PROFILE || style == PathStyle.ARRAY ? style : null;
         deck = style == PathStyle.ROAD ? lastDeck : null;
-        path = path.withStepped(style == PathStyle.STAIRS);
+        if (path.surface() != null) lastSurface = path.surface();
+        path = path.withStepped(style == PathStyle.STAIRS)
+            .withSurface(style == PathStyle.SURFACE ? lastSurface : null);
     }
 
     public List<BlockPath.Pin> pathGeometry() {
@@ -1472,7 +1571,7 @@ public final class EditorState {
      * limit. A cell's block is null when neither its pin nor the path has a material.
      */
     public Map<BlockPos, BlockVariant> pathCells(int worldHeight) {
-        if (deck == null || needsPathPreview()) {
+        if (deck == null && path.surface() == null || needsPathPreview()) {
             roadGeometry = null;
             return buildPathCells(worldHeight);
         }
@@ -1480,7 +1579,7 @@ public final class EditorState {
         RoadGeometry cached = roadGeometry;
         if (cached != null && cached.pins == pathPoints
             && cached.path.equals(path)
-            && cached.deck.equals(deck)
+            && Objects.equals(cached.deck, deck)
             && cached.material == material
             && cached.edge == deckEdge
             && cached.selectionRevision == revision
@@ -1513,13 +1612,14 @@ public final class EditorState {
         }
         boolean mirrored = symmetry.active();
         Map<BlockPos, BlockVariant> blocks = new LinkedHashMap<>();
-        settings.cells(pins, mirrored ? null : shapeLimit(), worldHeight, deck)
-            .forEach((cell, placed) -> {
-                Material material = placed.edge() && deckEdge != null ? deckEdge : pinMaterial(placed.pin());
-                BlockVariant full = material == null ? null : material.block();
-                StepBlocks family = !stairs || full == null ? null : StepBlocks.of(full);
-                blocks.put(cell, family == null ? full : family.step(placed, full));
-            });
+        var geometry = settings.cells(pins, mirrored ? null : shapeLimit(), worldHeight, deck);
+        if (geometry == null) return null;
+        geometry.forEach((cell, placed) -> {
+            Material material = placed.edge() && deckEdge != null ? deckEdge : pinMaterial(placed.pin());
+            BlockVariant full = material == null ? null : material.block();
+            StepBlocks family = !stairs || full == null ? null : StepBlocks.of(full);
+            blocks.put(cell, family == null ? full : family.step(placed, full));
+        });
         return mirrored ? symmetry.cells(blocks, shapeLimit(), worldHeight, Shape.MAX_BLOCKS) : blocks;
     }
 
@@ -1597,6 +1697,13 @@ public final class EditorState {
             return true;
         }
         changePins(next);
+        if (path.surface() != null && focusedPin < path.surface()
+            .split()
+            && path.surface()
+                .split() > 2)
+            resizeProfile(
+                path.surface()
+                    .split() - 1);
         focusedPin = Math.min(focusedPin, pathPoints.size() - 1);
         pathLimited = false;
         return true;
@@ -1623,6 +1730,13 @@ public final class EditorState {
     /** Split the indicated span, retaining its local material and blended radius. */
     public boolean splitPath(int index, BlockPos point, double fraction) {
         if (index <= 0 || index >= pathPoints.size() || point == null) return false;
+        if (path.surface() != null && (index == path.surface()
+            .split()
+            || index < path.surface()
+                .split()
+                && path.surface()
+                    .split() == BlockPath.MAX_POINTS - 2))
+            return false;
         PathPin start = pathPoints.get(index - 1);
         PathPin end = pathPoints.get(index);
         int from = start.radius < 0 ? path.radius() : start.radius;
@@ -1648,7 +1762,13 @@ public final class EditorState {
         if (pathLimited) return false;
         List<PathPin> next = new ArrayList<>(pathPoints);
         next.add(index, pin);
+        boolean first = path.surface() != null && index < pathPoints.size()
+            && index < path.surface()
+                .split();
         changePins(next);
+        if (first) resizeProfile(
+            path.surface()
+                .split() + 1);
         focusedPin = index;
         return true;
     }

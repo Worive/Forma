@@ -23,6 +23,22 @@ public class ShapeTest {
     private static final BlockPos POINT = new BlockPos(-16, 10, -1);
 
     @Test
+    public void pickBaysInBothDirectionsWithGaps() {
+        Cuboid first = new Cuboid(POINT, POINT.add(new BlockPos(1, 2, 3)));
+        for (Direction direction : Direction.values()) {
+            ShapeRepeat group = new ShapeRepeat(5, direction, 2);
+            for (int i = 1; i <= 5; i++) {
+                Cuboid box = group.bayBounds(first, i);
+                assertEquals(i, group.bayAt(first, box.min));
+                assertEquals(i, group.bayAt(first, box.max));
+                assertEquals(0, group.bayAt(first, box.max.add(new BlockPos(1, 0, 0))));
+                assertEquals(0, group.bayAt(first, box.min.add(new BlockPos(0, -1, 0))));
+                assertEquals(0, group.bayAt(first, box.max.add(new BlockPos(0, 0, 1))));
+            }
+        }
+    }
+
+    @Test
     public void archTrimStartsAtTheSpringAndExcludesSolidInfill() {
         for (int bays : new int[] { 1, 3 }) {
             Type type = bays == 1 ? Type.ARCH : Type.ARCADE;

@@ -21,6 +21,73 @@ public class RecolorSessionTest {
     private final Cuboid box = new Cuboid(new BlockPos(0, 0, 0), new BlockPos(3, 0, 0));
 
     @Test
+    public void lockingDuringPaletteCyclingKeepsTheCursorAndOriginalDraft() {
+        selection.commit(box, false);
+        draft.tick(selection, p -> p.x == 0 ? red : stone, BlockVariant::registry);
+        var original = RecolorLibrary.capture("Original", draft);
+        draft.set(blue);
+        draft.pick(box.min);
+        draft.set(stone);
+        var first = RecolorLibrary.capture("First", draft);
+        draft.set(blue);
+        var expected = draft.request(selection, null);
+        draft.pick(box.max);
+        draft.set(red);
+        java.util.function.Function<BlockVariant, Material> resolve = b -> new Material(
+            "x",
+            b.registry(),
+            b.metadata(),
+            null);
+
+        draft.audition(first, resolve);
+        draft.toggleLock();
+        assertSame(first, draft.currentPalette());
+        draft.audition(original, resolve);
+        assertEquals(
+            blue,
+            draft.active()
+                .output());
+        draft.restoreDraft();
+        assertEquals(expected, draft.request(selection, null));
+        assertTrue(draft.active().locked);
+    }
+
+    @Test
+    public void lockedPatternSurvivesHoverReplacementResetAndSingleStepPaletteUndo() {
+        selection.commit(box, false);
+        draft.tick(selection, p -> p.x == 0 ? red : stone, BlockVariant::registry);
+        draft.pick(box.min);
+        draft.set(stone);
+        var palette = RecolorLibrary.capture("Stone", draft);
+        draft.set(blue);
+        draft.pick(box.max);
+        draft.set(red);
+        draft.append(blue);
+        var pattern = draft.active()
+            .pattern();
+        var expected = draft.request(selection, null);
+        var candidate = new Material("Stone", stone.registry(), stone.metadata(), null);
+        draft.request(selection, candidate);
+        draft.toggleLock();
+        draft.set(stone);
+        draft.append(stone);
+        assertEquals(expected, draft.request(selection, candidate));
+        draft.audition(palette, b -> new Material("x", b.registry(), b.metadata(), null));
+        assertNotEquals(expected, draft.request(selection, null));
+        draft.navigateColor(true);
+        assertEquals(expected, draft.request(selection, null));
+        draft.reset();
+        assertSame(
+            pattern,
+            draft.active()
+                .pattern());
+        assertEquals(draft.request(selection, null), draft.request(selection, candidate));
+        draft.toggleLock();
+        draft.reset();
+        assertNull(draft.request(selection, null));
+    }
+
+    @Test
     public void colorUndoRestoresAllResetGroupsAndKeepsSubsequentChangesIndependent() {
         selection.commit(box, false);
         draft.tick(selection, p -> p.x == 0 ? stone : red, BlockVariant::registry);

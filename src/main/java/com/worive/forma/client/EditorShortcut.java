@@ -29,6 +29,7 @@ enum EditorShortcut {
     PAN("Pan view", mouse(1), EditorShortcut.CTRL),
     ZOOM("Zoom view", EditorShortcut.WHEEL, EditorShortcut.CTRL),
     FRAME("Frame selection", Keyboard.KEY_F),
+    FRAME_BLOCK("Frame block under cursor", Keyboard.KEY_F, EditorShortcut.SHIFT),
     FOCUS("Focus mode", Keyboard.KEY_F4),
     JUMP_TO(Navigation.Move.JUMP),
     THRU(Navigation.Move.THRU),
@@ -92,6 +93,7 @@ enum EditorShortcut {
     ORIGINAL("Hold to view original", Keyboard.KEY_O),
     HOLD_DIFFERENCES("Hold for preview differences", Keyboard.KEY_I),
     TOGGLE_DIFFERENCES("Toggle preview differences", Keyboard.KEY_I, EditorShortcut.CTRL),
+    EDIT_BUILD("Edit saved build under cursor", Keyboard.KEY_G),
     CYCLE("Cycle aimed block metadata", new Chord(Keyboard.KEY_NONE, 0)),
     DELETE_PIN("Remove focused path or measure pin", Keyboard.KEY_DELETE),
     CONFIRM("Apply or place", new Chord(Keyboard.KEY_RETURN, 0), new Chord(Keyboard.KEY_NUMPADENTER, 0)),
@@ -506,7 +508,7 @@ enum EditorShortcut {
         if (box && state.handles != EditorState.Handles.ROTATE
             && state.selection.parts()
                 .size() == 1) {
-            hints.add(new Shortcut("Shift on release", resizing ? "Extrude face" : "Duplicate box"));
+            hints.add(new Shortcut("LShift + drag", resizing ? "Extrude face" : "Duplicate box"));
         }
         if (shape || tool == Tool.MOVE && state.selection.count() > 0) {
             hints.add(PIVOT.hint(toggleKey, "Pivot"));
@@ -515,6 +517,7 @@ enum EditorShortcut {
         switch (tool) {
             case BOX -> {
                 hints.add(TARGET.hint(toggleKey, "Set corner"));
+                hints.add(EDIT_BUILD.hint(toggleKey, "Edit saved build"));
                 hints.add(EXTEND.hint(toggleKey, "Extend box"));
                 hints.add(PICK.hint(toggleKey, PICK.label));
             }
@@ -542,7 +545,16 @@ enum EditorShortcut {
                 hints.add(PICK.hint(toggleKey, PICK.label));
             }
             case SHAPE -> {
-                if (state.pathMode) hints.add(TARGET.hint(toggleKey, "Add pin"));
+                if (state.detaching()) {
+                    hints.add(TARGET.hint(toggleKey, "Pick bay"));
+                    hints.add(CONFIRM.hint(toggleKey, "Detach bay"));
+                    hints.add(CANCEL.hint(toggleKey, "Cancel"));
+                    break;
+                }
+                if (!state.shapePinned()) hints.add(EDIT_BUILD.hint(toggleKey, "Edit saved build"));
+                if (state.revisingShape && state.openingBounds() != null)
+                    hints.add(TARGET.hint(toggleKey, "Move opening"));
+                else if (state.pathMode) hints.add(TARGET.hint(toggleKey, "Add pin"));
                 else if (!state.shapeReady()) {
                     hints.add(TARGET.hint(toggleKey, "Pin shape"));
                     hints.add(PICK.hint(toggleKey, PICK.label));
@@ -590,6 +602,10 @@ enum EditorShortcut {
             }
             case STACK -> {
                 if (builds.canStack()) hints.add(CONFIRM.hint(toggleKey, "Stack"));
+                if (state.reviewingCopies()) {
+                    hints.add(SCROLL_MOVE.hint(toggleKey, "Copies"));
+                    hints.add(CANCEL.hint(toggleKey, "Cancel"));
+                }
                 if (state.stackAround()) {
                     hints.add(TARGET.hint(toggleKey, "Pin axis"));
                     if (state.stackPivot != null) hints.add(CANCEL.hint(toggleKey, "Unpin"));

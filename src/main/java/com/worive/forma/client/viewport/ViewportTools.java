@@ -138,47 +138,56 @@ public final class ViewportTools {
             state.gradientPicking = 0;
         } else if (!placing && state.tool == Tool.RECOLOR) {
             state.recolor.pick(scene.pick(x, y));
-        } else if (placing || state.tool == Tool.SHAPE) {
-            BlockPos point = constructionPoint(x, y);
-            if (point != null) {
-                if (placing) {
-                    boolean stamp = state.stamping();
-                    if (stamp && !builds.canPaste()) return;
-                    state.pasteHistory.move(anchorAt(point));
-                    if (stamp && scene.clearForStamp(builds.clipboard(), state.pasteAnchor)) paste(true);
-                } else if (state.pathMode) state.addPathPoint(point);
-                else if (!state.detaching()) state.shapePin = point;
-            }
-        } else if (state.tool == Tool.INSPECT && state.measuring) {
-            state.addMeasurePin(constructionPoint(x, y));
-            transform.resetPivot();
-        } else if (state.tool == Tool.MOVE && guided()) {
-            transform.moveTo(constructionPoint(x, y));
-        } else if (state.tool == Tool.STACK && !state.stackAround()) {
-            state.distributeTo(constructionPoint(x, y));
-        } else if (state.tool == Tool.STACK) {
-            BlockPos point = constructionPoint(x, y);
-            if (point != null) {
-                state.stackPivot = point;
+        } else if (!placing && state.tool == Tool.SHAPE
+            && (state.detaching() || state.revisingShape && state.openingBounds() != null)) {
+                int bay = state.bayAt(scene.pick(x, y));
+                if (bay == 0) return;
+                if (state.detaching()) state.detachBay(bay);
+                else state.shapeRepeat = state.shapeRepeat.withOpening(bay);
+            } else if (placing || state.tool == Tool.SHAPE) {
+                BlockPos point = constructionPoint(x, y);
+                if (point != null) {
+                    if (placing) {
+                        boolean stamp = state.stamping();
+                        if (stamp && !builds.canPaste()) return;
+                        state.pasteHistory.move(anchorAt(point));
+                        if (stamp && scene.clearForStamp(builds.clipboard(), state.pasteAnchor)) paste(true);
+                    } else if (state.pathMode) state.addPathPoint(point);
+                    else if (!state.detaching()) state.shapePin = point;
+                }
+            } else if (state.tool == Tool.INSPECT && state.measuring) {
+                state.addMeasurePin(constructionPoint(x, y));
                 transform.resetPivot();
-            }
-        } else if (state.tool == Tool.INSPECT || state.tool == Tool.ERASE && state.eraseMode != Erase.Mode.REGION
-            || state.tool == Tool.CLEANUP && state.cleanupRadiusMode
-            || state.tool == Tool.BIOME && !state.regenerate && state.biomeTarget == EditorState.BiomeTarget.COLUMN) {
-                BlockPos point = scene.pick(x, y);
-                if (point != null) state.editPin = point;
-            } else if (state.tool == Tool.FLOOD || state.tool == Tool.SURFACE) {
-                // Picking passes through liquid, so the liquid tool pins the cell in front of the clicked face.
-                BlockPos point = state.tool == Tool.FLOOD && state.floodMode == Flood.Mode.MATCHING ? scene.pick(x, y)
-                    : scene.pickPlacement(x, y);
-                if (point != null) state.editPin = point;
-            } else if (state.tool == Tool.BOX && state.selectCorner(constructionPoint(x, y))) {
-                transform.resetPivot();
-            } else if (state.tool == Tool.POLYGON) {
-                state.addPolygonPoint(constructionPoint(x, y), builds.worldHeight());
-            } else if (state.tool == Tool.SHAPE_SELECT) {
-                state.pickSolid(scene.pick(x, y), builds.worldHeight());
-            }
+            } else if (state.tool == Tool.MOVE && guided()) {
+                transform.moveTo(constructionPoint(x, y));
+            } else if (state.tool == Tool.STACK && !state.stackAround()) {
+                state.distributeTo(constructionPoint(x, y));
+            } else if (state.tool == Tool.STACK) {
+                BlockPos point = constructionPoint(x, y);
+                if (point != null) {
+                    state.stackPivot = point;
+                    transform.resetPivot();
+                }
+            } else if (state.tool == Tool.INSPECT || state.tool == Tool.ERASE && state.eraseMode != Erase.Mode.REGION
+                || state.tool == Tool.CLEANUP && state.cleanupRadiusMode
+                || state.tool == Tool.BIOME && !state.regenerate
+                    && state.biomeTarget == EditorState.BiomeTarget.COLUMN) {
+                        BlockPos point = scene.pick(x, y);
+                        if (point != null) state.editPin = point;
+                    } else
+                if (state.tool == Tool.FLOOD || state.tool == Tool.SURFACE) {
+                    // Picking passes through liquid, so the liquid tool pins the cell in front of the clicked face.
+                    BlockPos point = state.tool == Tool.FLOOD && state.floodMode == Flood.Mode.MATCHING
+                        ? scene.pick(x, y)
+                        : scene.pickPlacement(x, y);
+                    if (point != null) state.editPin = point;
+                } else if (state.tool == Tool.BOX && state.selectCorner(constructionPoint(x, y))) {
+                    transform.resetPivot();
+                } else if (state.tool == Tool.POLYGON) {
+                    state.addPolygonPoint(constructionPoint(x, y), builds.worldHeight());
+                } else if (state.tool == Tool.SHAPE_SELECT) {
+                    state.pickSolid(scene.pick(x, y), builds.worldHeight());
+                }
     }
 
     public boolean wandReady() {
@@ -314,7 +323,7 @@ public final class ViewportTools {
     }
 
     public void drawFeedback(MovingObjectPosition hit, int x, int y, boolean over, boolean popupOpen,
-        Material candidate, boolean previewingTrim, BuildSection section) {
+        Material candidate, boolean previewingTrim, BuildSection section, boolean shift) {
         if (state.wand != null) state.wand.refresh(state.selection);
         boolean guided = guided();
         state.guides.hover = over && guided ? aim(hit, x, y) : null;
@@ -381,10 +390,13 @@ public final class ViewportTools {
         }
         scene.inspectTarget(edit, candidate != null, builds.resultSerial());
         scene.scatterSources = builds.scatterSources();
+        Cuboid resized = popupOpen ? null : transform.selectionPreview(x, y);
+        BoundsEdit.Copies copies = transform.previewCopies(resized, shift);
         scene.drawOverlays(
             anchor == null ? null : builds.clipboard(),
             anchor,
-            popupOpen ? null : transform.selectionPreview(x, y),
+            copies == null ? resized : null,
+            copies,
             transform.moveOffset(x, y),
             transform.stackPreview(x, y),
             transform.stackPivot() == null ? null : popupOpen ? state.stackPivot : transform.pinPreview(x, y),
