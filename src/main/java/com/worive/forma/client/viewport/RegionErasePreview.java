@@ -46,6 +46,21 @@ final class RegionErasePreview {
     private BlockMask mask;
     private long count;
     private BlockPos missing;
+    private Section partial;
+    private final BitSet pending = new BitSet(4096);
+    private int cursor;
+
+    static int horizontalReach(BlockMask mask) {
+        if (mask == null) return 0;
+        if (mask.proximity() != null) return mask.proximity()
+            .radius();
+        return mask.slope() == BlockMask.Slope.ANY ? 0 : 1;
+    }
+
+    static int verticalReach(BlockMask mask) {
+        // Slope can read two below the ground when the target itself is one above it.
+        return mask != null && mask.slope() != BlockMask.Slope.ANY ? 3 : Math.max(1, horizontalReach(mask));
+    }
 
     String update(World source, long selectionRevision, List<Cuboid> boxes, BlockVariant variant, BlockMask rules) {
         if (world != source || revision != selectionRevision
@@ -73,8 +88,12 @@ final class RegionErasePreview {
         // Resolve all neighbors before compiling any faces. Never publish a prefix of the selection.
         long deadline = System.nanoTime() + 4_000_000L;
         while (!scans.isEmpty() || !meshes.isEmpty()) {
-            if (!scans.isEmpty()) scan(take(scans));
-            else compile(take(meshes));
+            if (!scans.isEmpty()) {
+                Section section = partial == null ? scans.iterator()
+                    .next() : partial;
+                if (!scan(section, deadline)) break;
+                scans.remove(section);
+            } else compile(take(meshes));
             if (System.nanoTime() >= deadline) break;
         }
         if (!scans.isEmpty()) return "Scanning erase region · " + progress(scans) + "%";
@@ -100,6 +119,17 @@ final class RegionErasePreview {
 
     private void index(List<Cuboid> boxes) {
         for (Cuboid box : boxes) {
+            int reach = horizontalReach(mask);
+            if (reach > 0) {
+                for (int x = (box.min.x - reach) & ~15; x <= box.max.x + reach; x += 16)
+                    for (int z = (box.min.z - reach) & ~15; z <= box.max.z + reach; z += 16) {
+                        BlockPos neighbor = new BlockPos(x, 0, z);
+                        if (columns.add(neighbor) && !loaded(neighbor)) {
+                            missing = neighbor;
+                            return;
+                        }
+                    }
+            }
             for (int x = box.min.x & ~15; x <= box.max.x; x += 16) {
                 for (int z = box.min.z & ~15; z <= box.max.z; z += 16) {
                     BlockPos column = new BlockPos(x, 0, z);
@@ -120,36 +150,54 @@ final class RegionErasePreview {
     void changed(int x0, int y0, int z0, int x1, int y1, int z1) {
         if (world == null || missing != null) return;
         // Surface and neighbor masks read adjacent blocks. A roof can affect the entire column below it.
-        int bottom = mask != null && mask.sky() ? 0 : y0 - 1;
-        for (int x = (x0 - 1) & ~15; x <= x1 + 1; x += 16) for (int z = (z0 - 1) & ~15; z <= z1 + 1; z += 16)
-            for (int y = Math.max(0, bottom) & ~15; y <= Math.min(y1 + 1, world.getHeight() - 1); y += 16) {
+        int h = Math.max(1, horizontalReach(mask)), v = verticalReach(mask);
+        int bottom = mask != null && mask.sky() ? 0 : y0 - v;
+        for (int x = (x0 - h) & ~15; x <= x1 + h; x += 16) for (int z = (z0 - h) & ~15; z <= z1 + h; z += 16)
+            for (int y = Math.max(0, bottom) & ~15; y <= Math.min(y1 + v, world.getHeight() - 1); y += 16) {
                 Section section = sections.get(new BlockPos(x, y, z));
-                if (section != null) scans.add(section);
+                if (section != null) {
+                    if (section == partial) partial = null;
+                    scans.add(section);
+                }
             }
     }
 
-    private void scan(Section section) {
+    private boolean scan(Section section, long deadline) {
         BlockPos p = section.origin;
-        BitSet next = new BitSet(4096);
-        for (int i = section.mask.nextSetBit(0); i >= 0; i = section.mask.nextSetBit(i + 1)) {
+        if (partial == null) {
+            pending.clear();
+            cursor = 0;
+        }
+        int batch = 0;
+        for (int i = section.mask.nextSetBit(cursor); i >= 0; i = section.mask.nextSetBit(i + 1)) {
+            if (++batch > 32) {
+                if (System.nanoTime() >= deadline) {
+                    partial = section;
+                    cursor = i;
+                    return false;
+                }
+                batch = 1;
+            }
             int x = p.x + (i & 15), y = p.y + (i >> 8), z = p.z + (i >> 4 & 15);
             Block block = world.getBlock(x, y, z);
             if (block == Blocks.air) continue;
             if (filter != null && (!filter.registry()
                 .equals(Block.blockRegistry.getNameForObject(block))
                 || filter.metadata() != world.getBlockMetadata(x, y, z))) continue;
-            if (mask == null || WorldMask.allows(world, mask, new BlockPos(x, y, z))) next.set(i);
+            if (mask == null || WorldMask.allows(world, mask, new BlockPos(x, y, z))) pending.set(i);
         }
-        if (next.equals(section.removed)) return;
-        count += next.cardinality() - section.removed.cardinality();
+        partial = null;
+        if (pending.equals(section.removed)) return true;
+        count += pending.cardinality() - section.removed.cardinality();
         section.removed.clear();
-        section.removed.or(next);
+        section.removed.or(pending);
         meshes.add(section);
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             Section adjacent = sections
                 .get(new BlockPos(p.x + side.offsetX * 16, p.y + side.offsetY * 16, p.z + side.offsetZ * 16));
             if (adjacent != null) meshes.add(adjacent);
         }
+        return true;
     }
 
     private boolean removed(Section current, int x, int y, int z) {
@@ -203,6 +251,7 @@ final class RegionErasePreview {
         if (world == null) return;
         for (Section section : sections.values()) if (section.list != 0) GL11.glDeleteLists(section.list, 1);
         sections.clear();
+        partial = null;
         scans.clear();
         meshes.clear();
         columns.clear();

@@ -831,6 +831,42 @@ public final class BuildEditTests {
     }
 
     @GameTest(timeoutTicks = 300)
+    public static void terrainMaskPreservesBuildBuffer(GameTestHelper helper) {
+        Edits edits = new Edits(helper);
+        edits.setBox(0, 1, 0, 4, 1, 4, Blocks.stone);
+        helper.setBlock(0, 1, 2, Blocks.stonebrick);
+        helper.setBlock(3, 2, 3, Blocks.stone);
+        var brick = new BlockMask.Entry(new BlockVariant("minecraft:stonebrick", 0), true);
+        BlockMask mask = new BlockMask(
+            false,
+            List.of(),
+            false,
+            true,
+            false,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            List.of(),
+            false,
+            false,
+            BlockMask.Face.ANY,
+            false,
+            BlockMask.Slope.FLAT,
+            new BlockMask.Proximity(List.of(brick), 1, true));
+        for (int x = 1; x <= 3; x++) {
+            BlockPos pos = edits.pos(x, 1, 2);
+            helper.assertTrue(WorldMask.allows(edits.world, mask, pos) == (x == 2), "Wrong terrain preview at " + pos);
+        }
+        edits.start(new BuildRequest.Masked(new BuildRequest.Fill(List.of(edits.box(1, 1, 2, 3, 1, 2)), GLASS), mask));
+        edits.finishNow();
+        helper.assertBlockPresent(Blocks.stone, 1, 1, 2);
+        helper.assertBlockPresent(Blocks.glass, 2, 1, 2);
+        helper.assertBlockPresent(Blocks.stone, 3, 1, 2);
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 300)
     public static void maskedFillSkipsUnmatchedBlocks(GameTestHelper helper) {
         Edits edits = new Edits(helper);
         for (int x = 0; x < CELL; x++) helper.setBlock(x, 1, 0, x % 2 == 0 ? Blocks.stone : Blocks.air);

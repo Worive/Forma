@@ -2704,6 +2704,24 @@ public final class WorkspaceTests {
                 String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
                 if (!status.equals("24 blocks in preview")) throw new AssertionError(status);
             })
+            .client("protect a two-block buffer around gold", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                state.selection.commit(local, false);
+                state.globalMask.nearby
+                    .add(new EditorState.MatchEntry(new Material("Gold", "minecraft:gold_block", 0, null)));
+                state.globalMask.radius = 2;
+                state.globalMask.avoid = true;
+            })
+            .awaitClient("erase leaves the protected circle intact", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("12 blocks in preview")) throw new AssertionError(status);
+            })
+            .capture("erase-buffer")
+            .server("remove the buffer marker", () -> helper.setBlock(2, 0, 2, Blocks.stone))
+            .awaitClient("buffer updates after the marker is removed", c -> {
+                String status = state(c.screen(EditorScreen.class)).targetPreviewStatus;
+                if (!status.equals("25 blocks in preview")) throw new AssertionError(status);
+            })
             .client("include an unloaded chunk", c -> {
                 EditorState state = state(c.screen(EditorScreen.class));
                 state.eraseMatch = false;
@@ -5120,6 +5138,8 @@ public final class WorkspaceTests {
             })
             .click(FormaUi.widget("open mask", w -> "Expand Mask".equals(w.tooltip(0, 0))))
             .capture("pattern-blocks")
+            .click(FormaUi.label("Any slope"))
+            .capture("terrain-mask")
             .client("restore the sampled wool mix", c -> {
                 EditorState state = state((EditorScreen) c.screen());
                 state.fillMix.get(0).material = new Material("White wool", "minecraft:wool", 0, null);

@@ -164,13 +164,23 @@ public final class EditCodec {
                 }
                 case BuildRequest.Masked value -> {
                     BlockMask mask = value.mask();
-                    boolean extended = mask != null && (mask.skipDevices() || mask.face() != BlockMask.Face.ANY);
-                    out.writeByte(extended ? 52 : mask != null && mask.anyNeighbor() ? 46 : 16);
+                    boolean terrain = mask.slope() != BlockMask.Slope.ANY || mask.proximity() != null;
+                    boolean extended = terrain || mask.skipDevices() || mask.face() != BlockMask.Face.ANY;
+                    out.writeByte(terrain ? 53 : extended ? 52 : mask.anyNeighbor() ? 46 : 16);
                     request(value.edit());
                     if (extended) {
                         out.writeBoolean(mask.anyNeighbor());
                         out.writeByte(mask.face().ordinal());
                         out.writeBoolean(mask.skipDevices());
+                    }
+                    if (terrain) {
+                        ordinal(mask.slope());
+                        BlockMask.Proximity proximity = mask.proximity();
+                        out.writeByte(proximity == null ? 0 : proximity.radius());
+                        if (proximity != null) {
+                            out.writeBoolean(proximity.avoid());
+                            list(proximity.entries(), this::maskEntry);
+                        }
                     }
                     mask(mask);
                 }
@@ -637,10 +647,7 @@ public final class EditCodec {
                         in.readBoolean(),
                         ordinal(Terrain.Intent.values()));
                     case 15 -> new BuildRequest.SettleAfter(request());
-                    case 16, 46 -> new BuildRequest.Masked(request(), mask(tag == 46, BlockMask.Face.ANY, false));
-                    case 52 -> new BuildRequest.Masked(
-                        request(),
-                        mask(in.readBoolean(), ordinal(BlockMask.Face.values()), in.readBoolean()));
+                    case 16, 46, 52, 53 -> new BuildRequest.Masked(request(), mask(tag));
                     case 17 -> new BuildRequest.Copy(list(this::box));
                     case 18 -> new BuildRequest.Hollow(list(this::box), in.readInt(), material());
                     case 19, 47 -> new BuildRequest.Paste(
@@ -747,7 +754,25 @@ public final class EditCodec {
             return new BlockMask.Entry(variant(), in.readBoolean());
         }
 
-        private BlockMask mask(boolean anyNeighbor, BlockMask.Face face, boolean skipDevices) throws IOException {
+        private BlockMask mask(int tag) throws IOException {
+            boolean extended = tag == 52 || tag == 53;
+            boolean anyNeighbor = extended ? in.readBoolean() : tag == 46;
+            BlockMask.Face face = extended ? ordinal(BlockMask.Face.values()) : BlockMask.Face.ANY;
+            boolean skipDevices = extended && in.readBoolean();
+            BlockMask.Slope slope = tag == 53 ? ordinal(BlockMask.Slope.values()) : BlockMask.Slope.ANY;
+            BlockMask.Proximity proximity = null;
+            if (tag == 53) {
+                int radius = in.readUnsignedByte();
+                if (radius > BlockMask.Proximity.MAX_RADIUS) throw new IOException("Invalid proximity radius");
+                if (radius > 0) {
+                    boolean avoid = in.readBoolean();
+                    List<BlockMask.Entry> entries = list(this::maskEntry);
+                    if (entries.isEmpty() || entries.stream()
+                        .anyMatch(e -> e == null || e.block() == null))
+                        throw new IOException("Invalid proximity blocks");
+                    proximity = new BlockMask.Proximity(entries, radius, avoid);
+                }
+            }
             if (!in.readBoolean()) return null;
             return new BlockMask(
                 in.readBoolean(),
@@ -763,7 +788,9 @@ public final class EditCodec {
                 in.readBoolean(),
                 anyNeighbor,
                 face,
-                skipDevices);
+                skipDevices,
+                slope,
+                proximity);
         }
 
         private Scatter.Settings scatter() throws IOException {

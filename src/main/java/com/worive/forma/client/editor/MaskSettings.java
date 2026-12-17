@@ -16,6 +16,10 @@ public final class MaskSettings {
     public boolean surface;
     public BlockMask.Face face = BlockMask.Face.ANY;
     public boolean skipDevices;
+    public BlockMask.Slope slope = BlockMask.Slope.ANY;
+    public final List<MatchEntry> nearby = new ArrayList<>();
+    public int radius = 2;
+    public boolean avoid = true;
     public boolean sky;
     public boolean anyNeighbor;
     public Integer minY;
@@ -32,6 +36,8 @@ public final class MaskSettings {
         return !blocks.isEmpty() || air
             || solid
             || face != BlockMask.Face.ANY
+            || slope != BlockMask.Slope.ANY
+            || !nearby.isEmpty()
             || skipDevices
             || surface
             || sky
@@ -52,6 +58,10 @@ public final class MaskSettings {
         above.clear();
         below.clear();
         touching.clear();
+        nearby.clear();
+        radius = 2;
+        avoid = true;
+        slope = BlockMask.Slope.ANY;
         except = air = solid = surface = sky = anyNeighbor = false;
         face = BlockMask.Face.ANY;
         skipDevices = false;
@@ -75,7 +85,9 @@ public final class MaskSettings {
             sky,
             anyNeighbor && combinesNeighbors(),
             face,
-            skipDevices);
+            skipDevices,
+            slope,
+            nearby.isEmpty() ? null : new BlockMask.Proximity(MatchEntry.entries(nearby), radius, avoid));
     }
 
     /** A short summary, such as "Only Stone +1 · Below Grass · Y 10–64", or "" when inactive. */
@@ -91,6 +103,8 @@ public final class MaskSettings {
         neighbor(neighbors, "Below ", below);
         neighbor(neighbors, "Touching ", touching);
         if (!neighbors.isEmpty()) rules.add(String.join(anyNeighbor ? " or " : " · ", neighbors));
+        if (slope != BlockMask.Slope.ANY) rules.add(slope.label);
+        neighbor(rules, (avoid ? "Avoid " : "Near ") + "(" + radius + ") ", nearby);
         if (skipDevices) rules.add("Skip devices");
         if (face != BlockMask.Face.ANY) rules.add(face.label);
         else if (surface) rules.add("Surface");

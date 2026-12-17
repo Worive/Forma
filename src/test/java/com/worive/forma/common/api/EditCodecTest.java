@@ -174,6 +174,38 @@ public class EditCodecTest {
     }
 
     @Test
+    public void terrainMasksKeepIndependentRulesAndRejectOversizedRadii() throws IOException {
+        var brick = new BlockMask.Entry(new BlockVariant("minecraft:stonebrick", 2), true);
+        for (int radius : new int[] { 0, 1, 3 }) {
+            var proximity = radius == 0 ? null : new BlockMask.Proximity(List.of(brick), radius, radius == 3);
+            var mask = new BlockMask(
+                true,
+                List.of(brick),
+                false,
+                false,
+                true,
+                10,
+                70,
+                List.of(brick),
+                List.of(),
+                List.of(brick),
+                true,
+                true,
+                BlockMask.Face.TOP,
+                true,
+                BlockMask.Slope.STEP,
+                proximity);
+            var request = new BuildRequest.Masked(new BuildRequest.Settle(List.of()), mask);
+            assertEquals(53, input(request).readUnsignedByte());
+            assertEquals(request, new EditCodec.Reader(input(request)).request());
+        }
+        // Terrain wrapper, empty Settle, neighbor mode, face, skip devices, slope, radius.
+        byte[] invalid = { 53, 11, 0, 0, 0, 0, 0, 0, 0, 0, -1 };
+        var reader = new EditCodec.Reader(new DataInputStream(new ByteArrayInputStream(invalid)));
+        org.junit.Assert.assertThrows(IOException.class, reader::request);
+    }
+
+    @Test
     public void mixedVegetationAndReferenceHeightBrushesRoundTrip() throws IOException {
         BlockPos at = new BlockPos(-5, 64, 3);
         for (var plant : List.of(BuildRequest.Vegetation.Plant.MEADOW, BuildRequest.Vegetation.Plant.WOODS)) {

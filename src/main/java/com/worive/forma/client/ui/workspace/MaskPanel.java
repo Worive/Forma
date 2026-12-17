@@ -36,7 +36,8 @@ final class MaskPanel extends Widget {
     private final Button solid;
     private final Button surface;
     private final Button sky;
-    private final Button face, devices;
+    private final Button face, devices, slope, proximity, radius;
+    private final BlockChips nearby;
     private final Button anyNeighbor;
     private final TextField minY;
     private final TextField maxY;
@@ -77,6 +78,14 @@ final class MaskPanel extends Widget {
         face.help = "Cycle solid surfaces beside air or liquid · Top, Sides or Rim (both). Any face clears this rule.";
         devices = toggle("Skip devices", () -> mask.skipDevices = !mask.skipDevices, () -> mask.skipDevices);
         devices.help = "Skip destination blocks that declare block entities, including chests and GT machines.";
+        slope = add(new Button("", null, () -> {
+            BlockMask.Slope[] choices = BlockMask.Slope.values();
+            mask.slope = choices[(mask.slope.ordinal() + 1) % choices.length];
+        }));
+        slope.centerLabel = true;
+        slope.label = () -> mask.slope == BlockMask.Slope.ANY ? mask.slope.label : "Slope · " + mask.slope.label;
+        slope.active = () -> mask.slope != BlockMask.Slope.ANY;
+        slope.help = "Ground or the cell above it · Largest step to four sides · Flat, One step or Steep (2+)";
         surface.enabled = () -> mask.face == BlockMask.Face.ANY;
         surface.disabledHelp = () -> "Choose Any face to edit the general Surface rule";
         anyNeighbor = toggle(
@@ -95,6 +104,16 @@ final class MaskPanel extends Widget {
                     i == 0 ? "Match a destination block" : "Match a neighboring block",
                     () -> {}));
         }
+        proximity = add(new Button("", null, () -> mask.avoid = !mask.avoid));
+        proximity.centerLabel = true;
+        proximity.label = () -> mask.avoid ? "Avoid" : "Near";
+        proximity.active = () -> !mask.nearby.isEmpty();
+        proximity.help = "Avoid protects listed blocks and their surroundings · Near edits only within that distance";
+        radius = add(new Button("", null, () -> mask.radius = mask.radius % BlockMask.Proximity.MAX_RADIUS + 1));
+        radius.centerLabel = true;
+        radius.label = () -> "Radius " + mask.radius;
+        radius.help = "Cycle distance in blocks · Includes the destination and all directions";
+        nearby = add(new BlockChips(mask.nearby, palette, "Match a block within the radius", () -> {}));
         clear = add(new Button("Clear mask", null, () -> {
             mask.clear();
             minY.set("");
@@ -144,9 +163,9 @@ final class MaskPanel extends Widget {
 
     int contentHeight() {
         int height = (state.maskTool()
-            .masked() ? 32 : 0) + statusHeight() + 5 * 28 + 6 + 6 + 25;
+            .masked() ? 32 : 0) + statusHeight() + 6 * 28 + 6 + 6 + 25;
         for (int i = 0; i < chips.length; i++) height += (i == 0 ? 0 : HEADING) + chips[i].contentHeight() + 6;
-        return height + (mask.combinesNeighbors() ? 28 : 0);
+        return height + (mask.combinesNeighbors() ? 28 : 0) + HEADING + 28 + nearby.contentHeight() + 6;
     }
 
     void layout(Rect area) {
@@ -170,7 +189,8 @@ final class MaskPanel extends Widget {
         sky.bounds = new Rect(x + half + 4, y + 28, w - half - 4, 24);
         face.bounds = new Rect(x, y + 56, half, 24);
         devices.bounds = new Rect(x + half + 4, y + 56, w - half - 4, 24);
-        y += 90;
+        slope.bounds = new Rect(x, y + 84, w, 24);
+        y += 4 * 28 + 6;
         anyNeighbor.visible = mask.combinesNeighbors();
         anyNeighbor.bounds = new Rect(x, y, w, 24);
         if (anyNeighbor.visible) y += 28;
@@ -179,6 +199,12 @@ final class MaskPanel extends Widget {
             chips[i].layout(new Rect(x, y, w, chips[i].contentHeight()));
             y += chips[i].contentHeight() + 6;
         }
+        y += HEADING;
+        proximity.bounds = new Rect(x, y, half, 24);
+        radius.bounds = new Rect(x + half + 4, y, w - half - 4, 24);
+        y += 28;
+        nearby.layout(new Rect(x, y, w, nearby.contentHeight()));
+        y += nearby.contentHeight() + 6;
         clear.bounds = new Rect(x, y, w, 25);
     }
 
@@ -189,6 +215,12 @@ final class MaskPanel extends Widget {
             inverted ? "Min Y exceeds max Y" : "Limits which existing blocks edits change",
             new Rect(bounds.x, bounds.y, bounds.width, STATUS - 4),
             inverted ? Theme.INVALID : Theme.MUTED,
+            Face.SMALL,
+            Align.LEFT);
+        paint.label(
+            "Nearby blocks",
+            new Rect(bounds.x, proximity.bounds.y - HEADING, bounds.width, HEADING - 2),
+            Theme.MUTED,
             Face.SMALL,
             Align.LEFT);
         for (int i = 1; i < chips.length; i++) {

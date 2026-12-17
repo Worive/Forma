@@ -97,6 +97,7 @@ final class TargetPreview {
     boolean limited;
     boolean unloaded;
     private boolean uncertain;
+    private final Runnable missingMaskColumn = () -> unloaded = true;
     private final World world;
     private final PaintSurface surface;
     private final BlockMask mask;
@@ -166,7 +167,7 @@ final class TargetPreview {
                     for (BlockPos pos : row.positions()) {
                         if (atLimit()) return;
                         if (row.parts()) {
-                            if (read(pos) != null && (mask == null || WorldMask.allows(world, mask, pos)))
+                            if (read(pos) != null && (mask == null || WorldMask.allows(world, mask, pos, missingMaskColumn)))
                                 substitutions.computeIfAbsent(pos, p -> new LinkedHashMap<>()).put(from, to);
                             continue;
                         }
@@ -517,7 +518,7 @@ final class TargetPreview {
                 || !mask.touching()
                     .isEmpty()))
             uncertain = missingNeighbor(pos);
-        if (mask != null && !WorldMask.allows(world, mask, pos)) {
+        if (mask != null && !WorldMask.allows(world, mask, pos, missingMaskColumn)) {
             masked++;
             return;
         }

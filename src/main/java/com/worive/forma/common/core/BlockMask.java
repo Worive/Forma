@@ -11,7 +11,75 @@ import java.util.List;
  */
 public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean solid, boolean surface, Integer minY,
     Integer maxY, List<Entry> above, List<Entry> below, List<Entry> touching, boolean sky, boolean anyNeighbor,
-    Face face, boolean skipDevices) {
+    Face face, boolean skipDevices, Slope slope, Proximity proximity) {
+
+    /** Largest step from the local ground to one of its four horizontal neighbors. */
+    public enum Slope {
+
+        ANY("Any slope"),
+        FLAT("Flat"),
+        STEP("One step"),
+        STEEP("Steep");
+
+        public final String label;
+
+        Slope(String label) {
+            this.label = label;
+        }
+
+        private boolean allows(Site site) {
+            // Paint the ground or place a block immediately above it, including under overhangs.
+            int ground = site.solid() ? 0 : -1;
+            if (ground == 0 && site.solid(0, 1, 0)) return false;
+            if (ground == -1 && !site.solid(0, -1, 0)) return false;
+            Slope actual = FLAT;
+            for (int[] side : SIDES) {
+                if (side[1] != 0) continue;
+                int x = side[0], z = side[2];
+                if (!site.loaded(x, z)) return false;
+                if (site.solid(x, ground + 1, z)) {
+                    if (site.solid(x, ground + 2, z)) actual = STEEP;
+                    else if (actual == FLAT) actual = STEP;
+                } else if (!site.solid(x, ground, z)) {
+                    if (!site.solid(x, ground - 1, z)) actual = STEEP;
+                    else if (actual == FLAT) actual = STEP;
+                }
+            }
+            return actual == this;
+        }
+    }
+
+    /** Inclusive spherical search, independent of Only/Except and the neighbor combination mode. */
+    public record Proximity(List<Entry> entries, int radius, boolean avoid) {
+
+        public static final int MAX_RADIUS = 3;
+
+        public Proximity {
+            if (radius < 1 || radius > MAX_RADIUS || entries.isEmpty())
+                throw new IllegalArgumentException("Invalid proximity mask");
+            entries = List.copyOf(entries);
+        }
+
+        private boolean allows(Site site) {
+            if (Entry.matchesAny(entries, site.registry(), site.metadata())) return !avoid;
+            for (int x = -radius; x <= radius; x++) {
+                for (int z = -radius; z <= radius; z++) {
+                    int remaining = radius * radius - x * x - z * z;
+                    if (remaining < 0) continue;
+                    // Never treat unknown blocks as clear space around a protected build.
+                    if (!site.loaded(x, z)) {
+                        if (avoid) return false;
+                        continue;
+                    }
+                    int height = (int) Math.sqrt(remaining);
+                    for (int y = -height; y <= height; y++) {
+                        if ((x != 0 || y != 0 || z != 0) && site.neighbor(x, y, z, entries)) return !avoid;
+                    }
+                }
+            }
+            return avoid;
+        }
+    }
 
     public enum Face {
 
@@ -25,6 +93,28 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
         Face(String label) {
             this.label = label;
         }
+    }
+
+    public BlockMask(boolean except, List<Entry> blocks, boolean air, boolean solid, boolean surface, Integer minY,
+        Integer maxY, List<Entry> above, List<Entry> below, List<Entry> touching, boolean sky, boolean anyNeighbor,
+        Face face, boolean skipDevices) {
+        this(
+            except,
+            blocks,
+            air,
+            solid,
+            surface,
+            minY,
+            maxY,
+            above,
+            below,
+            touching,
+            sky,
+            anyNeighbor,
+            face,
+            skipDevices,
+            Slope.ANY,
+            null);
     }
 
     public BlockMask(boolean except, List<Entry> blocks, boolean air, boolean solid, boolean surface, Integer minY,
@@ -78,6 +168,12 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
 
         boolean solid();
 
+        /** Whether the offset column can be sampled without loading a chunk. */
+        boolean loaded(int dx, int dz);
+
+        /** Solid material at an offset within a loaded column. Outside world height is empty. */
+        boolean solid(int dx, int dy, int dz);
+
         int y();
 
         /** Next to air or liquid. */
@@ -121,6 +217,8 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
         return !blocks.isEmpty() || air
             || solid
             || face != Face.ANY
+            || slope != Slope.ANY
+            || proximity != null
             || skipDevices
             || surface
             || minY != null
@@ -143,10 +241,13 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
         } else if (surface && !site.exposed()) return false;
         if (sky && !site.sky()) return false;
         if (!neighborsMatch(site)) return false;
-        if (blocks.isEmpty() && !air && !solid) return true;
-        boolean listed = air && site.air() || solid && site.solid()
-            || Entry.matchesAny(blocks, site.registry(), site.metadata());
-        return listed != except;
+        if (!blocks.isEmpty() || air || solid) {
+            boolean listed = air && site.air() || solid && site.solid()
+                || Entry.matchesAny(blocks, site.registry(), site.metadata());
+            if (listed == except) return false;
+        }
+        if (slope != Slope.ANY && !slope.allows(site)) return false;
+        return proximity == null || proximity.allows(site);
     }
 
     private boolean neighborsMatch(Site site) {
