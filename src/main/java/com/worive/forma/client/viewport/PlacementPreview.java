@@ -35,6 +35,15 @@ final class PlacementPreview extends PreviewAccess {
     private final List<PartPreview> parts;
     private final boolean coversTerrain;
 
+    /** A brush sliding over uniform ground can move the same unlit mesh to a new anchor. */
+    BlockClipboard matchingBrush(Map<BlockPos, BlockVariant> cells, BlockPos from) {
+        if (light != null || clipboard == null || clipboard.cells.size() != cells.size()) return null;
+        for (BlockClipboard.Cell cell : clipboard.cells) {
+            if (!cell.block.equals(cells.get(from.add(cell.offset)))) return null;
+        }
+        return clipboard;
+    }
+
     boolean coversTerrain() {
         return coversTerrain && outlines.isEmpty();
     }

@@ -78,6 +78,7 @@ public class MaterialSetsFileTest {
             true,
             true,
             55,
+            23,
             false,
             Set.of(ViewportPart.TABS, ViewportPart.CAMERA_VIEWS));
         preferences.saveInterface.accept(changed);

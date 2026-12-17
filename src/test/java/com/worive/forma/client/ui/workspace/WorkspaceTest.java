@@ -387,7 +387,7 @@ public class WorkspaceTest {
         workspace.layout(680, 410);
         assertEquals(1, controls(workspace, label("Guide first edit")).size());
         workspace
-            .restoreInterface(new ToolPreferences.Interface(1, 356, 7, false, false, 75, false, DEFAULT.viewport()));
+            .restoreInterface(new ToolPreferences.Interface(1, 356, 7, false, false, 75, 4, false, DEFAULT.viewport()));
         workspace.layout(680, 410);
         assertTrue(controls(workspace, label("Guide first edit")).isEmpty());
         workspace.restoreInterface(ToolPreferences.Interface.DEFAULT);
@@ -737,7 +737,7 @@ public class WorkspaceTest {
         workspace.selectTool(Tool.FILL);
         state.material = bricks;
         workspace
-            .restoreInterface(new ToolPreferences.Interface(4, 850, 127, false, false, 75, true, DEFAULT.viewport()));
+            .restoreInterface(new ToolPreferences.Interface(4, 850, 127, false, false, 75, 4, true, DEFAULT.viewport()));
         assertEquals(1.5, workspace.scale(1920, 1080), 0.001);
         Predicate<Widget> guidedApply = widget -> widget instanceof Button button && button.primary
             && button.label.get()
@@ -1547,7 +1547,7 @@ public class WorkspaceTest {
         clickControl(workspace, help("World properties"), 0);
         for (int width : List.of(356, 256, 480)) {
             workspace.restoreInterface(
-                new ToolPreferences.Interface(1, width, 7, false, false, 75, true, DEFAULT.viewport()));
+                new ToolPreferences.Interface(1, width, 7, false, false, 75, 4, true, DEFAULT.viewport()));
             workspace.layout(1280, 720);
             Rect panel = workspace.input.clickable().bounds;
             assertEquals(
@@ -2643,6 +2643,35 @@ public class WorkspaceTest {
         state.brushSize = 9;
         result.activate(state, workspace::selectTool);
         assertEquals(9, state.brushSize);
+    }
+
+    @Test
+    public void sculptStartsAtTenAndKeepsItsOwnSizeAcrossToolsAndPresets() {
+        workspace.selectTool(Tool.SCULPT);
+        assertEquals(10, state.brushSize);
+        state.brushSize = 7;
+        preferences.savePreset(0, state);
+        state.brushSize = 1;
+        workspace.selectTool(Tool.PAINT);
+        assertEquals(1, state.brushSize);
+        state.brushSize = 3;
+        workspace.selectTool(Tool.SCULPT);
+        assertEquals(1, state.brushSize);
+        workspace.selectTool(Tool.PAINT);
+        workspace.recallPreset(0);
+        assertEquals(7, state.brushSize);
+        workspace.selectTool(Tool.PAINT);
+        assertEquals(3, state.brushSize);
+    }
+
+    @Test
+    public void flightSpeedRestoresAndResetsWithInterfaceSettings() {
+        state.cameraSpeedSteps = 23;
+        workspace.saveInterface();
+        workspace.restoreInterface(DEFAULT);
+        assertEquals(1.0, state.cameraSpeed(), 0);
+        workspace.restoreInterface(preferences.appearance);
+        assertEquals(5.75, state.cameraSpeed(), 0);
     }
 
     @Test

@@ -463,6 +463,15 @@ final class TargetPreview {
                 && dabs.equals(request.dabs());
         }
 
+        // A new dab may extend either end of the vertical search, even on an already covered column.
+        int matchingColumn(Terrain.Area next, int column) {
+            int x = next.x(column) - area.minX;
+            int z = next.z(column) - area.minZ;
+            if (x < 0 || z < 0 || x >= area.width || z >= area.depth) return -1;
+            int previous = x + z * area.width;
+            return area.low(previous) == next.low(column) && area.high(previous) == next.high(column) ? previous : -1;
+        }
+
         boolean intersects(int x0, int z0, int x1, int z1) {
             return x1 >= area.minX && x0 < area.minX + area.width && z1 >= area.minZ && z0 < area.minZ + area.depth;
         }
@@ -472,8 +481,12 @@ final class TargetPreview {
         if (sculptTerrain == null || !sculptTerrain.matches(world, request)) {
             Terrain.Area area = Terrain.area(request.dabs(), request.size(), request.footprint());
             int[] heights = new int[area.columns()];
+            boolean reuse = sculptTerrain != null && sculptTerrain.world() == world
+                && sculptTerrain.naturalOnly() == request.naturalOnly();
             for (int i = 0; i < heights.length; i++) {
-                heights[i] = TerrainColumns.surface(world, area, i, request.naturalOnly(), pos -> unloaded = true);
+                int previous = reuse ? sculptTerrain.matchingColumn(area, i) : -1;
+                heights[i] = previous >= 0 ? sculptTerrain.heights()[previous]
+                    : TerrainColumns.surface(world, area, i, request.naturalOnly(), pos -> unloaded = true);
             }
             sculptTerrain = null;
             if (unloaded) return;

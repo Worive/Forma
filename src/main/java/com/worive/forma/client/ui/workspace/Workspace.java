@@ -1261,7 +1261,6 @@ public final class Workspace {
         settingsReset = action(settings, "Reset to defaults", null, "", () -> {
             resetLayout();
             restoreInterface(ToolPreferences.Interface.DEFAULT);
-            state.cameraSpeedSteps = 4;
         });
         settingsDone = settings.add(new Button("Done", null, input::closePopup));
         settingsDone.primary = true;
@@ -1643,8 +1642,15 @@ public final class Workspace {
     }
 
     public void recallPreset(int slot) {
+        int previousSize = state.brushSize;
         Tool tool = toolPreferences.loadPreset(slot, state, materials);
-        if (tool != null) selectTool(tool);
+        if (tool != null) {
+            // Presets decode before switching tools. Keep the outgoing brush width in its own slot.
+            int presetSize = state.brushSize;
+            state.brushSize = previousSize;
+            selectTool(tool);
+            if (tool != Tool.SHAPE && (tool != Tool.DEFORM || state.formulaBrush)) state.brushSize = presetSize;
+        }
         else toasts.push(Toasts.Kind.ERROR, "Preset " + (slot + 1) + " is empty or unavailable", null, null);
     }
 
@@ -1912,6 +1918,7 @@ public final class Workspace {
         for (Panel panel : Panel.values()) if ((prefs.sections() & (1 << panel.ordinal())) != 0) expanded.add(panel);
         Theme.contrast(prefs.highContrast());
         state.reducedMotion = prefs.reducedMotion();
+        state.cameraSpeedSteps = clamp(prefs.cameraSpeedSteps(), 2, 100);
         state.previewOpacity = clamp(prefs.opacity(), MIN_OPACITY, MAX_OPACITY);
         showShortcuts = prefs.shortcuts();
         viewportParts.clear();
@@ -2007,6 +2014,7 @@ public final class Workspace {
             Theme.highContrast,
             state.reducedMotion,
             state.previewOpacity,
+            state.cameraSpeedSteps,
             showShortcuts,
             viewportParts);
         if (!value.equals(toolPreferences.appearance)) {

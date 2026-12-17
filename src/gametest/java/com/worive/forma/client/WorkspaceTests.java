@@ -1907,6 +1907,7 @@ public final class WorkspaceTests {
                     .equals(changed == 1 ? "1 block in preview" : changed + " blocks in preview"))
                     throw new AssertionError("Expected " + changed + " block changes. " + state.targetPreviewStatus);
             })
+            .capture("distort-selection")
             .click(FormaUi.label("Distort selection"))
             .awaitServer(
                 "each previewed destination holds its old source block",
@@ -5340,7 +5341,7 @@ public final class WorkspaceTests {
         Workspace ui = workspace(c.screen(EditorScreen.class));
         ToolPreferences.Interface defaults = ToolPreferences.Interface.DEFAULT;
         c.afterTest(() -> ui.restoreInterface(defaults));
-        ui.restoreInterface(new ToolPreferences.Interface(4, 256, 7, false, false, 75, true, defaults.viewport()));
+        ui.restoreInterface(new ToolPreferences.Interface(4, 256, 7, false, false, 75, 4, true, defaults.viewport()));
     }
 
     @GameTest(timeoutTicks = 1500)

@@ -38,7 +38,7 @@ public final class ToolPreferences {
     }
 
     public record Interface(int scale, int width, int sections, boolean highContrast, boolean reducedMotion,
-        int opacity, boolean shortcuts, Set<ViewportPart> viewport) {
+        int opacity, int cameraSpeedSteps, boolean shortcuts, Set<ViewportPart> viewport) {
 
         public static final Interface DEFAULT = new Interface(
             1,
@@ -47,6 +47,7 @@ public final class ToolPreferences {
             false,
             false,
             75,
+            4,
             true,
             Set.of(ViewportPart.CUBE, ViewportPart.TOOL_LABEL, ViewportPart.HANDLES, ViewportPart.ISOLATE));
 

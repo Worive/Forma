@@ -2000,10 +2000,13 @@ public final class WorldViewport {
             GL11.glNewList(list, GL11.GL_COMPILE);
             try {
                 Tessellator mesh = Tessellator.instance;
+                // Keep vertices local so float rounding cannot move the shell into the terrain.
+                mesh.setTranslation(-anchor.x, -anchor.y, -anchor.z);
                 mesh.startDrawingQuads();
                 shadeCells(mesh, cleared, REMOVED, alpha);
                 mesh.draw();
             } finally {
+                Tessellator.instance.setTranslation(0, 0, 0);
                 GL11.glEndList();
             }
             replaced = new Replaced(list, overwritten);
@@ -2012,7 +2015,7 @@ public final class WorldViewport {
         }
         beginRemovalShell();
         GL11.glPushMatrix();
-        GL11.glTranslated(-frame.originX, -frame.originY, -frame.originZ);
+        GL11.glTranslated(anchor.x - frame.originX, anchor.y - frame.originY, anchor.z - frame.originZ);
         GL11.glCallList(replaced.list);
         GL11.glPopMatrix();
         GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
@@ -2023,7 +2026,7 @@ public final class WorldViewport {
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_CULL_FACE);
         GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-        GL11.glPolygonOffset(-1f, -1f);
+        GL11.glPolygonOffset(-2f, -4f);
         GL11.glCullFace(GL11.GL_BACK);
         GL11.glFrontFace(GL11.GL_CCW);
         // A shell on the old blocks' outer faces, under the ghosts and without depth, so the real blocks hide its
@@ -2508,11 +2511,15 @@ public final class WorldViewport {
         if (!state.previewingRecolor() && state.fillDifferences && canShowDifferences()) {
             // Draw directly over the original terrain. No block models or hidden world cells are needed.
             difference.prepare(targetChanges, state.editPin);
-            drawGhost(difference.origin(), opacity() * 0.8f, false, difference::draw);
+            drawGhost(difference.origin(), opacity() * 0.8f, false, () -> {
+                GL11.glPolygonOffset(-2f, -4f);
+                difference.draw();
+            });
             return;
         }
+        boolean additionsOnly = targetChanges.removals().isEmpty() && targetChanges.replacements().isEmpty();
         if (targetGhost == null) {
-            targetGhost = ghostClipboard(targetChanges.incoming());
+            targetGhost = ghostClipboard(targetChanges.incoming(), additionsOnly && state.heightBrush() ? placement : null);
             if (targetGhost == null)
                 targetGhost = new Ghost(new BlockClipboard(new BlockPos(0, 0, 0), List.of()), targetChanges.first());
         }
@@ -2523,7 +2530,8 @@ public final class WorldViewport {
                 drawReplaced(targetGhost.clipboard, targetGhost.from, false, false, targetChanges.removals());
             return;
         }
-        drawReplaced(targetGhost.clipboard, targetGhost.from, false, false, targetChanges.removals());
+        if (!additionsOnly)
+            drawReplaced(targetGhost.clipboard, targetGhost.from, false, false, targetChanges.removals());
         if (!targetGhost.clipboard.cells.isEmpty()) drawPlacement(
             targetGhost.clipboard,
             targetGhost.from,
@@ -2694,6 +2702,10 @@ public final class WorldViewport {
     private record Ghost(BlockClipboard clipboard, BlockPos from) {}
 
     private static Ghost ghostClipboard(Map<BlockPos, BlockVariant> cells) {
+        return ghostClipboard(cells, null);
+    }
+
+    private static Ghost ghostClipboard(Map<BlockPos, BlockVariant> cells, PlacementPreview previous) {
         if (cells.isEmpty()) return null;
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
@@ -2706,6 +2718,10 @@ public final class WorldViewport {
             maxZ = Math.max(maxZ, pos.z);
         }
         BlockPos from = new BlockPos(minX, minY, minZ);
+        if (previous != null) {
+            BlockClipboard reused = previous.matchingBrush(cells, from);
+            if (reused != null) return new Ghost(reused, from);
+        }
         List<BlockClipboard.Cell> list = new ArrayList<>(cells.size());
         cells.forEach(
             (pos, block) -> list

@@ -1047,6 +1047,8 @@ public final class EditorState {
     public int shellThickness = 1;
     public boolean hollowWithAir = true;
     public int brushSize = 1;
+    private int sculptSize = 10;
+    private int otherBrushSize = 1;
     public Brush.Footprint brushFootprint = Brush.Footprint.CUBE;
     public boolean paintVolume;
     public boolean paintBuried;
@@ -1325,6 +1327,13 @@ public final class EditorState {
             buildingOperation = null;
         }
         if (tool != next) {
+            if (next == Tool.SCULPT) {
+                otherBrushSize = brushSize;
+                brushSize = sculptSize;
+            } else if (tool == Tool.SCULPT) {
+                sculptSize = brushSize;
+                brushSize = otherBrushSize;
+            }
             inspectSelection = false;
             if (editingSection()) pauseSection();
             if (next != Tool.STACK || tool != Tool.BOX && tool != Tool.SHAPE) finishCopyReview(false);
