@@ -3,8 +3,9 @@ package com.worive.forma.client.viewport;
 import java.util.BitSet;
 
 import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.Cuboid;
 
-/** Local, zero-based clipboard coordinates. Flat storage is reserved for reasonably dense previews. */
+/** Local, zero-based preview coordinates. Only allocate flat block arrays for reasonably dense previews. */
 final class PreviewSections {
 
     private final int width, height, depth;
@@ -13,13 +14,16 @@ final class PreviewSections {
     final int count;
 
     static PreviewSections dense(BlockPos extent, int cells) {
-        long limit = Math.min(524288L, 4L * cells);
+        return bounded(extent, Math.min(524288L, 4L * cells));
+    }
+
+    static PreviewSections bounded(BlockPos extent, long limit) {
         if (extent.x < 0 || extent.y < 0 || extent.z < 0 || extent.x + 1L > limit / (extent.y + 1L) / (extent.z + 1L))
             return null;
         return new PreviewSections(extent.x + 1, extent.y + 1, extent.z + 1);
     }
 
-    private PreviewSections(int width, int height, int depth) {
+    PreviewSections(int width, int height, int depth) {
         this.width = width;
         this.height = height;
         this.depth = depth;
@@ -32,6 +36,34 @@ final class PreviewSections {
     int index(int x, int y, int z) {
         if (x < 0 || x >= width || y < 0 || y >= height || z < 0 || z >= depth) return -1;
         return (y * depth + z) * width + x;
+    }
+
+    BlockPos position(int index, BlockPos origin) {
+        int row = index / width;
+        return new BlockPos(origin.x + index % width, origin.y + row / depth, origin.z + row % depth);
+    }
+
+    /** Union the part of a box inside this grid. Full rows and layers are contiguous in X, Z, Y order. */
+    void include(BitSet bits, Cuboid box, BlockPos origin) {
+        int x0 = Math.max(0, box.min.x - origin.x), x1 = Math.min(width, box.max.x - origin.x + 1);
+        int y0 = Math.max(0, box.min.y - origin.y), y1 = Math.min(height, box.max.y - origin.y + 1);
+        int z0 = Math.max(0, box.min.z - origin.z), z1 = Math.min(depth, box.max.z - origin.z + 1);
+        if (x0 >= x1 || y0 >= y1 || z0 >= z1) return;
+        if (x1 - x0 == width && z1 - z0 == depth) {
+            bits.set(y0 * depth * width, y1 * depth * width);
+            return;
+        }
+        for (int y = y0; y < y1; y++) {
+            int start = (y * depth + z0) * width;
+            int end = (y * depth + z1) * width;
+            if (x1 - x0 == width) bits.set(start, end);
+            else for (int row = start; row < end; row += width) bits.set(row + x0, row + x1);
+        }
+    }
+
+    void exclude(BitSet bits, BlockPos p) {
+        int i = index(p.x, p.y, p.z);
+        if (i >= 0) bits.clear(i);
     }
 
     boolean interior(BlockPos p) {

@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.List;
 
 import org.junit.Test;
 
@@ -13,6 +14,7 @@ import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockVariant;
+import com.worive.forma.common.core.Cuboid;
 
 public class PreviewSectionsTest {
 
@@ -54,6 +56,24 @@ public class PreviewSectionsTest {
                     cells[missing] = Boolean.TRUE;
                 }
             }
+        }
+    }
+
+    @Test
+    public void selectionUnionClipsSlabsRowsAndStripsToNegativeSectionOrigins() {
+        BlockPos origin = new BlockPos(-32, 48, -16);
+        SelectionSection section = new SelectionSection(origin);
+        BitSet expected = new BitSet();
+        for (Cuboid box : List.of(
+            new Cuboid(new BlockPos(-34, 47, -17), new BlockPos(-16, 49, 1)),
+            new Cuboid(new BlockPos(-32, 51, -5), new BlockPos(-17, 58, 2)),
+            new Cuboid(new BlockPos(-26, 49, -19), new BlockPos(-25, 65, -2)),
+            new Cuboid(new BlockPos(-16, 53, -8), new BlockPos(0, 62, -3)))) {
+            section.include(box);
+            for (BlockPos p : new Cuboid(origin, origin.add(new BlockPos(15, 15, 15)))) {
+                if (box.contains(p.x, p.y, p.z)) expected.set(SelectionSection.index(p.x, p.y, p.z));
+            }
+            assertEquals(expected, section.mask);
         }
     }
 

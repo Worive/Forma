@@ -1,6 +1,7 @@
 package com.worive.forma.client.viewport;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -13,7 +14,7 @@ import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.Cuboid;
 
-/** One placement's rendered blocks and removal shells. Only the block mesh uses turned local coordinates. */
+/** One placement's rendered blocks and removal shells. The mesh and copied air share turned local coordinates. */
 final class PastePreview {
 
     record Key(BlockClipboard source, BlockPos anchor, BlockTransform turn, boolean air, BlockMask mask,
@@ -24,47 +25,82 @@ final class PastePreview {
     final BlockClipboard ghosts;
     final Set<BlockPos> clears = new HashSet<>();
 
+    private final BlockClipboard turned;
+    private final Air air;
+
     PastePreview(Key key, BlockClipboard turned, PastePreview previous, Predicate<BlockPos> allows,
         Predicate<BlockPos> occupied, Predicate<BlockClipboard.Cell> hasTile) {
         this.key = key;
-        BlockClipboard source = key.source();
-        Cuboid span = source.span(key.anchor());
+        this.turned = turned;
+        Cuboid span = key.source()
+            .span(key.anchor());
         from = key.turn()
             .apply(span, span).min;
         boolean filtered = key.mask() != null || key.skipTiles();
-        if (!filtered) ghosts = turned;
-        else {
-            List<BlockClipboard.Cell> cells = null;
-            int index = 0;
-            Iterator<BlockClipboard.Cell> originals = source.cells.iterator();
-            for (BlockClipboard.Cell cell : turned.cells) {
-                // Turning preserves cell order. Test the original metadata before rotation, as the server does.
-                if ((!key.skipTiles() || !hasTile.test(originals.next())) && allows.test(from.add(cell.offset))) {
-                    if (cells != null) cells.add(cell);
-                } else if (cells == null) cells = new ArrayList<>(turned.cells.subList(0, index));
-                index++;
-            }
-            // PlacementPreview caches by clipboard identity. The turned cells retain their identity across anchors.
-            if (cells == null) ghosts = turned;
-            else if (previous != null && previous.ghosts.extent.equals(turned.extent)
-                && cells.equals(previous.ghosts.cells)) ghosts = previous.ghosts;
-            else ghosts = new BlockClipboard(turned.extent, cells);
-        }
+        boolean sameGeometry = previous != null && previous.turned == turned
+            && previous.key.source() == key.source()
+            && previous.key.turn()
+                .equals(key.turn());
 
-        // Test membership before turning, using the original boxes, omissions and every solid (even masked ones).
-        if (!key.air() || span.volume() > WorldViewport.MAX_REPLACED_SPAN) return;
-        Set<BlockPos> filled = new HashSet<>();
-        for (BlockClipboard.Cell cell : source.cells) filled.add(cell.offset);
-        for (Cuboid box : source.region) {
-            for (BlockPos offset : box) {
-                if (filled.contains(offset) || source.omitted.contains(offset)) continue;
-                BlockPos pos = key.turn()
-                    .apply(
-                        key.anchor()
-                            .add(offset),
-                        span);
-                if (occupied.test(pos) && (!filtered || allows.test(pos))) clears.add(pos);
-            }
+        ghosts = filtered ? filter(sameGeometry ? previous.ghosts : turned, allows, hasTile) : turned;
+
+        // Only the copied shape is stable. Resample occupancy and mask at each new anchor or world tick.
+        if (!key.air()) air = null;
+        else if (sameGeometry && previous.key.air()) air = previous.air;
+        else air = buildAir();
+        if (air == null) return;
+        for (int i = air.bits.nextSetBit(0); i >= 0; i = air.bits.nextSetBit(i + 1)) {
+            BlockPos pos = air.grid.position(i, from);
+            if (occupied.test(pos) && (!filtered || allows.test(pos))) clears.add(pos);
         }
+    }
+
+    private BlockClipboard filter(BlockClipboard baseline, Predicate<BlockPos> allows,
+        Predicate<BlockClipboard.Cell> hasTile) {
+        // Turning preserves cell order. Test the original metadata before rotation, as the server does.
+        Iterator<BlockClipboard.Cell> originals = key.source().cells.iterator();
+        Iterator<BlockClipboard.Cell> prefix = baseline.cells.iterator();
+        List<BlockClipboard.Cell> cells = null;
+        int kept = 0;
+        for (BlockClipboard.Cell cell : turned.cells) {
+            if ((key.skipTiles() && hasTile.test(originals.next())) || !allows.test(from.add(cell.offset))) continue;
+            // Keep the previous mesh while the accepted cells match. Copy only on the first difference.
+            if (cells == null && (!prefix.hasNext() || prefix.next() != cell)) {
+                cells = new ArrayList<>(baseline.cells.size());
+                if (kept > 0) cells.addAll(baseline.cells.subList(0, kept));
+            }
+            if (cells != null) cells.add(cell);
+            kept++;
+        }
+        if (kept == turned.cells.size()) return turned;
+        if (cells == null && kept == baseline.cells.size()) return baseline;
+        return new BlockClipboard(turned.extent, cells == null ? baseline.cells.subList(0, kept) : cells);
+    }
+
+    private record Air(PreviewSections grid, BitSet bits) {}
+
+    private Air buildAir() {
+        PreviewSections grid = PreviewSections.bounded(turned.extent, WorldViewport.MAX_REPLACED_SPAN);
+        if (grid == null) return null;
+        BitSet bits = new BitSet(grid.volume);
+        BlockClipboard source = key.source();
+        Cuboid local = source.span(new BlockPos(0, 0, 0));
+        BlockPos origin = key.turn()
+            .apply(local, local).min;
+        // A turn maps each copied box to a box. Union its rows, then remove omissions and ALL solids,
+        // including those hidden by the current destination mask.
+        for (Cuboid box : source.region) grid.include(
+            bits,
+            key.turn()
+                .apply(box, local),
+            origin);
+        BlockPos shift = origin.times(-1);
+        for (BlockPos offset : source.omitted) grid.exclude(
+            bits,
+            key.turn()
+                .apply(offset, local)
+                .add(shift));
+        for (BlockClipboard.Cell cell : turned.cells) grid.exclude(bits, cell.offset);
+        return new Air(grid, bits);
     }
 }

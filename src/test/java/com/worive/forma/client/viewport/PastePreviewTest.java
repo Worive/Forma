@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -215,6 +216,98 @@ public class PastePreviewTest {
             cell -> cell.offset.equals(x(0)));
         assertTrue(preview.ghosts.cells.isEmpty());
         assertEquals(Set.of(ANCHOR.add(x(4))), preview.clears);
+    }
+
+    @Test
+    public void movedAndTurnedAirMatchesOriginalBoxesWithGapsOverlapsAndOmissions() {
+        BlockPos extent = new BlockPos(4, 3, 5);
+        BlockPos solid = new BlockPos(2, 2, 2);
+        BlockClipboard source = BlockClipboard.restored(
+            extent,
+            List.of(new BlockClipboard.Cell(solid, STONE)),
+            List.of(new Cuboid(x(0), new BlockPos(2, 3, 3)), new Cuboid(new BlockPos(1, 1, 2), extent)),
+            Set.of(x(1), extent),
+            List.of());
+        PastePreview previous = null;
+        for (int axis = 0; axis < 3; axis++) {
+            BlockTransform turn = BlockTransform.NONE.rotated(axis, 1)
+                .mirrored((axis + 1) % 3);
+            Cuboid local = source.span(x(0));
+            Cuboid landed = turn.apply(local, local);
+            BlockPos shift = landed.min.times(-1);
+            BlockClipboard turned = new BlockClipboard(
+                landed.max.add(shift),
+                List.of(
+                    new BlockClipboard.Cell(
+                        turn.apply(solid, local)
+                            .add(shift),
+                        STONE)));
+            for (BlockPos anchor : List.of(ANCHOR, new BlockPos(31, -8, -23))) {
+                Set<BlockPos> expected = new HashSet<>();
+                for (Cuboid box : source.region) for (BlockPos offset : box) {
+                    if (!offset.equals(solid) && !source.omitted.contains(offset))
+                        expected.add(turn.apply(anchor.add(offset), source.span(anchor)));
+                }
+                Set<BlockPos> sampled = new HashSet<>();
+                previous = new PastePreview(
+                    new PastePreview.Key(source, anchor, turn, true, null, false, 0),
+                    turned,
+                    previous,
+                    pos -> true,
+                    pos -> {
+                        assertTrue(sampled.add(pos));
+                        return pos.y % 2 == 0;
+                    },
+                    cell -> false);
+                assertEquals(expected, sampled);
+                expected.removeIf(pos -> pos.y % 2 != 0);
+                assertEquals(expected, previous.clears);
+            }
+        }
+    }
+
+    @Test
+    public void newSourceWithSameExtentAndTurnedMeshReplacesAirMembership() {
+        PastePreview first = new PastePreview(
+            new PastePreview.Key(SOURCE, ANCHOR, BlockTransform.NONE, true, null, false, 0),
+            SOURCE,
+            null,
+            pos -> true,
+            pos -> true,
+            cell -> false);
+        BlockClipboard changed = new BlockClipboard(SOURCE.extent, SOURCE.cells);
+        PastePreview next = new PastePreview(
+            new PastePreview.Key(changed, ANCHOR, BlockTransform.NONE, true, null, false, 0),
+            SOURCE,
+            first,
+            pos -> true,
+            pos -> true,
+            cell -> false);
+        assertEquals(Set.of(ANCHOR.add(x(1)), ANCHOR.add(x(4))), first.clears);
+        assertEquals(Set.of(ANCHOR.add(x(1)), ANCHOR.add(x(2)), ANCHOR.add(x(3)), ANCHOR.add(x(4))), next.clears);
+    }
+
+    @Test
+    public void filteredLinkedSnapshotCanShrinkAndGrowAfterAMatchingPrefix() {
+        BlockClipboard.Builder builder = new BlockClipboard.Builder();
+        for (int i = 0; i < 6; i++) builder.add(new BlockClipboard.Cell(x(i), STONE));
+        BlockClipboard linked = builder.build(x(5), List.of(new Cuboid(x(0), x(5))), List.of());
+        PastePreview previous = null;
+        for (List<Integer> allowed : List.of(List.of(0, 2, 4), List.of(0, 2), List.of(0, 2, 5), List.of(0, 2, 5))) {
+            PastePreview next = new PastePreview(
+                new PastePreview.Key(linked, x(0), BlockTransform.NONE, false, null, true, 0),
+                linked,
+                previous,
+                p -> allowed.contains(p.x),
+                p -> false,
+                cell -> false);
+            assertEquals(allowed.size(), next.ghosts.cells.size());
+            for (int i = 0; i < allowed.size(); i++)
+                assertSame(linked.cells.get(allowed.get(i)), next.ghosts.cells.get(i));
+            if (previous != null && previous.ghosts.cells.equals(next.ghosts.cells))
+                assertSame(previous.ghosts, next.ghosts);
+            previous = next;
+        }
     }
 
     @Test
