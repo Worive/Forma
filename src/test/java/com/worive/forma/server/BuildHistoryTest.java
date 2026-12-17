@@ -52,6 +52,27 @@ public class BuildHistoryTest {
     }
 
     @Test
+    public void conflictInvalidatesOnlyVersionsOwningTheCell() {
+        BuildHistory history = new BuildHistory();
+        State air = new State(null, 0), stone = new State(null, 1);
+        Change left = new Change(new BlockPos(0, 64, 0), air, stone);
+        Change right = new Change(new BlockPos(1, 64, 0), air, stone);
+        var both = new BuildHistory.ShapeLayer(1, Map.of(left.pos, left, right.pos, right), "both", 2);
+        var kept = new BuildHistory.ShapeLayer(2, Map.of(left.pos, left), "left", 1);
+        var renamed = new BuildHistory.ShapeLayer(3, both.cells(), "renamed", 2);
+        history.updateDesign("Detach section", both, kept);
+        history.updateDesign("Place", null, renamed);
+
+        history.invalidateOwnership(right.pos);
+
+        assertEquals(Map.of(2L, kept), history.designs);
+        assertFalse(history.hasVersion(1));
+        assertTrue(history.hasVersion(2));
+        assertFalse(history.hasVersion(3));
+        assertEquals(2, history.position);
+    }
+
+    @Test
     public void dropsOldestEntriesOverTheBudgetButKeepsTheNewestEdit() {
         BuildHistory history = new BuildHistory(4, 10);
         history.record("a", changes(4));

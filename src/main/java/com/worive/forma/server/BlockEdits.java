@@ -149,7 +149,8 @@ public final class BlockEdits {
             case BuildRequest.Waterfall fall -> guardedWrite(job, world, () -> waterfall(job, world, fall));
             case BuildRequest.Surface surface -> guardedWrite(job, world, () -> surface(job, world, surface));
             case BuildRequest.Vegetation vegetation -> guardedWrite(job, world, () -> plant(job, world, vegetation));
-            case BuildRequest.ScatterSchematics scatter -> guardedWrite(job, world, () -> scatter(job, world, scatter));
+            case BuildRequest.ScatterSchematics scatter -> guardedWrite(job, world,
+                () -> scatter(job, world, scatter, new PlanSteps()));
             case BuildRequest.Relight relight -> guardedWrite(job, world, () -> relight(job, world, relight));
             case BuildRequest.Settle settled -> guardedWrite(job, world, () -> settle(job, world, settled));
             case BuildRequest.SmoothSelection smooth -> guardedWrite(job, world, () -> smoothSelection(job, world, smooth));
@@ -692,7 +693,7 @@ public final class BlockEdits {
         placement.apply("No space to plant within the selection", false);
     }
 
-    private void scatter(EditJob job, WorldServer world, BuildRequest.ScatterSchematics request) {
+    void scatter(EditJob job, WorldServer world, BuildRequest.ScatterSchematics request, PlanSteps steps) {
         List<Cuboid> selection = request.selection();
         if (!checkSelection(job, world, selection)) return;
         Scatter.Settings settings = request.settings();
@@ -709,7 +710,6 @@ public final class BlockEdits {
             job.finish("Scatter spacing must be 0–" + Scatter.MAX_SPACING + " blocks");
             return;
         }
-        PlanSteps steps = new PlanSteps();
         for (BlockClipboard source : sources) {
             if (source.cells.isEmpty()) {
                 job.finish("A schematic to scatter holds no blocks");
@@ -722,6 +722,7 @@ public final class BlockEdits {
             });
         }
         Placement placement = new Placement(job, world, "Scatter schematics", "Scatter", "Scattered");
+        placement.preflightedMask = true;
         List<ScatterPlan.Copy> copies = ScatterPlan
             .plan(steps, world, selection, sources, settings, request.foundation(), pos -> {
                 if (placement.allowed(pos, read(world, pos))) return true;
@@ -1448,6 +1449,7 @@ public final class BlockEdits {
         Supplier<Iterator<Integer>> columns = () -> IntStream.range(0, area.columns())
             .iterator();
         if (mode == Terrain.Mode.GRAVITY) {
+            placement.preflightedMask = true;
             job.each(columns, column -> { if (area.edits(column)) fall(placement, area, column, mask); });
         } else if (mode == Terrain.Mode.NATURALIZE) {
             job.each(columns, column -> {
@@ -1651,13 +1653,14 @@ public final class BlockEdits {
             cells[i] = read(world, pos);
             filled[i] = !cells[i].block.isAir(world, pos.x, pos.y, pos.z);
             // Block entities stay put: falling would leave their data behind.
-            fixed[i] = !mask.allows(pos.x, pos.y, pos.z) || filled[i] && hasTile(cells[i]);
+            fixed[i] = !mask.allows(pos.x, pos.y, pos.z) || filled[i] && hasTile(cells[i])
+                || !placement.allowed(pos, cells[i]);
         }
         int[] sources = Terrain.fall(filled, fixed);
         State air = air();
         for (int i = 0; i < cells.length; i++) {
             State after = sources[i] < 0 ? air : cells[sources[i]];
-            if (!after.same(cells[i])) placement.planFiltered(new BlockPos(x, bottom + i, z), null, after);
+            placement.planChange(new BlockPos(x, bottom + i, z), cells[i], after);
         }
     }
 
@@ -2101,7 +2104,7 @@ public final class BlockEdits {
                 placement.footprintCost += Changes.cost(cell);
                 if (placement.footprint.put(pos, cell) != null) {
                     job.finish("Duplicate shape cell");
-                } else if (!before.same(target)) placement.planned.add(new Change(pos, before, target));
+                } else if (!before.same(cell.after)) placement.planned.add(new Change(pos, before, cell.after));
             }
         });
         if (original != null) {
@@ -2182,6 +2185,8 @@ public final class BlockEdits {
         long footprintCost;
         /** Moving a source and overwriting its destination are one operation. */
         boolean requiresCompletePlan;
+        /** Masked sites were already excluded when planning. Losing another cell would split a move or copy. */
+        boolean preflightedMask;
         boolean recoloring;
         /** Entity placements and moves run after the blocks land, into the same history entry. */
         final List<BooleanSupplier> entities = new ArrayList<>();
@@ -2321,7 +2326,9 @@ public final class BlockEdits {
             State after = footprint != null && !footprint.containsKey(change.pos) ? change.after : still(change.after);
             if (after.same(change.before) && !hasTile(after)) return null;
             if (!allowed(change.pos, change.before)) {
-                masked++;
+                if (preflightedMask)
+                    job.blockedAt(action + " destination changed at " + change.pos + " · retry", change.pos);
+                else masked++;
                 return null;
             }
             if (requiresCompletePlan && hasTile(change.before) && !snapshot(world, change.pos).recoverable) {

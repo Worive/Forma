@@ -123,9 +123,7 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
                         continue;
                     }
                     int height = (int) Math.sqrt(remaining);
-                    for (int y = -height; y <= height; y++) {
-                        if ((x != 0 || y != 0 || z != 0) && site.neighbor(x, y, z, entries)) return !avoid;
-                    }
+                    if (site.proximityColumn(x, z, height, entries)) return !avoid;
                 }
             }
             return avoid;
@@ -241,6 +239,14 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
 
         /** Whether the block at this offset matches an entry. Unloaded or out-of-world neighbors match nothing. */
         boolean neighbor(int dx, int dy, int dz, List<Entry> entries);
+
+        /** The destination has already been tested. A preview may reuse samples from overlapping spheres. */
+        default boolean proximityColumn(int dx, int dz, int height, List<Entry> entries) {
+            for (int dy = -height; dy <= height; dy++) {
+                if ((dx != 0 || dy != 0 || dz != 0) && neighbor(dx, dy, dz, entries)) return true;
+            }
+            return false;
+        }
     }
 
     private static final int[][] SIDES = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 },

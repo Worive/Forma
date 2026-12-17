@@ -26,6 +26,8 @@ public class ScatterTest {
             List.of(new BlockPos(31, 0, 31)),
             new Scatter.Settings(100, 4, false, false, 1),
             (candidate, copy, accept) -> {
+                int[] remaining = { 1024 };
+                candidate.until(() -> --remaining[0] == 0);
                 candidate.then(() -> {
                     accepted.add(copy);
                     accept.run();
@@ -39,6 +41,43 @@ public class ScatterTest {
             6,
             accepted.get(0)
                 .anchor().y);
+    }
+
+    @Test
+    public void rejectingEveryLargeFlatCopyCostsLinearSteps() {
+        List<BlockPos> ground = flat(64, 64);
+        PlanSteps steps = new PlanSteps();
+        Set<BlockPos> attempts = new HashSet<>();
+        Scatter.pick(
+            steps,
+            ground,
+            List.of(new BlockPos(63, 0, 63)),
+            new Scatter.Settings(100, 0, false, false, 1),
+            (candidate, copy, accept) -> attempts.add(copy.anchor()));
+        int work = 0;
+        while (!steps.step()) assertTrue(++work <= 4 * ground.size());
+        assertEquals(ground.size(), attempts.size());
+    }
+
+    @Test
+    public void unevenFootprintsMatchFullScanAcrossTurnsAndMissingColumns() {
+        List<BlockPos> ground = new ArrayList<>();
+        for (int x = -17; x <= 17; x++) for (int z = -15; z <= 15; z++) {
+            if ((x + z) % 3 != 0) ground.add(new BlockPos(x, x * z, z));
+        }
+        ground.add(new BlockPos(-1, 300, 0));
+        BlockPos extent = new BlockPos(17, 2, 12);
+        List<Scatter.Copy> copies = Scatter
+            .pick(ground, List.of(extent), new Scatter.Settings(100, 0, true, true, 19), copy -> true);
+        assertEquals(ground.size(), copies.size());
+        for (Scatter.Copy copy : copies) {
+            Cuboid box = copy.landed(extent);
+            int highest = Integer.MIN_VALUE;
+            for (BlockPos site : ground) {
+                if (box.contains(site.x, box.min.y, site.z)) highest = Math.max(highest, site.y);
+            }
+            assertEquals(highest, box.min.y);
+        }
     }
 
     private static List<BlockPos> flat(int size, int y) {

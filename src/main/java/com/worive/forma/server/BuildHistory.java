@@ -107,6 +107,25 @@ final class BuildHistory {
         }
     }
 
+    // A recipe cannot describe a hole in its footprint. Drop every version that would reclaim
+    // this cell, including inactive versions reachable through undo, redo or a recipe-only edit.
+    boolean invalidateOwnership(BlockPos pos) {
+        if (lastShape != null && lastShape.cells.containsKey(pos)) lastShape = null;
+        boolean released = designs.values()
+            .removeIf(layer -> layer.cells.containsKey(pos));
+        for (Edit edit : history) {
+            if (edit.previous != null && edit.previous.cells.containsKey(pos)) {
+                edit.previous = null;
+                released = true;
+            }
+            if (edit.current != null && edit.current.cells.containsKey(pos)) {
+                edit.current = null;
+                released = true;
+            }
+        }
+        return released;
+    }
+
     void browse(EditJob job, long id, BlockPos at) {
         if (at != null) {
             // Only exact owned cells count. Gaps, detached bays and bounding-box interiors do not.
@@ -229,6 +248,7 @@ final class BuildHistory {
         long changed;
         long entitiesChanged;
         long conflicts;
+        boolean releasedDesign;
         final List<Change> deferred = new ArrayList<>();
         int refused;
         String firstRefusal;
@@ -267,7 +287,8 @@ final class BuildHistory {
                 job.finish(
                     (forward ? "Redid " : "Undid ") + summary
                         + (conflicts == 0 ? ""
-                            : " · " + conflicts + (forward ? " changed since undo" : " changed since edit")),
+                            : " · " + conflicts + (forward ? " changed since undo" : " changed since edit"))
+                        + (releasedDesign ? " · Conflicting saved versions removed" : ""),
                     conflicts == 0 ? Outcome.COMPLETED : Outcome.PARTIAL);
                 return;
             }
@@ -326,10 +347,8 @@ final class BuildHistory {
             });
             job.then(() -> {
                 Edit step = history.get(index);
-                if (step.current != null) {
-                    if (forward) activate(step.previous, step.current);
-                    else activate(step.current, step.previous);
-                }
+                if (forward) activate(step.previous, step.current);
+                else activate(step.current, step.previous);
                 position = index + (forward ? 1 : 0);
                 interruptedAction = -1;
                 next();
@@ -379,6 +398,7 @@ final class BuildHistory {
         void conflict(BlockPos pos) {
             // An external edit breaks all recorded transitions at this position.
             for (Edit edit : history) edit.changes.discard(pos);
+            releasedDesign |= invalidateOwnership(pos);
             conflicts++;
         }
     }

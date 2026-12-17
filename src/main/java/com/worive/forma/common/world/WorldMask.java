@@ -1,6 +1,7 @@
 package com.worive.forma.common.world;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 import net.minecraft.block.Block;
 import net.minecraft.world.World;
@@ -24,22 +25,38 @@ public final class WorldMask {
 
     /** Reports incomplete neighborhood samples so a preview can avoid claiming an exact count. */
     public static boolean allows(World world, BlockMask mask, BlockPos pos, Runnable missingColumn) {
-        if (!accessible(world, pos.x, pos.y, pos.z)) return false;
+        return preview(world, mask, pos, missingColumn, null);
+    }
+
+    /** Reuse only within one synchronous batch. A new frame must see chunk and block changes. */
+    public static Predicate<BlockPos> batch(World world, BlockMask mask, Runnable missingColumn) {
+        ProximitySamples samples = mask != null && mask.proximity() != null ? new ProximitySamples() : null;
+        return pos -> preview(world, mask, pos, missingColumn, samples);
+    }
+
+    private static boolean preview(World world, BlockMask mask, BlockPos pos, Runnable missingColumn,
+        ProximitySamples samples) {
+        Chunk chunk = loadedChunk(world, pos.x, pos.y, pos.z);
+        if (chunk == null) {
+            if (missingColumn != null) missingColumn.run();
+            return false;
+        }
         return mask == null || allows(
             mask,
             world,
             pos,
-            world.getBlock(pos.x, pos.y, pos.z),
-            world.getBlockMetadata(pos.x, pos.y, pos.z),
-            missingColumn);
+            chunk.getBlock(pos.x & 15, pos.y, pos.z & 15),
+            chunk.getBlockMetadata(pos.x & 15, pos.y, pos.z & 15),
+            missingColumn,
+            samples);
     }
 
     public static boolean allows(BlockMask mask, World world, BlockPos pos, Block block, int metadata) {
-        return allows(mask, world, pos, block, metadata, null);
+        return allows(mask, world, pos, block, metadata, null, null);
     }
 
     private static boolean allows(BlockMask mask, World world, BlockPos pos, Block block, int metadata,
-        Runnable missingColumn) {
+        Runnable missingColumn, ProximitySamples samples) {
         if (mask == null) return true;
         return mask.allows(new BlockMask.Site() {
 
@@ -71,13 +88,8 @@ public final class WorldMask {
             public boolean loaded(int dx, int dz) {
                 int x = pos.x + dx, z = pos.z + dz;
                 if (sampled != null && sampled.xPosition == x >> 4 && sampled.zPosition == z >> 4) return true;
-                if (accessible(world, x, pos.y, z)) {
-                    Chunk chunk = world.getChunkFromBlockCoords(x, z);
-                    if (chunk != null && !chunk.isEmpty()) {
-                        sampled = chunk;
-                        return true;
-                    }
-                }
+                sampled = loadedChunk(world, x, pos.y, z);
+                if (sampled != null) return true;
                 if (missingColumn != null) missingColumn.run();
                 return false;
             }
@@ -100,19 +112,15 @@ public final class WorldMask {
             @Override
             public boolean exposed() {
                 for (ForgeDirection face : FACES) {
-                    int x = pos.x + face.offsetX, y = pos.y + face.offsetY, z = pos.z + face.offsetZ;
-                    if (!accessible(world, x, y, z)) continue;
-                    Block neighbor = world.getBlock(x, y, z);
-                    if (neighbor.isAir(world, x, y, z) || neighbor.getMaterial()
-                        .isLiquid()) return true;
+                    if (open(face.offsetX, face.offsetY, face.offsetZ)) return true;
                 }
                 return false;
             }
 
             private boolean open(int dx, int dy, int dz) {
                 int x = pos.x + dx, y = pos.y + dy, z = pos.z + dz;
-                if (!accessible(world, x, y, z)) return false;
-                Block neighbor = world.getBlock(x, y, z);
+                if (y < 0 || y >= world.getHeight() || !loaded(dx, dz)) return false;
+                Block neighbor = sampled.getBlock(x & 15, y, z & 15);
                 return neighbor.isAir(world, x, y, z) || neighbor.getMaterial()
                     .isLiquid();
             }
@@ -138,6 +146,12 @@ public final class WorldMask {
             }
 
             @Override
+            public boolean proximityColumn(int dx, int dz, int height, List<BlockMask.Entry> entries) {
+                if (samples == null) return BlockMask.Site.super.proximityColumn(dx, dz, height, entries);
+                return samples.matches(this, dx, dz, height, entries);
+            }
+
+            @Override
             public boolean neighbor(int dx, int dy, int dz, List<BlockMask.Entry> entries) {
                 int x = pos.x + dx, y = pos.y + dy, z = pos.z + dz;
                 if (y < 0 || y >= world.getHeight() || !loaded(dx, dz)) return false;
@@ -147,6 +161,12 @@ public final class WorldMask {
                     sampled.getBlockMetadata(x & 15, y, z & 15));
             }
         });
+    }
+
+    private static Chunk loadedChunk(World world, int x, int y, int z) {
+        if (!accessible(world, x, y, z)) return null;
+        Chunk chunk = world.getChunkFromBlockCoords(x, z);
+        return chunk == null || chunk.isEmpty() ? null : chunk;
     }
 
     private static boolean accessible(World world, int x, int y, int z) {

@@ -1,6 +1,7 @@
 package com.worive.forma.common.core;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -66,13 +67,13 @@ public final class Scatter {
     public static void pick(PlanSteps steps, Iterable<BlockPos> ground, List<BlockPos> extents, Settings settings,
         Fit fits) {
         if (extents.isEmpty()) return;
-        Map<Long, Integer> heights = new HashMap<>();
+        Ground heights = new Ground();
         PriorityQueue<BlockPos> sorted = new PriorityQueue<>(
             Comparator.<BlockPos>comparingInt(pos -> pos.x)
                 .thenComparingInt(pos -> pos.z)
                 .thenComparingInt(pos -> pos.y));
         steps.each(ground, site -> {
-            heights.merge(column(site.x, site.z), site.y, Math::max);
+            heights.add(site);
             sorted.add(site);
         });
         List<BlockPos> sites = new ArrayList<>();
@@ -116,15 +117,26 @@ public final class Scatter {
             int minZ = site.z - (length - 1) / 2;
             candidate.until(new BooleanSupplier() {
 
-                private int x = minX, z = minZ, floor = site.y;
+                private final int firstZ = Math.max(minZ >> 3, heights.minZ);
+                private final int lastX = Math.min((minX + width - 1) >> 3, heights.maxX);
+                private final int lastZ = Math.min((minZ + length - 1) >> 3, heights.maxZ);
+                private int x = Math.max(minX >> 3, heights.minX), z = firstZ, floor = site.y;
 
                 @Override
                 public boolean getAsBoolean() {
-                    Integer height = heights.get(column(x, z));
-                    if (height != null) floor = Math.max(floor, height);
-                    if (++z < minZ + length) return false;
-                    z = minZ;
-                    if (++x < minX + width) return false;
+                    // The site is inside the footprint. On flat ground its height already proves the maximum.
+                    if (floor < heights.highest) {
+                        Tile tile = heights.tiles.get(column(x, z));
+                        if (tile != null && tile.highest > floor) {
+                            int dx = minX - (x << 3), dz = minZ - (z << 3);
+                            floor = tile.raise(floor, dx, dz, dx + width, dz + length);
+                        }
+                        if (floor < heights.highest) {
+                            if (++z <= lastZ) return false;
+                            z = firstZ;
+                            if (++x <= lastX) return false;
+                        }
+                    }
                     Copy copy = new Copy(
                         source,
                         orientation,
@@ -134,6 +146,51 @@ public final class Scatter {
                 }
             });
         });
+    }
+
+    /** One step checks at most one 8x8 tile. Only partially covered tiles need individual column reads. */
+    private static final class Tile {
+
+        private final int[] columns = new int[64];
+        private int highest = Integer.MIN_VALUE;
+
+        Tile() {
+            Arrays.fill(columns, Integer.MIN_VALUE);
+        }
+
+        void add(BlockPos site) {
+            int index = (site.x & 7) * 8 + (site.z & 7);
+            columns[index] = Math.max(columns[index], site.y);
+            highest = Math.max(highest, site.y);
+        }
+
+        int raise(int floor, int x0, int z0, int x1, int z1) {
+            if (x0 <= 0 && z0 <= 0 && x1 >= 8 && z1 >= 8) return highest;
+            for (int x = Math.max(0, x0); x < Math.min(8, x1); x++) {
+                for (int z = Math.max(0, z0); z < Math.min(8, z1); z++) {
+                    floor = Math.max(floor, columns[x * 8 + z]);
+                }
+            }
+            return floor;
+        }
+    }
+
+    private static final class Ground {
+
+        private final Map<Long, Tile> tiles = new HashMap<>();
+        private int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        private int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE, highest = Integer.MIN_VALUE;
+
+        void add(BlockPos site) {
+            int x = site.x >> 3, z = site.z >> 3;
+            tiles.computeIfAbsent(column(x, z), key -> new Tile())
+                .add(site);
+            minX = Math.min(minX, x);
+            minZ = Math.min(minZ, z);
+            maxX = Math.max(maxX, x);
+            maxZ = Math.max(maxZ, z);
+            highest = Math.max(highest, site.y);
+        }
     }
 
     /** Only the nine neighboring spacing buckets can contain a conflicting center. */

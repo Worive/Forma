@@ -184,6 +184,7 @@ public final class BuildJournal extends WorldSavedData {
 
     private static void serialize(NBTTagCompound tag, BuildHistory history) {
         tag.setInteger("version", 1);
+        tag.setBoolean("ownershipChecked", true);
         Palette palette = new Palette();
         NBTTagList layers = new NBTTagList();
         Map<ShapeLayer, Integer> ids = new IdentityHashMap<>();
@@ -336,6 +337,14 @@ public final class BuildJournal extends WorldSavedData {
             if (oldId >= 0) entry.previous = models.get(oldId);
             if (newId >= 0) entry.current = models.get(newId);
             target.history.add(entry);
+        }
+        // Older journals discarded block transitions but kept the corresponding ownership.
+        // Only migrate once. Later builds may legitimately reuse a previously disputed cell.
+        if (!tag.getBoolean("ownershipChecked")) {
+            for (Edit edit : target.history) {
+                edit.changes.iterator(true)
+                    .forEachRemaining(change -> { if (change.discarded) target.invalidateOwnership(change.pos); });
+            }
         }
         target.position = tag.getInteger("cursor");
         target.interruptedAction = tag.getInteger("interrupted");
