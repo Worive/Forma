@@ -820,7 +820,7 @@ public class WorkspaceTest {
             assertTrue(controls(workspace, label("Fill 0")).isEmpty());
             Rect action = controls(workspace, label("Review fill…").and(w -> ((Button) w).primary)).get(0);
             assertEquals(
-                unloaded ? "Bounds only · unloaded chunks" : "Bounds only · preview limit",
+                unloaded ? "Bounds only · unloaded chunks" : "Preview too large · 262,144 limit",
                 tooltipAt(action.x + 5, action.y + 5));
         }
         state.impact = new EditorState.Impact(request, null, 0, 0, 0, false, false);

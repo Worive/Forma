@@ -938,7 +938,7 @@ final class EditorScreen extends GuiScreen {
                 workspace.selectTool(Tool.BOX);
                 state.handles = handles;
             } else if (workspace.input.popupOpen() || !tools.cancelPlacement()) {
-                if (!workspace.dismissInput() && !tools.cancelPreview() && !workspace.cancelRecolorArea()) exit();
+                if (!workspace.dismissInput() && !tools.cancelPreview() && !workspace.cancelRecolorArea()) workspace.pause();
             }
             return;
         }
@@ -1188,6 +1188,6 @@ final class EditorScreen extends GuiScreen {
 
     @Override
     public boolean doesGuiPauseGame() {
-        return false;
+        return workspace != null && workspace.paused();
     }
 }

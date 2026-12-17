@@ -258,6 +258,7 @@ public final class WorldViewport {
     private Object targetKey;
     private long targetTick;
     private TargetPreview targetScan;
+    private boolean targetLimited;
     private TargetPreview.Changes targetChanges = TargetPreview.Changes.EMPTY;
     private EditorState.Impact targetImpact;
     private EditorState.PreviewMaterials targetMaterials;
@@ -1027,6 +1028,7 @@ public final class WorldViewport {
     private void renderOverlays(BlockClipboard clipboard, BlockPos anchor, Cuboid invalidStamp, Cuboid resized,
         BoundsEdit.Copies copies, BlockPos moveOffset, BlockPos stack, BlockPos stackPivot, boolean editing,
         AxisGuide guide, Collection<FaceBlock> paintPreview) {
+        state.previewTooLarge = targetLimited;
         hasGhost = false;
         if (!frame.live) return;
         GL11.glPushAttrib(
@@ -1074,6 +1076,7 @@ public final class WorldViewport {
                 refreshMoving(editing);
                 boolean preview = displaced && state.selection.count() <= MAX_MOVE_PREVIEW_VOLUME
                     && moving.cells.size() <= MAX_MODELED_CLIPBOARD_CELLS;
+                if (displaced && !preview) state.previewTooLarge = true;
                 modeledMove = preview && !moving.cells.isEmpty();
                 if (preview) {
                     if (showGhost()) drawMove(moveOffset);
@@ -1236,6 +1239,7 @@ public final class WorldViewport {
         boolean scanned = moving != null && movingIds != null && movingIds.length > 0 && !movingUnloaded;
         boolean tooLarge = !scanned || (long) moving.cells.size() * offsets.size() > MAX_MODELED_CLIPBOARD_CELLS
             || !state.stackSkipAir && source.volume() > MAX_REPLACED_SPAN;
+        if (tooLarge && scanned) state.previewTooLarge = true;
         String reason = movingIds == null ? "Refreshing source"
             : movingUnloaded ? "Load the full source" : tooLarge ? "Too many blocks to preview" : "";
         if (!dragging) {
@@ -1829,6 +1833,7 @@ public final class WorldViewport {
             }
         }
         if (clipboard.cells.size() > MAX_MODELED_CLIPBOARD_CELLS) {
+            state.previewTooLarge = true;
             clearPaste();
             if (state.pasteAir) state.pastePreviewProblem = "Too large to preview removals · Turn off Paste air";
             // Too many blocks to model, so show only where the turned clipboard lands, without turning each cell.
@@ -2441,6 +2446,7 @@ public final class WorldViewport {
         setTarget(TargetPreview.Changes.EMPTY);
         targetMaterials = null;
         targetImpact = null;
+        targetLimited = false;
         targetStatus = null;
         targetExact = false;
         invalidPart = false;
@@ -2448,6 +2454,7 @@ public final class WorldViewport {
 
     private void refreshTarget(BuildRequest request, BlockMask mask, boolean fill, TargetPreview preview) {
         invalidPart = preview.invalidPart != null;
+        targetLimited = preview.limited && preview.formulaProblem() == null;
         targetExact = preview.exact();
         int count = targetChanges.size();
         targetImpact = fill
@@ -2474,7 +2481,7 @@ public final class WorldViewport {
             ? "Unsupported part at " + preview.invalidPart + " · choose a registered cube"
             : preview.formulaProblem() != null ? preview.formulaProblem()
                 : preview.unloaded ? "Preview incomplete · unloaded chunks"
-                    : preview.limited ? "Partial preview · " + blocks : blocks + " in preview";
+                    : preview.limited ? "Partial preview · block limit reached" : blocks + " in preview";
     }
 
     private void setTarget(TargetPreview.Changes changes) {

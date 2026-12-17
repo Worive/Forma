@@ -97,7 +97,7 @@ enum EditorShortcut {
     CYCLE("Cycle aimed block metadata", new Chord(Keyboard.KEY_NONE, 0)),
     DELETE_PIN("Remove focused path or measure pin", Keyboard.KEY_DELETE),
     CONFIRM("Apply or place", new Chord(Keyboard.KEY_RETURN, 0), new Chord(Keyboard.KEY_NUMPADENTER, 0)),
-    CANCEL("Cancel or close workspace", new Chord(Keyboard.KEY_ESCAPE, 0, 0)),
+    CANCEL("Cancel or pause workspace", new Chord(Keyboard.KEY_ESCAPE, 0, 0)),
     UNDO("Undo", Keyboard.KEY_Z, EditorShortcut.CTRL),
     REDO("Redo", new Chord(Keyboard.KEY_Y, EditorShortcut.CTRL),
         new Chord(Keyboard.KEY_Z, EditorShortcut.CTRL | EditorShortcut.SHIFT)),

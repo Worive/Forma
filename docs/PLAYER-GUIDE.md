@@ -26,7 +26,7 @@
 | Alt+left-click | Sample a block as a material |
 | H · arrow keys · Page Up / Down | Cycle handles, nudge horizontally or move vertically |
 | Hold O · hold I · Ctrl+I | Compare with the original, show differences or keep differences visible |
-| Enter · Esc | Confirm a placement or cancel the current preview |
+| Enter · Esc | Confirm a placement or cancel the current interaction. When idle, Esc pauses the editor in the viewport. Press Esc again to resume |
 | Ctrl+Z · Ctrl+Y | Undo or redo in the active editing context |
 
 Use **View → Orthographic** to check alignment without perspective. Save a useful angle under **Navigate → Camera views…**. At 100% scale, use a window of at least 960 × 540. Press **Ctrl+−** to reduce the interface scale or **Ctrl+=** to increase it.
@@ -62,13 +62,15 @@ In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer, Implosion
 
 ## Change a building
 
-**Pick a variant.** Click a recent swatch to reuse a block. In the block picker, search for `wool`. Turn on **Group** to collect variants by registry ID, open the numbered tile and choose a color. For red wool, search for `minecraft:wool:14` directly.
+**Check preview size.** Forma can preview up to 262,144 cells for a fill. A warning over the viewport means the full edit cannot be shown. Reduce the selection or review the fill before continuing. Editable groups have a separate size limit.
 
-**Reuse a wall’s palette.** Select the wall and open the output picker in **Paint → Sets**. Enter a name and choose **Save selection** to keep painting with your current output. **Load** switches to the saved mix. **Sample selection** uses it immediately. Four red wool blocks for every yellow block give a 4:1 mix. The picker accepts up to 32 non-air variants and may round large ratios. Hover over a disabled action to find an unavailable variant or block entity.
+**Pick a variant.** Click a recent swatch to reuse a block. In the block picker, search for `wool`. Turn on **Group** to collect variants by registry ID, open the numbered tile and choose a color. For red wool, search for `minecraft:wool:14` directly.
 
 **Build a mix quickly.** Choose **Weighted → Add block**. Hold Left Shift and click several variants to add them without closing the picker. Release Shift and click the last block, or press Esc to finish with the blocks already added.
 
 **Preview a color gradient.** Select an area, choose **Fill → Single** and pick a starting block. Reopen the output picker and choose **Color**. Adjust Hue, Sat and Bright or paste a hex color. The nine swatches run from your block to the target color. With the same color at both ends they run from dark to light. Click one swatch to find similar blocks, or choose **Use gradient** to replace the weighted list with matches along the longest side of the selection. Adjust the gradient pins before applying the fill.
+
+**Reuse a wall’s palette.** Select the wall and open the output picker in **Paint → Sets**. Enter a name and choose **Save selection** to keep painting with your current output. **Load** switches to the saved mix. **Sample selection** uses it immediately. Four red wool blocks for every yellow block give a 4:1 mix. The picker accepts up to 32 non-air variants and may round large ratios. Hover over a disabled action to find an unavailable variant or block entity.
 
 **Share a mix.** Select a saved set and choose **Copy**. Send the copied text to another builder. They can copy that text and choose **Paste** in **Sets**. This saves the variants, weights and pattern. Gradient endpoints stay local. Identical sets are reused and different mixes with the same name get a numbered suffix. Check for missing blocks before choosing **Load**, which uses the available variants.
 
@@ -242,10 +244,10 @@ If a file contains an unsupported block variant, hover over its entry to see the
 
 - **Wrong selection?** Use **Select → Undo selection**. For section materials, path pins, Recolor and Generate, **Ctrl+Z** and **Ctrl+Y** stay in the draft. This includes Generate sliders in **Controls only**, even after Apply. Choose **Edit → Undo world edit** to target the world explicitly.
 - **Unsure which edit to undo?** In **History**, use the frame button to look at an edit. Clicking the row itself can undo or redo several steps. Read the count first.
+- **Grass turned to dirt?** Undo, Redo and Recolor accept changes between vanilla grass and ordinary dirt in either direction. A deliberate swap between those blocks looks the same as natural growth or decay. Other dirt variants remain distinct.
 - **Someone changed a block?** If Undo or Redo encounters a conflicting edit, it leaves that block alone and removes the saved versions that could overwrite it. Select the remaining structure to start a new group.
 - **Revision blocked?** Choose **Show block** to inspect the first changed or unloaded position. **Resume preview** returns to your draft. Cancel the revision to leave the world as it is.
 - **Job still running?** Use **Stop Job** when available. Completed writes remain in the world. Check History before starting another edit.
 - **Leaving the world?** Undo unwanted **Session only** edits first. History is per player and dimension. A save retains up to 64 steps within a size budget.
 
 If a preview is incomplete near unloaded chunks, move closer or reduce the selection before applying. If something goes wrong, [report a bug](https://github.com/Worive/Forma/issues/new?template=bug_report.md) with the Forma and GTNH versions, the tool settings and the steps that reproduced it.
-- **Grass turned to dirt?** Undo, Redo and Recolor accept changes between vanilla grass and ordinary dirt in either direction. A deliberate swap between those blocks looks the same as natural growth or decay. Other dirt variants remain distinct.

@@ -831,7 +831,7 @@ final class ToolInspector extends Widget {
             return problem.isEmpty() ? "Calculating changes…" : problem;
         }
         if (impact.unloaded()) return "Bounds only · unloaded chunks";
-        if (impact.limited()) return "Bounds only · preview limit";
+        if (impact.limited()) return "Preview too large · 262,144 limit";
         if (impact.matched() == 0) return replacing() ? "No matching blocks" : "No target blocks";
         if (impact.masked() > 0) {
             String excluded = number(impact.masked()) + " excluded";

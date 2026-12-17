@@ -1981,7 +1981,13 @@ public final class WorkspaceTests {
                 if (workspace(screen).input.popupOpen()) throw new AssertionError("Popup still open");
             })
             .escape()
-            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .awaitClient("viewport paused", c -> {
+                if (!c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Expected pause");
+            })
+            .escape()
+            .awaitClient("editor resumed", c -> {
+                if (c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Still paused");
+            })
             .succeed();
     }
 
@@ -2019,7 +2025,13 @@ public final class WorkspaceTests {
                     throw new AssertionError("Waiting for default layout");
             })
             .escape()
-            .awaitClient("workspace closed", c -> assertClosed(c.screen()))
+            .awaitClient("viewport paused", c -> {
+                if (!c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Expected pause");
+            })
+            .escape()
+            .awaitClient("editor resumed", c -> {
+                if (c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Still paused");
+            })
             .succeed();
     }
 
@@ -2968,13 +2980,13 @@ public final class WorkspaceTests {
             .client("fill the entire model budget in air", c -> {
                 BlockPos start = platform.first.add(new BlockPos(-32, 16, -32));
                 state(c.screen(EditorScreen.class)).selection
-                    .commit(new Cuboid(start, start.add(new BlockPos(63, 31, 63))), false);
+                    .commit(new Cuboid(start, start.add(new BlockPos(63, 63, 63))), false);
             })
             .awaitClient("complete shell at the model limit", c -> {
                 EditorState.Impact impact = c.screen(EditorScreen.class)
                     .builds()
                     .impact();
-                if (impact == null || !impact.complete() || impact.changes() != 131072)
+                if (impact == null || !impact.complete() || impact.changes() != 262144)
                     throw new AssertionError("Large difference " + impact);
             })
             .client("replace only stone", c -> {

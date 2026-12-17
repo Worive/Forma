@@ -123,14 +123,14 @@ public class FillDifferenceTest {
 
     @Test
     public void modelBudgetCompilesOnlyTheOutsideAndLargerRegionsNeverReadTheWorld() {
-        Cuboid box = new Cuboid(FIRST, FIRST.add(new BlockPos(63, 31, 63)));
+        Cuboid box = new Cuboid(FIRST, FIRST.add(new BlockPos(63, 63, 63)));
         Map<BlockPos, BlockVariant> cells = new HashMap<>();
         for (BlockPos pos : box) cells.put(pos, STONE);
         assertEquals(WorldViewport.MAX_MODELED_CLIPBOARD_CELLS, cells.size());
-        assertEquals(Map.of(Mark.ADD, 2 * (64 * 64 + 2 * 64 * 32)), surface(new Changes(cells, Set.of(), Set.of())));
+        assertEquals(Map.of(Mark.ADD, 6 * 64 * 64), surface(new Changes(cells, Set.of(), Set.of())));
 
         TargetPreview preview = new TargetPreview(null, null, true);
-        Cuboid larger = new Cuboid(FIRST, FIRST.add(new BlockPos(63, 32, 63)));
+        Cuboid larger = new Cuboid(FIRST, FIRST.add(new BlockPos(63, 64, 63)));
         BuildRequest.Fill fill = new BuildRequest.Fill(List.of(larger), new BuildRequest.Material(STONE, "Stone"));
         assertSame(Changes.EMPTY, preview.read(fill));
         assertTrue(preview.limited);

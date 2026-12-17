@@ -15,7 +15,7 @@ import com.worive.forma.common.core.Cuboid;
 /** Schematic limits and expanded data size. Repeated cells count once per destination. */
 public final class SchematicPayload {
 
-    public static final int MAX_PREVIEW_CELLS = 131_072;
+    public static final int MAX_PREVIEW_CELLS = 262_144;
     static final long REPEAT_LIMIT = 32L * 1024 * 1024;
     private static final long MAX_BYTES = 64L * 1024 * 1024;
     // Grid controls query this every frame. Clipboards are immutable and can be dropped with the preview.

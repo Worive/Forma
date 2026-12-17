@@ -470,6 +470,8 @@ public final class Workspace {
     private Panel resizedSection;
     private int sectionSpace;
     private int inspectorScroll, inspectorOverflow;
+    private final Widget pause = popup();
+    private final Button resume, leave;
     private final Widget review = popup();
     private final Button confirmReview, cancelReview;
     private Runnable reviewedAction;
@@ -589,7 +591,7 @@ public final class Workspace {
                 palette,
                 numbers,
                 this::selectTool,
-                () -> keys("Cancel or close workspace"),
+                () -> keys("Cancel or pause workspace"),
                 text -> toasts.push(Toasts.Kind.INFO, text, null, null)));
         before = root.add(new Button("Before", null, () -> state.original = true));
         after = root.add(new Button("After", null, () -> {
@@ -902,6 +904,10 @@ public final class Workspace {
         presets.quiet = sets.quiet = false;
         presets.centerLabel = sets.centerLabel = true;
         presets.face = sets.face = Face.SMALL;
+        resume = pause.add(new Button("Resume editing", null, input::closePopup));
+        resume.primary = resume.centerLabel = true;
+        leave = pause.add(new Button("Close workspace", null, host::exit));
+        leave.centerLabel = true;
         CommandMenu file = new CommandMenu("File", 40);
         file.item("World properties", Icon.WEATHER, weatherButton);
         file.item("Workspace settings", Icon.SETTINGS, openSettings);
@@ -938,7 +944,8 @@ public final class Workspace {
         road.enabled = () -> !guiding() && shapeProblem().isEmpty();
         road.disabledHelp = () -> guiding() ? "End the current guide first" : shapeProblem();
         file.separator();
-        file.item("Close workspace", Icon.CLOSE, closeWorkspace).keycap = () -> keys("Cancel or close workspace");
+        file.item("Pause editor", Icon.CLOCK, this::pause).keycap = () -> keys("Cancel or pause workspace");
+        file.item("Close workspace", Icon.CLOSE, closeWorkspace);
         CommandMenu edit = new CommandMenu("Edit", 42);
         edit.popupWidth = () -> historyOwner() != HistoryOwner.WORLD ? 260 : 228;
         Button recent = edit.item("Review recent edits", Icon.CLOCK, () -> input.openPopup(recentHistory));
@@ -2121,6 +2128,15 @@ public final class Workspace {
         return input.focused(speed);
     }
 
+    public void pause() {
+        input.openPopup(pause);
+        input.focus(resume);
+    }
+
+    public boolean paused() {
+        return input.popupOpen(pause);
+    }
+
     public boolean dismissInput() {
         if (input.cancelDrag()) return true;
         if (input.popupOpen(schematicBrowser) && schematicBrowser.cancelDelete()) return true;
@@ -2761,7 +2777,7 @@ public final class Workspace {
             return;
         }
         String verb = state.replacing ? "Replace" : "Fill";
-        String reason = preview.unloaded() ? "Unloaded chunks" : "Preview limit";
+        String reason = preview.unloaded() ? "Unloaded chunks" : "Over 262,144 preview limit";
         reviewEdit(reason + " · " + numbers.format(state.selection.count()) + " selected · Changes unknown", () -> {
             if (state.tool == Tool.FILL && preview.equals(builds.impact()) && inspector.canApplyFill()) builds.fill();
             else toasts.push(Toasts.Kind.WARNING, "Preview changed. Review the selection again.", null, null);
@@ -2781,6 +2797,11 @@ public final class Workspace {
     }
 
     private void layoutPopovers(int width, int height, int margin) {
+        Rect view = activeViewport();
+        int pauseWidth = Math.min(256, view.width);
+        pause.bounds = new Rect(view.x + (view.width - pauseWidth) / 2, view.y + (view.height - 122) / 2, pauseWidth, 122);
+        resume.bounds = new Rect(pause.bounds.x + 12, pause.bounds.y + 40, pauseWidth - 24, 32);
+        leave.bounds = new Rect(resume.bounds.x, resume.bounds.bottom() + 6, pauseWidth - 24, 32);
         int reviewHeight = fillReviewMask == null ? 160 : 184;
         review.bounds = new Rect((width - 500) / 2, (height - reviewHeight) / 2, 500, reviewHeight);
         confirmReview.bounds = new Rect(review.bounds.right() - 132, review.bounds.bottom() - 44, 120, 32);
@@ -2792,7 +2813,6 @@ public final class Workspace {
         int pickerY = (height - pickerHeight) / 2;
         if (input.popupOpen(pickerMenu) && palette.browsingOutput()) {
             // Cover the committed action and count while the world shows a provisional material.
-            Rect view = activeViewport();
             int space = width < 900 && sidebar.visible ? sidebar.bounds.width - 2 * margin
                 : width - margin - (view.x + view.width * 3 / 4);
             pickerWidth = Math.min(pickerWidth, clamp(space, 306, 444));
@@ -2960,7 +2980,18 @@ public final class Workspace {
         state.sectionHighlight = null;
         input.draw(paint);
         if (!input.popupOpen()) docks.drawTargets(paint);
+        if (paused()) {
+            title(paint, pause, "Editor paused");
+            return;
+        }
         drawPopoverLabels(paint);
+        if (!input.popupOpen() && !builds.busy() && state.previewTooLarge) {
+            Rect area = activeViewport();
+            int w = Math.min(370, area.width);
+            Rect warning = new Rect(area.x + (area.width - w) / 2, area.y + 8, w, 28);
+            Theme.island(paint, warning, Theme.CORNER);
+            paint.label("Too large for full preview · Reduce the area", warning, Theme.INVALID, Face.SMALL, Align.CENTER);
+        }
         drawDrag(paint, pointerX, pointerY);
         if (!state.copyDragHint.isEmpty()) {
             String target = state.canCommitDrag ? keys("Set corner / pin preview") : "";

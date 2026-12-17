@@ -786,6 +786,7 @@ public final class EditorState {
     public long stackPreviewCount = -1;
     public boolean stackPreviewUpperBound;
     public String targetPreviewStatus = "";
+    public boolean previewTooLarge;
     public boolean targetPreviewIncomplete;
     public boolean invalidRecolor;
     public boolean original;
