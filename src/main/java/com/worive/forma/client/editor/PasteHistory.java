@@ -26,6 +26,7 @@ public final class PasteHistory {
     }
 
     void restore(Pose pose) {
+        state.pasteReview = null;
         state.pasteAnchor = pose.anchor;
         state.pasteTransform = pose.turn;
         state.frame.restorePivot(pose.pivot);
@@ -67,6 +68,7 @@ public final class PasteHistory {
 
     private void remember(Pose before) {
         if (before.equals(pose())) return;
+        state.pasteReview = null;
         revision++;
         if (previous.size() == LIMIT) previous.removeFirst();
         previous.addLast(before);

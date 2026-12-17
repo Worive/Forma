@@ -1033,7 +1033,8 @@ final class ShapeInspector extends Widget {
     String sectionStatus(NumberFormat numbers) {
         if (!state.repeatPreviewProblem.isEmpty()) return state.repeatPreviewProblem;
         int sections = state.shapeRepeat.occupied();
-        return numbers.format(sections) + (sections == 1 ? " section · " : " sections · ")
+        return "Group · " + numbers.format(sections)
+            + (sections == 1 ? " section · " : " sections · ")
             + numbers.format(state.affected)
             + (state.affected == 1 ? " block" : " blocks");
     }

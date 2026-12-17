@@ -336,6 +336,10 @@ public final class BuildActions {
         boolean selectResult = state.pasteSelectResult;
         long revision = state.selection.revision();
         return submit(physics(request), state.pasteMask(), result -> {
+            if (state.pasteAnchor == anchor) {
+                state.pasteReview = result.outcome() == Outcome.BLOCKED && request.pasteAir() ? result.conflict()
+                    : null;
+            }
             if (result.outcome() != Outcome.COMPLETED) return;
             if (selectResult && state.first == null && state.selection.revision() == revision) {
                 state.selection.commit(pastedBoxes(request), false);
@@ -1168,6 +1172,7 @@ public final class BuildActions {
         ShapeDraft original = lastShape;
         submit(new BuildRequest.DetachSection(lastShapeId, id, recipe, detached), null, result -> {
             if (result.outcome() == Outcome.COMPLETED) {
+                state.releasedBay = box;
                 lastShape = draft;
                 lastShapeId = id;
             } else if (state.reopened == original && result.outcome() == Outcome.BLOCKED)
@@ -1574,6 +1579,8 @@ public final class BuildActions {
             || edit instanceof BuildRequest.Relight
             || edit instanceof BuildRequest.Cleanup ? edit : new BuildRequest.Masked(edit, mask);
         conflict = null;
+        state.releasedBay = null;
+        state.globalMask.overrideOnce = false;
         boolean queued = backend.submit(request, result -> {
             stopping = false;
             historyProgress = "";

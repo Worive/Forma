@@ -9,6 +9,7 @@ import org.junit.Test;
 
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.Widget;
@@ -35,8 +36,9 @@ public class MaskPanelTest {
         assertTrue(snapshot.active());
         assertEquals("Reserved 2", state.globalMask.label());
         click("Show (2)");
-        assertEquals(5, state.selection.count());
-        state.selection.undo();
+        assertTrue(state.globalMask.inspecting);
+        click("Hide");
+        assertFalse(state.globalMask.inspecting);
         assertEquals(2, state.selection.count());
         click("Solid");
         click("Clear reserved");
@@ -82,6 +84,41 @@ public class MaskPanelTest {
                 .radius());
         click("Clear mask");
         assertNull(state.globalMask.mask());
+    }
+
+    @Test
+    public void disablingFiltersBeforeReservingDoesNotDisableClearanceProtection() {
+        state.tool(Tool.VEGETATION);
+        state.unmasked.add(Tool.VEGETATION);
+        state.globalMask.solid = true;
+        BlockPos track = new BlockPos(2, 10, 0);
+        state.selection.commit(new Cuboid(track, new BlockPos(2, 12, 4)), false);
+        layout();
+        click("Reserve selection");
+        assertFalse(
+            state.mask()
+                .solid());
+        assertTrue(
+            state.mask()
+                .reserved()
+                .get(0)
+                .contains(track));
+        assertTrue(
+            state.mask()
+                .reserved()
+                .get(0)
+                .contains(new BlockPos(2, 12, 4)));
+        click("Ignore reserves once");
+        assertTrue(state.ignoresReservations());
+        assertNull(state.mask());
+        state.tool(Tool.SCULPT);
+        state.tool(Tool.VEGETATION);
+        assertFalse(state.ignoresReservations());
+        assertEquals(
+            1,
+            state.mask()
+                .reserved()
+                .size());
     }
 
     private void layout() {

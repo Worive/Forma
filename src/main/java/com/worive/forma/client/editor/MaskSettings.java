@@ -38,14 +38,21 @@ public final class MaskSettings {
 
     public void clearReserved() {
         reserved = List.of();
+        inspecting = overrideOnce = false;
     }
 
-    public void showReserved(Selection selection) {
-        if (!reserved.isEmpty()) selection.commit(
-            reserved.stream()
-                .map(box -> new Cuboid(box.min(), box.max()))
-                .toList(),
-            false);
+    public boolean inspecting;
+    public boolean overrideOnce;
+
+    public List<BlockMask.Reserved> reservations() {
+        return reserved;
+    }
+
+    BlockMask reservationsOnly(boolean devices) {
+        if (!devices && (overrideOnce || reserved.isEmpty())) return null;
+        MaskSettings protection = new MaskSettings();
+        if (!overrideOnce) protection.reserved = reserved;
+        return protection.mask(devices);
     }
 
     /** Reject the entire addition if even one part cannot be protected. */
@@ -64,7 +71,10 @@ public final class MaskSettings {
         }
         if (next.size() > BlockMask.MAX_RESERVED) return "At most " + BlockMask.MAX_RESERVED + " reserved boxes";
         if (next.size() == reserved.size()) return "Already reserved";
-        if (apply) reserved = List.copyOf(next);
+        if (apply) {
+            reserved = List.copyOf(next);
+            overrideOnce = false;
+        }
         return null;
     }
 

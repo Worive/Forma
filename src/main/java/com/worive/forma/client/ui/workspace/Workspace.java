@@ -502,7 +502,7 @@ public final class Workspace {
     private final Button startGuide, guideAction, guideApply, endGuide;
     private Tool beforeIsolation;
     private final Button recovery;
-    private final Button contextViews, isolate, presets, sets, changeOutput, handles, frameRegion;
+    private final Button contextViews, isolate, presets, sets, changeOutput, handles, frameRegion, frameGroup;
 
     private record FillStart(BuildRequest.Fill.Mode mode, boolean weighted, boolean replacing) {}
 
@@ -596,8 +596,6 @@ public final class Workspace {
             state.original = false;
             state.fillDifferences = false;
         }));
-        before.label = () -> state.tool == Tool.FILL ? "Original" : "Before";
-        after.label = () -> state.tool == Tool.FILL ? "Preview" : "After";
         before.active = () -> state.original;
         before.keycap = host::originalKey;
         after.active = () -> !state.original && !state.fillDifferences;
@@ -664,7 +662,8 @@ public final class Workspace {
             () -> state.globalMask.active() ? (state.maskTool()
                 .masked() || state.tool == Tool.BIOME && state.regenerate) && state.usesMask()
                     ? state.globalMask.label()
-                    : "Ignored"
+                    : state.maskTool()
+                        .masked() && state.mask() != null ? "Reserves only" : "Ignored"
                 : "");
         section(
             Panel.BLOCKS,
@@ -732,7 +731,8 @@ public final class Workspace {
                         .orElse(""),
                     this::applyFill,
                     () -> startGuide(Guide.FILL),
-                    this::fillSelection));
+                    this::fillSelection,
+                    this::repeatSelection));
         maskPanel = sectionBodies.get(Panel.MASK)
             .add(new MaskPanel(state, clipboard, palette));
         history = sectionBodies.get(Panel.HISTORY)
@@ -875,6 +875,12 @@ public final class Workspace {
         isolate.label = () -> state.isolated ? "Show world" : "Isolate";
         isolate.enabled = () -> state.isolated || isolationProblem().isEmpty();
         isolate.disabledHelp = this::isolationProblem;
+        frameGroup = action(
+            root,
+            "Frame group",
+            Icon.FRAME,
+            "Fit the entire repeated build in view",
+            () -> host.frameBox(state.shapeBounds(state.shapePin)));
         frameRegion = action(inspectorContent, "", Icon.FRAME, "Frame selected region", host::frameSelection);
         frameRegion.centerLabel = true;
         presets = action(
@@ -975,18 +981,7 @@ public final class Workspace {
         Button copySelection = edit.item("Copy selection", Icon.COPY, copy);
         copySelection.keycap = () -> keys("Copy selection");
         copySelection.disabledHelp = copy.disabledHelp;
-        Button repeat = edit.item("Repeat selection…", Icon.SHAPE, () -> {
-            Tool from = state.tool;
-            builds.repeatSelection(
-                materials,
-                () -> !closed && state.tool == from
-                    && previewProblem().isEmpty()
-                    && !state.symmetry.active()
-                    && !state.globalMask.active()
-                    && !state.settleEdits,
-                () -> selectTool(Tool.SHAPE),
-                host::frameBox);
-        });
+        Button repeat = edit.item("Repeat selection…", Icon.SHAPE, this::repeatSelection);
         repeat.enabled = () -> sectionProblem().isEmpty();
         repeat.disabledHelp = this::sectionProblem;
         Button paste = edit.item("Paste clipboard", Icon.CLIPBOARD, host::pasteClipboard);
@@ -1196,10 +1191,10 @@ public final class Workspace {
 
         speed = root.add(flightSpeedSlider());
         maskButton = action(root, "", null, "Filter destination blocks", () -> {
-            if (state.ignoresReservations()) state.unmasked.remove(state.maskTool());
+            if (state.ignoresReservations()) state.globalMask.overrideOnce = false;
             else reveal(Panel.MASK);
         });
-        maskButton.label = () -> state.ignoresReservations() ? "Use mask"
+        maskButton.label = () -> state.ignoresReservations() ? "Protect"
             : state.globalMask.active() ? "Edit mask" : "Mask";
         maskButton.active = () -> state.mask() != null;
         maskButton.centerLabel = true;
@@ -1458,6 +1453,7 @@ public final class Workspace {
 
     public void close() {
         closed = true;
+        state.globalMask.inspecting = state.globalMask.overrideOnce = false;
     }
 
     private void copySectionCode() {
@@ -1498,6 +1494,19 @@ public final class Workspace {
         } catch (IllegalArgumentException invalid) {
             toasts.push(Toasts.Kind.ERROR, invalid.getMessage(), null, null);
         }
+    }
+
+    private void repeatSelection() {
+        Tool from = state.tool;
+        builds.repeatSelection(
+            materials,
+            () -> !closed && state.tool == from
+                && previewProblem().isEmpty()
+                && !state.symmetry.active()
+                && !state.globalMask.active()
+                && !state.settleEdits,
+            () -> selectTool(Tool.SHAPE),
+            host::frameBox);
     }
 
     private String sectionProblem() {
@@ -1659,6 +1668,7 @@ public final class Workspace {
     private enum HistoryOwner {
 
         WORLD(""),
+        RESERVATIONS("reservation view"),
         PASTE("paste adjustment"),
         AREA("area change"),
         SELECTION("selection change"),
@@ -1686,6 +1696,7 @@ public final class Workspace {
     }
 
     private HistoryOwner historyOwner() {
+        if (state.globalMask.inspecting) return HistoryOwner.RESERVATIONS;
         if (placingPaste()) return HistoryOwner.PASTE;
         if (state.recolor.limiting()) return HistoryOwner.AREA;
         if (state.inspectingSelection()) return HistoryOwner.SELECTION;
@@ -1703,6 +1714,7 @@ public final class Workspace {
 
     private boolean canNavigate(boolean back) {
         return switch (historyOwner()) {
+            case RESERVATIONS -> back;
             case PASTE -> state.pasteHistory.canNavigate(back);
             case AREA, SELECTION -> builds.canNavigateSelection()
                 && (back ? state.selection.canUndo() : state.selection.canRedo());
@@ -1716,6 +1728,7 @@ public final class Workspace {
 
     private void navigate(boolean back) {
         switch (historyOwner()) {
+            case RESERVATIONS -> state.globalMask.inspecting = false;
             case PASTE -> state.pasteHistory.navigate(back);
             case AREA, SELECTION -> {
                 if (back) state.selection.undo();
@@ -2037,6 +2050,7 @@ public final class Workspace {
             && !toasts.bounds.contains(x, y)
             && !cube.bounds.contains(x, y)
             && !dimensions.bounds.contains(x, y)
+            && !(frameGroup.visible && frameGroup.bounds.contains(x, y))
             && !(handles.visible && handles.bounds.contains(x, y))
             && !(contextViews.visible && contextViews.bounds.contains(x, y))
             && !(cutaway.visible && cutaway.bounds.contains(x, y))
@@ -2133,6 +2147,7 @@ public final class Workspace {
     }
 
     public void layout(int width, int height) {
+        toasts.placement(placingPaste(), state.pasteReview != null);
         restoreCancelledFill();
         root.bounds = new Rect(0, 0, width, height);
         undoWorld.visible = redoWorld.visible = historyOwner() != HistoryOwner.WORLD;
@@ -2234,14 +2249,19 @@ public final class Workspace {
         }
         right = placeViewButton(contextViews, right, y, 78);
         right = placeViewButton(handles, right, y, 148);
+        frameGroup.visible = state.tool == Tool.SHAPE && state.shapePin != null
+            && state.groupingShape()
+            && !focusMode
+            && right - viewport.x > 142;
+        right = placeViewButton(frameGroup, right, y, 136);
         boolean compare = (state.recolor.limiting() || state.tool == Tool.RECOLOR && state.recolor.task() == null)
             && state.recolor.active() != null
             && !rail.catalogOpen()
             && !focusMode;
         boolean fillPreview = builds.canCompareFill() && !rail.catalogOpen() && !focusMode && !filled();
-        after.help = fillPreview ? "Show the proposed fill without changing the world"
-            : "Show the current palette without changing the world";
-        before.visible = after.visible = (compare || fillPreview) && right - viewport.x >= 188;
+        after.help = "Show the current palette without changing the world";
+        before.visible = after.visible = compare && right - viewport.x >= 188;
+
         before.bounds = new Rect(viewport.x + 8, y, 100, 28);
         after.bounds = new Rect(viewport.x + 111, y, 72, 28);
         before.primary = state.original;
@@ -2721,10 +2741,12 @@ public final class Workspace {
     }
 
     private String maskHelp() {
-        if (state.ignoresReservations()) return "Restore the mask and reserved areas for " + state.maskTool().title;
+        if (state.ignoresReservations()) return "Restore reserved areas for " + state.maskTool().title;
         if (!state.globalMask.active()) return "Open the Mask panel: which existing blocks edits may change";
         return "Mask: " + state.globalMask.label()
-            + (state.usesMask() ? "" : "\n" + state.maskTool().title + " ignores the mask");
+            + (state.usesMask() ? ""
+                : "\n" + state.maskTool().title
+                    + (state.mask() != null ? " keeps reserved areas protected" : " ignores the mask"));
     }
 
     private void applyFill() {
@@ -2912,6 +2934,7 @@ public final class Workspace {
 
     public void tick() {
         announceResult();
+        if (!toasts.showingBay()) state.releasedBay = null;
         if (state.inspectingSelection()) toasts.dismissSuccess();
         worldProperties.refresh();
         if (!state.pausedBuild()) toasts.dismissDraft();
@@ -3190,8 +3213,10 @@ public final class Workspace {
         if (filled()) status = "";
         if (!builds.busy() && placingPaste() && state.pasteAnchor != null && !state.pasteTotals.isEmpty())
             status = state.pasteTotals;
+        if (state.pasteReview != null && !builds.busy()) status = "Review changed block · " + state.pasteReview;
         boolean ignored = state.ignoresReservations() && !builds.busy();
-        if (ignored) status = "Reserved areas ignored · Use mask";
+        if (ignored) status = "Next edit ignores all reserves";
+        else if (state.globalMask.inspecting) status = "Reserved areas · Undo to hide";
         if (reviewingFill())
             statusArea = new Rect(statusArea.x, statusArea.y, statusArea.width - 110, statusArea.height);
         int reserve = worldProperties.physicsStatus()
@@ -3384,8 +3409,21 @@ public final class Workspace {
         } : builds::recoverResult;
         switch (builds.outcome()) {
             case COMPLETED -> {
-                if (builds.copied()) toasts.result(Toasts.Kind.INFO, text, "Paste", host::pasteClipboard);
-                else toasts.result(Toasts.Kind.SUCCESS, text, label, run);
+                if (state.releasedBay != null) {
+                    Cuboid bay = state.releasedBay;
+                    toasts.result(Toasts.Kind.SUCCESS, "Bay detached", "Select detached bay", () -> {
+                        if (state.releasedBay != bay) return;
+                        selectTool(Tool.BOX);
+                        state.selection.commit(bay, false);
+                        state.releasedBay = null;
+                        host.frameBox(bay);
+                    });
+                    toasts.bayResult();
+                } else if (builds.copied()) {
+                    toasts
+                        .result(Toasts.Kind.INFO, text, "Paste", () -> { if (!placingPaste()) host.pasteClipboard(); });
+                    toasts.copyResult();
+                } else toasts.result(Toasts.Kind.SUCCESS, text, label, run);
             }
             case UNCHANGED -> toasts.result(Toasts.Kind.INFO, text, label, run);
             case BLOCKED -> {
@@ -3400,6 +3438,7 @@ public final class Workspace {
                         text + hint,
                         "Show block",
                         () -> host.frameBox(new Cuboid(conflict, conflict)));
+                    if (state.pasteReview != null) toasts.reviewResult();
                 }
             }
             case PARTIAL, STOPPED -> toasts.result(Toasts.Kind.WARNING, text, label, run);

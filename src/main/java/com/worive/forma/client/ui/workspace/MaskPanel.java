@@ -42,17 +42,16 @@ final class MaskPanel extends Widget {
     private final TextField minY;
     private final TextField maxY;
     private final BlockChips[] chips = new BlockChips[1 + NEIGHBORS.length];
-    private final Button reserve, showReserved, clearReserved;
+    private final Button reserve, showReserved, clearReserved, override;
     private final Button clear;
 
     MaskPanel(EditorState state, TextEdit.Clipboard clipboard, MaterialPalette palette) {
         this.state = state;
         this.mask = state.globalMask;
-        useMask = add(
-            new Button(
-                "",
-                null,
-                () -> { if (!state.unmasked.remove(state.maskTool())) state.unmasked.add(state.maskTool()); }));
+        useMask = add(new Button("", null, () -> {
+            mask.overrideOnce = false;
+            if (!state.unmasked.remove(state.maskTool())) state.unmasked.add(state.maskTool());
+        }));
         useMask.label = () -> "Use mask for " + state.maskTool().title;
         useMask.checkbox = true;
         useMask.active = state::usesMask;
@@ -120,11 +119,15 @@ final class MaskPanel extends Widget {
         reserve.enabled = () -> mask.reserve(state.selection, false) == null;
         reserve.disabledHelp = () -> mask.reserve(state.selection, false);
         reserve.help = "Keep masked tools out of these boxes, including air, even after changing selection";
-        showReserved = add(new Button("", null, () -> mask.showReserved(state.selection)));
-        showReserved.label = () -> "Show (" + mask.reservedCount() + ")";
+        showReserved = add(new Button("", null, () -> mask.inspecting = !mask.inspecting));
+        showReserved.label = () -> mask.inspecting ? "Hide" : "Show (" + mask.reservedCount() + ")";
         showReserved.centerLabel = true;
         showReserved.enabled = () -> mask.reservedCount() > 0;
-        showReserved.help = "Replace the selection with the reserved boxes · Undo restores the previous selection";
+        showReserved.help = "Outline reserved boxes without changing selection · Undo hides them";
+        override = add(new Button("Ignore reserves once", null, () -> mask.overrideOnce = !mask.overrideOnce));
+        override.checkbox = true;
+        override.active = () -> mask.overrideOnce;
+        override.help = "Allow the next edit with this tool inside ALL reserved boxes, including empty space";
         clearReserved = add(new Button("Clear reserved", null, mask::clearReserved));
         clearReserved.centerLabel = true;
         clearReserved.enabled = showReserved.enabled;
@@ -176,10 +179,15 @@ final class MaskPanel extends Widget {
     }
 
     int contentHeight() {
-        int height = (state.maskTool()
+        int height = (offerOverride() ? 28 : 0) + (state.maskTool()
             .masked() ? 32 : 0) + statusHeight() + (mask.reservedCount() == 0 ? 7 : 8) * 28 + 6 + 6 + 25;
         for (int i = 0; i < chips.length; i++) height += (i == 0 ? 0 : HEADING) + chips[i].contentHeight() + 6;
         return height + (mask.combinesNeighbors() ? 28 : 0) + HEADING + 28 + nearby.contentHeight() + 6;
+    }
+
+    private boolean offerOverride() {
+        return mask.reservedCount() > 0 && state.maskTool()
+            .masked() && !state.usesMask();
     }
 
     void layout(Rect area) {
@@ -195,6 +203,9 @@ final class MaskPanel extends Widget {
         showReserved.bounds = new Rect(x, y + 28, half, 24);
         clearReserved.bounds = new Rect(x + half + 4, y + 28, w - half - 4, 24);
         y += showReserved.visible ? 56 : 28;
+        override.visible = offerOverride();
+        override.bounds = new Rect(x, y, w, 24);
+        if (override.visible) y += 28;
         only.bounds = new Rect(x, y, half, 24);
         except.bounds = new Rect(x + half + 4, y, w - half - 4, 24);
         air.bounds = new Rect(x, y + 28, half, 24);

@@ -1134,6 +1134,11 @@ public final class WorldViewport {
             else if (state.tool == Tool.POLYGON && !state.polygon.isEmpty()) drawPolygon(breath);
             if (clipboard == null) clearPaste();
             if (clipboard != null) drawPaste(clipboard, anchor);
+            if (state.releasedBay != null) keyedOutline(bounds(state.releasedBay), SELECTION_EDGE);
+            if (state.globalMask.inspecting) {
+                for (BlockMask.Reserved box : state.globalMask.reservations())
+                    keyedOutline(bounds(new Cuboid(box.min(), box.max())), PENDING_EDGE);
+            }
             if (invalidStamp != null) keyedOutline(bounds(invalidStamp), INVALID);
             drawEditPreview();
             if (targetChanges.size() > 0 && state.previewingRecolor() && showGhost()) drawTarget();
@@ -1891,6 +1896,8 @@ public final class WorldViewport {
         if (showGhost()) {
             drawReplaced(paste.ghosts, paste.from, false, false, paste.clears, paste);
             drawPlacement(paste.ghosts, paste.from, opacity(), true);
+            if (state.pasteReview != null)
+                keyedOutline(bounds(new Cuboid(state.pasteReview, state.pasteReview)), INVALID);
         } else addBounds(new Cuboid(paste.from, paste.from.add(paste.ghosts.extent)));
     }
 

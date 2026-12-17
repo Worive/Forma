@@ -70,6 +70,8 @@ In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer, Implosion
 
 **Shade a wall.** In a weighted mix, choose **Shade** for light from above and the northwest or **Occlusion** to bring out recesses. Adjust **Strength** and check the preview on a corner. These patterns choose blocks from the mix and leave the world lighting alone.
 
+If a saved wall revision conflicts with a hand-cut opening, **Replace matching trim…** opens a fresh Replace preview for a compatible trim-only change. Check every match inside the wall bounds, including any hand-placed blocks of the same material.
+
 **Replace one material.** Select the building, choose **Fill / Replace → Replace**, then set **From** and **To**. In Grid mode, look for **Replace output** below the tools. Sample an existing block with **Alt+left-click**. Check windows and trim in the difference view. A **Mask** restricts which destinations can change. For example, restrict a fill to air to preserve existing masonry.
 
 **Recolor a façade.** Choose **Recolor** and right-click a wall to pick its group. Click its texture to browse replacements. Try **Mix** for a weathered wall or **Gradient** for a transition along an axis. Use **Limit area** to change only the lower floors. Choose **Lock** on a group to keep its current output through palette changes, generation and **Reset all**. The status shows how many groups are locked. **Unlock** lets you change the output again. Use **Exclude** to leave the original blocks alone. Return to **After** before applying.
@@ -80,7 +82,7 @@ For a weathered wall, mix clean blocks first and stained blocks later. Choose **
 
 Use **Mask → Any face** to cycle through **Top**, **Sides** and **Rim**. Rim requires both an open top and an open side. Air and liquids count as open. For edits that use the mask, **Skip devices** protects target blocks recognized as machines or block entities. It cannot prevent indirect changes from neighboring blocks.
 
-**Keep a corridor open.** Select the space and choose **Mask → Reserve selection**. Change your selection to the area to build in. Edits using this mask skip both the blocks and the air inside the reserved boxes. **Show** selects the boxes for inspection. Undo restores the previous selection. **Clear reserved** keeps the other mask settings. You can reserve up to 16 boxes of up to 65,536 blocks each. Tools remember when you switch their mask off. If **Reserved areas ignored** appears above Apply, click **Use mask** in the footer to restore protection for that tool.
+**Keep a corridor open.** Select the space and choose **Mask → Reserve selection**. Change your selection to the area to build in. Reserved boxes protect both blocks and empty clearance even when the tool ignores ordinary mask filters. **Show** outlines the boxes without changing your selection. **Hide** or Undo closes the inspection. **Clear reserved** keeps the other mask settings. You can reserve up to 16 boxes of up to 65,536 blocks each. With ordinary filters off, **Ignore reserves once** allows the next edit inside all reserved boxes. Review the preview first. Choose **Protect** or switch tools to cancel the override.
 
 ## Build a road and repeat a section
 
@@ -127,7 +129,7 @@ For a ring, choose **Stack → Rotated copies** and pin the center. For a contin
 
 ### Repeat a hand-built section
 
-Select one finished section, such as a brick pier with a stone lintel. Choose **Edit → Repeat selection…**. Two copies appear beside the original. Drag the arrows to move them, adjust **Repeat**, direction and **Gap**, then choose **Place group**. The count excludes the original. Empty spaces in the section leave existing blocks untouched.
+Select one finished section, such as a brick pier with a stone lintel. Choose **Repeat…** beside the selection actions or **Edit → Repeat selection…**. Use **Frame group** to see all the copies. After detaching a bay, choose **Select detached bay** on the result to frame and select it. Two copies appear beside the original. Drag the arrows to move them, adjust **Repeat**, direction and **Gap**, then choose **Place group**. The count excludes the original. Empty spaces in the section leave existing blocks untouched.
 
 Switch tools to pause an unfinished group. Choose **Resume** or return to **Shape & Path** to keep editing its placement, material names and palette history. Use **Cancel** to discard the preview.
 

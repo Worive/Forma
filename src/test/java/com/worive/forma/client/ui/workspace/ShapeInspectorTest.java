@@ -155,7 +155,7 @@ public class ShapeInspectorTest {
         assertEquals(4, state.shapeRepeat.opening());
         state.affected = 80;
         NumberFormat numbers = NumberFormat.getIntegerInstance(java.util.Locale.US);
-        assertEquals("4 sections · 80 blocks", inspector.sectionStatus(numbers));
+        assertEquals("Group · 4 sections · 80 blocks", inspector.sectionStatus(numbers));
         state.repeatPreviewProblem = "Move the pin";
         assertEquals("Move the pin", inspector.sectionStatus(numbers));
         inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);

@@ -126,7 +126,8 @@ final class Toasts extends Widget {
     /** New edits replace the last receipt. Keep problems visible, but retire their recovery action. */
     void result(Kind kind, String text, String actionLabel, Runnable run) {
         if (result != null) {
-            if (result.kind.lifetime > 0 || result.kind == kind && result.text.equals(text)) dismiss(result);
+            if (result == review || result.kind.lifetime > 0 || result.kind == kind && result.text.equals(text))
+                dismiss(result);
             else if (result.action != null) {
                 remove(result.action);
                 result.action = null;
@@ -135,6 +136,29 @@ final class Toasts extends Widget {
         if (text.isEmpty()) return;
         push(kind, text, actionLabel, run);
         result = toasts.get(toasts.size() - 1);
+    }
+
+    private Toast bay, copied, review;
+
+    void bayResult() {
+        bay = result;
+    }
+
+    boolean showingBay() {
+        return bay != null && bay == result;
+    }
+
+    void copyResult() {
+        copied = result;
+    }
+
+    void reviewResult() {
+        review = result;
+    }
+
+    void placement(boolean placing, boolean reviewing) {
+        if (placing && copied != null) dismiss(copied);
+        if (!reviewing && review != null) dismiss(review);
     }
 
     void dismissSuccess() {
@@ -152,6 +176,9 @@ final class Toasts extends Widget {
         if (!toasts.remove(toast)) return;
         if (toast == result) result = null;
         if (toast == draft) draft = null;
+        if (toast == bay) bay = null;
+        if (toast == copied) copied = null;
+        if (toast == review) review = null;
         remove(toast.close);
         if (toast.action != null) remove(toast.action);
         layout();

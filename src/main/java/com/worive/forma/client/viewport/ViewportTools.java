@@ -498,6 +498,7 @@ public final class ViewportTools {
         state.frame.center();
         state.cancelCorner();
         state.pasteHistory.clear();
+        state.pasteReview = null;
         state.pasteAnchor = null;
         state.stampMode(false);
         // The catalog can request a mirror before placement starts. Cancel resets the transform.
@@ -555,6 +556,7 @@ public final class ViewportTools {
             if (state.repeatPaste()) {
                 if (state.followGround) state.pasteTransform = EditorState.nextTurn(turn, state.cycleTurn);
                 state.pasteHistory.clear();
+                state.pasteReview = null;
                 state.pasteAnchor = null;
             } else cancelPlacement();
         });
@@ -607,6 +609,7 @@ public final class ViewportTools {
         state.pastePreviewProblem = "";
         state.pasteTotals = "";
         state.stampMode(false);
+        state.pasteReview = null;
         state.pasteAnchor = null;
         return true;
     }

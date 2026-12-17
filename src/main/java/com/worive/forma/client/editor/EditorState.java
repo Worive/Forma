@@ -251,6 +251,50 @@ public final class EditorState {
     public ShapeRepeat shapeRepeat = ShapeRepeat.SINGLE;
     public String repeatPreviewProblem = "";
     public BlockPos shapeConflict;
+    public Cuboid releasedBay;
+
+    /** Only transfer a material-only change on a single, unchanged, unclipped wall. */
+    public boolean canRecoverTrim() {
+        if (shapeConflict == null || !revisingShape
+            || reopened == null
+            || reopened.trim() == null
+            || !supportsTrim()
+            || groupingShape()
+            || reopened.repeat()
+                .active()
+            || reopened.clipped()
+            || symmetry.active()
+            || reopened.symmetry()
+                .active()
+            || !shape.equals(reopened.shape())
+            || !shapeTurn.equals(reopened.turn())
+            || !reopened.pin()
+                .equals(shapePin)
+            || material == null
+            || !material.block()
+                .equals(
+                    reopened.material()
+                        .block()))
+            return false;
+        BlockVariant source = reopened.trim()
+            .block();
+        return !source.equals(material.block()) && (shapeTrim == null || !source.equals(shapeTrim.block()));
+    }
+
+    public void recoverTrim() {
+        if (!canRecoverTrim()) return;
+        Cuboid bounds = shapeBounds(shapePin);
+        Material source = reopened.trim();
+        Material output = shapeTrim == null ? material : shapeTrim;
+        clearShape();
+        selection.commit(bounds, false);
+        replaceSources.clear();
+        replaceSources.add(new MatchEntry(source));
+        weightedFill = replacePaired = replaceKeepOrientation = false;
+        material = output;
+        impact = null;
+    }
+
     boolean openedGroup;
     private Set<BlockPos> copiedGroup;
     private GroupGeometry groupGeometry;
@@ -896,6 +940,7 @@ public final class EditorState {
     public boolean pasteAir;
     public String pastePreviewProblem = "";
     public String pasteTotals = "";
+    public BlockPos pasteReview;
     /** Resume aiming with the same transform after each completed paste. */
     public boolean keepPlacing;
     /** Stamp mode is scoped to this placement. Only the first successful paste establishes the grid. */
@@ -945,7 +990,7 @@ public final class EditorState {
     /** Architecture protection applies even when Paste ignores the global mask. */
     public BlockMask pasteMask() {
         if (!architectureOnly) return mask();
-        return (usesMask() ? globalMask : new MaskSettings()).mask(true);
+        return usesMask() ? globalMask.mask(true) : globalMask.reservationsOnly(true);
     }
 
     public BlockEntities pasteBlockEntities() {
@@ -1112,12 +1157,12 @@ public final class EditorState {
     }
 
     public boolean ignoresReservations() {
-        return globalMask.reservedCount() > 0 && maskTool().masked() && !usesMask();
+        return globalMask.overrideOnce && maskTool().masked() && !usesMask();
     }
 
     /** The mask the current tool's edits honor, or null when they may change any block. */
     public BlockMask mask() {
-        return usesMask() ? globalMask.mask() : null;
+        return usesMask() ? globalMask.mask() : globalMask.reservationsOnly(false);
     }
 
     public int patternStrength() {
@@ -1261,6 +1306,7 @@ public final class EditorState {
     }
 
     public void tool(Tool next) {
+        if (next != tool) globalMask.overrideOnce = globalMask.inspecting = false;
         if (buildingOperation != null && next.family != Tool.Family.SELECTION) {
             if (recolor.limiting()) recolor.restore(selection);
             operation = buildingOperation;

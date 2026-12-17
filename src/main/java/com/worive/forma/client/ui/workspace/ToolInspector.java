@@ -54,6 +54,7 @@ final class ToolInspector extends Widget {
     final Button startGuide;
     boolean guiding;
     private final Button[] nextActions;
+    private final Button repeatBox;
     private final Button back, anotherArea, anotherBlock;
     private long firstEditRevision = -1;
     private final Button[] modes = new Button[Operation.values().length];
@@ -109,7 +110,8 @@ final class ToolInspector extends Widget {
         java.util.function.BiConsumer<String, Runnable> review, Widget advanced, Workspace.Host host,
         Consumer<String> notice, Runnable saveSchematicAction, Runnable browseSchematicsAction,
         Runnable pickScatterSchematic, Runnable linkStack, Supplier<String> sectionProblem, Consumer<FillFix> fix,
-        Supplier<String> applyKey, Runnable applyFill, Runnable beginGuide, Consumer<Boolean> fillSelection) {
+        Supplier<String> applyKey, Runnable applyFill, Runnable beginGuide, Consumer<Boolean> fillSelection,
+        Runnable repeatSelection) {
         this.state = state;
         this.builds = builds;
         this.clipboard = clipboard;
@@ -205,7 +207,7 @@ final class ToolInspector extends Widget {
                 host::machineId));
         paste.primary = true;
         paste.centerLabel = true;
-        paste.label = () -> placing() ? "Paste blocks" : "Preview paste";
+        paste.label = () -> !placing() ? "Preview paste" : state.pasteReview != null ? "Retry paste" : "Paste blocks";
         paste.enabled = () -> builds.canPaste()
             && (!placing() || pastePinned.getAsBoolean() && state.pastePreviewProblem.isEmpty());
         paste.disabledHelp = () -> placing() && !state.pastePreviewProblem.isEmpty() ? state.pastePreviewProblem
@@ -377,7 +379,11 @@ final class ToolInspector extends Widget {
         };
         match = add(new BlockChips(state.replaceSources, palette, "Choose block to match", () -> {}));
         Button placeShape = actions.add(new Button("Place shape", Icon.SHAPE, () -> {
-            if (state.shapeConflict != null) state.shapeConflict = null;
+            if (state.canRecoverTrim()) {
+                state.recoverTrim();
+                fillSelection.accept(true);
+                host.frameSelection();
+            } else if (state.shapeConflict != null) state.shapeConflict = null;
             else builds.placeShape();
         }));
         startGuide = add(new Button("Guide first edit", Icon.FILL, beginGuide));
@@ -401,6 +407,13 @@ final class ToolInspector extends Widget {
         moveBox.help = "Preview moving the selected blocks";
         Button copyBox = add(new Button("Copy", null, builds::copy));
         copyBox.help = "Copy the selection and replace the clipboard";
+        repeatBox = add(new Button("Repeat…", null, repeatSelection));
+        repeatBox.help = "Repeat this selection as an editable group";
+        repeatBox.enabled = () -> sectionProblem.get()
+            .isEmpty();
+        repeatBox.disabledHelp = sectionProblem;
+        repeatBox.centerLabel = true;
+        repeatBox.face = Face.SMALL;
         nextActions = new Button[] { fillBox, replaceBox, moveBox, copyBox };
         for (Button next : nextActions) {
             next.centerLabel = true;
@@ -409,10 +422,11 @@ final class ToolInspector extends Widget {
             next.enabled = copy.enabled;
             next.disabledHelp = copy.disabledHelp;
         }
-        placeShape.label = () -> state.shapeConflict != null ? "Resume preview"
-            : state.detaching() ? "Detach bay"
-                : state.revisingShape ? "Apply revision"
-                    : state.pathMode ? "Place path" : state.groupingShape() ? "Place group" : "Place shape";
+        placeShape.label = () -> state.canRecoverTrim() ? "Replace matching trim…"
+            : state.shapeConflict != null ? "Resume preview"
+                : state.detaching() ? "Detach bay"
+                    : state.revisingShape ? "Apply revision"
+                        : state.pathMode ? "Place path" : state.groupingShape() ? "Place group" : "Place shape";
         placeShape.primary = true;
         placeShape.centerLabel = true;
         placeShape.enabled = () -> state.shapeConflict != null || builds.canPlaceShape() && placementStatus.get()
@@ -815,7 +829,8 @@ final class ToolInspector extends Widget {
         if (impact.changes() == 0) return "Already matches output";
         String prefix = state.settleEdits ? "Before settling · " : "";
         if (showMask && state.globalMask.active())
-            return prefix + (state.usesMask() ? "Mask · " + state.globalMask.label() : "Mask ignored");
+            return prefix + (state.usesMask() ? "Mask · " + state.globalMask.label()
+                : state.mask() == null ? "Mask ignored" : "Reserved areas protected");
         if (state.fillingNearest()) return prefix + "Air → nearest material";
         String output = state.pairOutputs() ? "Paired"
             : state.usesFillMix() ? state.patternMode.label : state.material.name;
@@ -919,6 +934,8 @@ final class ToolInspector extends Widget {
         int actionY = top + (hasRegion() ? 128 : 56);
         if (!offer) firstEditRevision = -1;
         boolean followUp = offer && firstEditRevision == state.selection.revision();
+        repeatBox.visible = offer && !followUp;
+        repeatBox.bounds = new Rect(x + w - 88, actionY - 24, 88, 22);
         anotherArea.visible = anotherBlock.visible = followUp;
         anotherArea.bounds = new Rect(x, actionY, w / 2, 28);
         anotherBlock.bounds = new Rect(x + w / 2 + 4, actionY, w - w / 2 - 4, 28);
@@ -1145,7 +1162,7 @@ final class ToolInspector extends Widget {
         if (offerActions()) {
             int y = anotherArea.bounds.y - 23;
             paint.label("Use selection", new Rect(x, y, 92, 22), Theme.TEXT, Face.SMALL, Align.LEFT);
-            if (!anotherArea.visible && !state.replaceSources.isEmpty()) {
+            if (!repeatBox.visible && !anotherArea.visible && !state.replaceSources.isEmpty()) {
                 String output = state.weightedFill ? state.replacePaired ? "Paired" : state.patternMode.label
                     : state.material == null ? "Choose output" : state.material.name;
                 paint.label(
