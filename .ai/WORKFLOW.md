@@ -5,10 +5,18 @@ Before editing, check `git status --short --branch` and preserve existing change
 ## Where to look
 
 - [Architecture](../docs/ARCHITECTURE.md) for boundaries, viewport input and history. [Visual language](../docs/VISUAL-LANGUAGE.md) for overlays and depth.
-- [Tool catalog](../docs/TOOL-CATALOG.md) for tools. Update the [player guide](../docs/PLAYER-GUIDE.md) when behavior changes.
+- [Documentation workflow](../docs/README.md) for the player site, [tool catalog](../docs/TOOL-CATALOG.md) and [player guide](../docs/PLAYER-GUIDE.md).
 - [Testing](../docs/TESTING.md) for profiles and Gradle tasks. Use supported GTNH convention and RetroFuturaGradle properties or addon scripts and mapped Minecraft 1.7.10 APIs.
 
 Implement Forma independently. When researching other editors, exclude their binaries and assets.
+
+## Keep the player docs current
+
+- Batch routine player documentation updates immediately before a push or merge into the default branch (`main`). Review the full set of changes going into `main` and include the affected pages under `docs/src/content/docs/` and overlapping GitHub guides in that push or merge. Feature branch edits and pushes can proceed without a docs refresh.
+- Cover changes to tools, settings, shortcuts, workflows, supported versions and file behavior. Check actual labels and defaults in source. Describe preview, apply, cancel, undo and recovery wherever they affect the player.
+- Keep tutorials reproducible, how-to guides task-focused, reference pages precise and explanations centered on how systems interact. Use small generic examples, expected outcomes and recovery steps. Link related pages and include the terms players search for.
+- Keep private plans, personal examples, world saves and raw evidence in local or ignored storage. The site content and branding directories are public inputs. Check the generated pages, search and assets for private material before publishing.
+- For a docs update, run `npm ci` and `npm run build` from `docs/` with Node.js 24. Check changed links and examples. Record in-game verification separately.
 
 ## Longer tasks
 
