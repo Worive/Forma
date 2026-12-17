@@ -147,7 +147,7 @@ public final class SchematicLibraryTests {
             .overFrames(6)
             .withinTicks(40)
             .capture("repeated-schematic")
-            .click(FormaUi.label("Copy counts"))
+            .click(FormaUi.label("vs Clipboard"))
             .awaitClient("four copies need three more of each block", c -> {
                 var notices = c.screen(EditorScreen.class)
                     .workspace()

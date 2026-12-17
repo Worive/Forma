@@ -7612,6 +7612,10 @@ public final class WorkspaceTests {
             .awaitClient(
                 "both chests stay visible",
                 c -> assertPastePreview(c.screen(EditorScreen.class), Map.of(placed, dirt, cleared, air)))
+            .client("count placements, removals and protected destinations", c -> {
+                String totals = state(c.screen(EditorScreen.class)).pasteTotals;
+                if (!"1 place · 1 clear · 2 devices".equals(totals)) throw new AssertionError(totals);
+            })
             .client(
                 "allow block entities",
                 c -> state(c.screen(EditorScreen.class)).blockEntities = BlockEntities.WITH_DATA)

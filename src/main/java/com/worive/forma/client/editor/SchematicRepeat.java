@@ -86,12 +86,15 @@ public final class SchematicRepeat {
             });
         }
         // Paste air can clear cells inside each copy. Gaps between copies always stay untouched.
+        int sourceOmissions = omitted.size();
         if (grid.gap > 0) {
             for (BlockPos pos : new Cuboid(origin, extent)) {
                 if (pos.x % step.x > size.x || pos.y % step.y > size.y || pos.z % step.z > size.z) omitted.add(pos);
             }
         }
         return BlockClipboard.imported(extent, cells, omitted, List.of())
-            .withMissing(missing);
+            .withMissing(missing)
+            .withArchitectureOnly(source.architectureOnly)
+            .withSpacing(omitted.size() - sourceOmissions + source.spacingCells * grid.copies());
     }
 }

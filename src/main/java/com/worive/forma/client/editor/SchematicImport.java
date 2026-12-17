@@ -92,6 +92,8 @@ public record SchematicImport(BlockClipboard clipboard, List<Missing> missing, S
         remaining.keySet()
             .removeAll(replacements.keySet());
         return BlockClipboard.restored(clipboard.extent, cells, clipboard.region, omitted, clipboard.entities)
-            .withMissing(remaining);
+            .withMissing(remaining)
+            .withSpacing(clipboard.spacingCells)
+            .withArchitectureOnly(clipboard.architectureOnly);
     }
 }

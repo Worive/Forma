@@ -8,10 +8,12 @@ import static org.junit.Assert.assertTrue;
 
 import java.text.NumberFormat;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import org.junit.Test;
 
+import com.worive.forma.client.editor.BuildActions;
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.Material;
 import com.worive.forma.client.editor.Tool;
@@ -21,6 +23,10 @@ import com.worive.forma.client.ui.core.UiKey;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
 import com.worive.forma.client.ui.widget.TextField;
+import com.worive.forma.common.api.BuildBackend;
+import com.worive.forma.common.api.BuildRequest;
+import com.worive.forma.common.api.BuildResult;
+import com.worive.forma.common.api.BuildTimeline;
 import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.PathDeck;
@@ -29,6 +35,91 @@ import com.worive.forma.common.core.Shape.Type;
 import com.worive.forma.common.core.ShapeRepeat;
 
 public class ShapeInspectorTest {
+
+    @Test
+    public void detachedBayTracksWorldSpaceAcrossResizeAndMove() {
+        EditorState state = new EditorState();
+        state.tool(Tool.SHAPE);
+        state.material = new Material("Brick", "minecraft:brick_block", 0, null);
+        state.shapePin = new BlockPos(0, 4, 0);
+        state.shapeRepeat = new ShapeRepeat(8, ShapeRepeat.Direction.EAST, 0);
+        BuildActions actions = new BuildActions(state, new BuildBackend() {
+
+            public String unavailable() {
+                return "";
+            }
+
+            public boolean busy() {
+                return false;
+            }
+
+            public boolean submit(BuildRequest request, Consumer<BuildResult> complete, Runnable failed) {
+                boolean placed = request instanceof BuildRequest.PlaceShape;
+                complete.accept(new BuildResult("Done", BuildTimeline.EMPTY, null, placed));
+                return true;
+            }
+        }, () -> 256);
+        actions.placeShape();
+        actions.reopenShape();
+        state.detachBay(4);
+        actions.placeShape();
+        actions.reopenShape();
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 226, 540);
+        Input input = new Input(root);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, input, null, null, new Button("", null, () -> {})));
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        input.focus(
+            inspector.childrenView()
+                .stream()
+                .filter(w -> w instanceof NumberSlider slider && slider.help.startsWith("Total shapes"))
+                .findFirst()
+                .orElseThrow());
+        input.key(UiKey.RIGHT, '\0', false, false);
+        input.key(UiKey.RIGHT, '\0', false, false);
+        assertEquals(10, state.shapeRepeat.count());
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertEquals(4, state.shapeRepeat.opening());
+        assertFalse(
+            inspector.childrenView()
+                .stream()
+                .anyMatch(
+                    w -> w.visible && (w instanceof Button b && "Leave opening".equals(b.label.get())
+                        || w instanceof NumberSlider slider && slider.help.startsWith("Bay to leave"))));
+        state.shapeRepeat = state.shapeRepeat.resized(3)
+            .resized(10);
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertTrue(button(inspector, "Skip detached bay 4").press());
+        assertEquals(4, state.shapeRepeat.opening());
+        state.shapePin = new BlockPos(0, 4, 100);
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        assertTrue(button(inspector, "Leave opening").press());
+        assertEquals(0, state.shapeRepeat.opening());
+        assertTrue(actions.canPlaceShape());
+    }
+
+    @Test
+    public void compactWallShowsTrimImmediatelyBelowType() {
+        EditorState state = new EditorState();
+        state.setShapeType(Type.WINDOW_WALL);
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 226, 160);
+        ShapeInspector inspector = root
+            .add(new ShapeInspector(state, new Input(root), null, null, new Button("", null, () -> {})));
+        inspector.availableHeight = root.bounds.height;
+        inspector.layout(0, 0, 226, root.bounds, true, true, Rect.EMPTY);
+        Button trim = button(inspector, "Inherit");
+        assertTrue(trim.bounds.bottom() <= inspector.availableHeight);
+        assertEquals(trim.bounds.y, button(inspector, "Reset").bounds.y);
+        assertTrue(
+            inspector.childrenView()
+                .stream()
+                .noneMatch(
+                    w -> w != trim && w.visible
+                        && w.bounds.intersect(trim.bounds).height > 0
+                        && w.bounds.intersect(trim.bounds).width > 0));
+    }
 
     @Test
     public void customSectionOnlyShowsRepeatControlsAndRestoresShapeSettingsOnExit() {

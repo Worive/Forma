@@ -32,7 +32,7 @@ public record BlockMask(boolean except, List<Entry> blocks, boolean air, boolean
                 || new Cuboid(min, max).volume() > 65_536) throw new IllegalArgumentException("Invalid reserved box");
         }
 
-        boolean contains(BlockPos pos) {
+        public boolean contains(BlockPos pos) {
             return pos.x >= min.x && pos.x <= max.x
                 && pos.y >= min.y
                 && pos.y <= max.y

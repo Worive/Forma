@@ -30,6 +30,8 @@ public final class ArchitectureCopy {
             }
         }
         return BlockClipboard.restored(source.extent, kept, source.region, omitted, List.of())
-            .withMissing(source.missing);
+            .withMissing(source.missing)
+            .withSpacing(source.spacingCells)
+            .withArchitectureOnly(true);
     }
 }

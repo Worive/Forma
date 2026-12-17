@@ -9,6 +9,7 @@ import org.junit.Test;
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.EditorState.Inspection;
 import com.worive.forma.client.editor.EditorState.Target;
+import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.TextEdit;
@@ -22,6 +23,7 @@ public class InspectInspectorTest {
     @Test
     public void machineBoundsReplaceTheSelectionOnlyWhilePinned() {
         EditorState state = new EditorState();
+        state.tool(Tool.INSPECT);
         InspectInspector inspector = new InspectInspector(state, null, new Widget());
         BlockPos at = new BlockPos(-16, 64, 3);
         state.selection.commit(new Cuboid(at, at), false);
@@ -47,11 +49,14 @@ public class InspectInspectorTest {
         assertFalse(exclude.press());
         state.selection.undo();
         assertEquals(125, state.selection.count());
+        assertTrue(state.inspectingSelection());
         state.selection.undo();
         state.editPin = null;
         assertFalse(exclude.press());
         assertFalse(select.press());
         assertEquals(1, state.selection.count());
+        state.tool(Tool.BOX);
+        assertFalse(state.inspectingSelection());
     }
 
     @Test

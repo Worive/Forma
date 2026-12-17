@@ -1016,7 +1016,7 @@ final class ToolInspector extends Widget {
         fill.bounds = state.original && !fixFill.visible ? bar : new Rect(bar.x, bar.y, bar.width - 110, bar.height);
         if (fill.visible) fill.help = fillHelp();
         if (fixFill.visible) fixFill.help = offeredFix == FillFix.MASK ? state.globalMask.label() : fillStatus(false);
-        undoSelection.visible = !placing && selecting;
+        undoSelection.visible = !placing && (selecting || state.inspectingSelection());
         clear.bounds = new Rect(bar.right() - 76, bar.y, 76, bar.height);
         int undoRight = state.recolor.limiting() ? bar.right() : clear.bounds.x - 4;
         int undoX = confirmsSelection() ? undoRight - 32 : bar.x;
@@ -1052,7 +1052,15 @@ final class ToolInspector extends Widget {
         vegetation.layout(area, toolsVisible && planting, !placing && planting, bar);
         boolean relighting = state.tool == Tool.LIGHTING;
         lighting.layout(area, toolsVisible && relighting, !placing && relighting, bar);
-        inspect.layout(area, toolsVisible && inspecting, !placing && inspecting, paste.bounds);
+        if (undoSelection.visible && state.inspectingSelection()) {
+            int width = (bar.width - 4) / 2;
+            undoSelection.bounds = new Rect(bar.x, bar.y, width, bar.height);
+            inspect.layout(
+                area,
+                toolsVisible && inspecting,
+                true,
+                new Rect(bar.x + width + 4, bar.y, bar.width - width - 4, bar.height));
+        } else inspect.layout(area, toolsVisible && inspecting, !placing && inspecting, paste.bounds);
         boolean cleaning = state.tool == Tool.CLEANUP;
         cleanup.layout(area, toolsVisible && cleaning, !placing && cleaning, bar);
         boolean tracing = state.tool == Tool.POLYGON || state.tool == Tool.WAND;
@@ -1210,7 +1218,8 @@ final class ToolInspector extends Widget {
             (builds.architectureOnly() ? "Architecture" : "Clipboard") + " · "
                 + number(clipboard.cells.size())
                 + (clipboard.cells.size() == 1 ? " block" : " blocks")
-                + (clipboard.omitted.isEmpty() ? "" : " · " + number(clipboard.omitted.size()) + " omitted"),
+                + (clipboard.omittedCells() == 0 ? "" : " · " + number(clipboard.omittedCells()) + " omitted")
+                + (clipboard.spacingCells == 0 ? "" : " · " + number(clipboard.spacingCells) + " spacing"),
             new Rect(x, top + 5, w, Paint.LABEL_HEIGHT),
             Theme.TEXT,
             true);

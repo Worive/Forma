@@ -604,6 +604,7 @@ public final class ViewportTools {
         state.frame.center();
         placing = false;
         state.pastePreviewProblem = "";
+        state.pasteTotals = "";
         state.stampMode(false);
         state.pasteAnchor = null;
         return true;

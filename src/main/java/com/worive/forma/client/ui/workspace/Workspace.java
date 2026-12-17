@@ -1039,19 +1039,23 @@ public final class Workspace {
                 toasts.push(Toasts.Kind.WARNING, "No architecture left. Clipboard unchanged.", null, null);
                 return;
             }
-            host.discardPaste();
+            // Filtering preserves the source bounds and transform, so the pin remains valid.
+            if (state.pasteAnchor == null || !placingPaste()) host.discardPaste();
             String summary = builds.architectureOnly()
-                ? "Architecture only · " + builds.clipboard().omitted.size()
-                    + " cells omitted · "
-                    + before.entities.size()
-                    + " entities removed"
+                ? "Devices protected · " + (before.cells.size() - builds.clipboard().cells.size())
+                    + " blocks skipped"
+                    + (before.entities.isEmpty() ? "" : " · " + before.entities.size() + " entities skipped")
                 : "Original clipboard restored";
             toasts.push(Toasts.Kind.INFO, summary, null, null);
         });
-        architecture.label = () -> builds.architectureOnly() ? "Restore original clipboard" : "Architecture only";
-        architecture.enabled = () -> builds.clipboard() != null && !builds.busy() && !state.movePending();
-        architecture.disabledHelp = () -> builds.clipboard() == null ? ToolInspector.NEED_CLIPBOARD
-            : "Finish the edit first";
+        architecture.label = () -> builds.canRestoreOriginal() ? "Restore original clipboard"
+            : builds.architectureOnly() ? "Saved shell · Devices protected" : "Architecture only";
+        architecture.enabled = () -> builds.clipboard() != null && !builds.busy()
+            && !state.movePending()
+            && (!builds.architectureOnly() || builds.canRestoreOriginal());
+        architecture.disabledHelp = () -> builds.architectureOnly() && !builds.canRestoreOriginal()
+            ? "Devices protected. The original clipboard is unavailable in this file."
+            : builds.clipboard() == null ? ToolInspector.NEED_CLIPBOARD : "Finish the edit first";
         architecture.help = "Switch the clipboard for Paste and Save. Omit block entities, GT machines and entities. "
             + "Paste protects existing devices, even when pasting air. "
             + "Restore before copying or loading another build.";
@@ -1191,8 +1195,12 @@ public final class Workspace {
         root.add(cube);
 
         speed = root.add(flightSpeedSlider());
-        maskButton = action(root, "", null, "Filter destination blocks", () -> reveal(Panel.MASK));
-        maskButton.label = () -> state.globalMask.active() ? "Edit mask" : "Mask";
+        maskButton = action(root, "", null, "Filter destination blocks", () -> {
+            if (state.ignoresReservations()) state.unmasked.remove(state.maskTool());
+            else reveal(Panel.MASK);
+        });
+        maskButton.label = () -> state.ignoresReservations() ? "Use mask"
+            : state.globalMask.active() ? "Edit mask" : "Mask";
         maskButton.active = () -> state.mask() != null;
         maskButton.centerLabel = true;
         keybindings = new KeybindingsMenu(input, clipboard, () -> input.popupOpen(settings));
@@ -1653,6 +1661,7 @@ public final class Workspace {
         WORLD(""),
         PASTE("paste adjustment"),
         AREA("area change"),
+        SELECTION("selection change"),
         MATERIAL("material change"),
         PIN("pin edit"),
         COLOR("color change"),
@@ -1679,6 +1688,7 @@ public final class Workspace {
     private HistoryOwner historyOwner() {
         if (placingPaste()) return HistoryOwner.PASTE;
         if (state.recolor.limiting()) return HistoryOwner.AREA;
+        if (state.inspectingSelection()) return HistoryOwner.SELECTION;
         if (state.tool == Tool.SHAPE && state.editingSection()) return HistoryOwner.MATERIAL;
         if (state.editingPins()) return HistoryOwner.PIN;
         if (state.tool == Tool.RECOLOR) return HistoryOwner.COLOR;
@@ -1694,7 +1704,7 @@ public final class Workspace {
     private boolean canNavigate(boolean back) {
         return switch (historyOwner()) {
             case PASTE -> state.pasteHistory.canNavigate(back);
-            case AREA -> builds.canNavigateSelection()
+            case AREA, SELECTION -> builds.canNavigateSelection()
                 && (back ? state.selection.canUndo() : state.selection.canRedo());
             case MATERIAL -> !builds.busy() && state.canNavigateMaterials(back);
             case PIN -> !builds.busy() && (back ? state.canUndoPin() : state.canRedoPin());
@@ -1707,7 +1717,7 @@ public final class Workspace {
     private void navigate(boolean back) {
         switch (historyOwner()) {
             case PASTE -> state.pasteHistory.navigate(back);
-            case AREA -> {
+            case AREA, SELECTION -> {
                 if (back) state.selection.undo();
                 else state.selection.redo();
             }
@@ -1779,6 +1789,7 @@ public final class Workspace {
         else if (section) {
             toasts.draft("Section paused", () -> { if (state.pausedBuild()) selectTool(Tool.SHAPE); });
         }
+        if (state.ignoresReservations()) toasts.dismissSuccess();
         if (tool == Tool.CLIPBOARD && state.hasPasteDraft(builds.clipboard()) && host.resumePaste())
             state.resumePaste(builds.clipboard());
         if (kept > 0) {
@@ -2710,6 +2721,7 @@ public final class Workspace {
     }
 
     private String maskHelp() {
+        if (state.ignoresReservations()) return "Restore the mask and reserved areas for " + state.maskTool().title;
         if (!state.globalMask.active()) return "Open the Mask panel: which existing blocks edits may change";
         return "Mask: " + state.globalMask.label()
             + (state.usesMask() ? "" : "\n" + state.maskTool().title + " ignores the mask");
@@ -2900,6 +2912,7 @@ public final class Workspace {
 
     public void tick() {
         announceResult();
+        if (state.inspectingSelection()) toasts.dismissSuccess();
         worldProperties.refresh();
         if (!state.pausedBuild()) toasts.dismissDraft();
         boolean inspecting = showsSelectionBlocks() && expanded.contains(Panel.BLOCKS);
@@ -3175,17 +3188,24 @@ public final class Workspace {
             if (guide == Guide.ROAD && (guideComplete || !state.shapeReady() || !builds.canPlaceShape())) status = "";
         }
         if (filled()) status = "";
+        if (!builds.busy() && placingPaste() && state.pasteAnchor != null && !state.pasteTotals.isEmpty())
+            status = state.pasteTotals;
+        boolean ignored = state.ignoresReservations() && !builds.busy();
+        if (ignored) status = "Reserved areas ignored · Use mask";
         if (reviewingFill())
             statusArea = new Rect(statusArea.x, statusArea.y, statusArea.width - 110, statusArea.height);
         int reserve = worldProperties.physicsStatus()
             .isEmpty() ? 0 : paint.smallWidth(worldProperties.physicsStatus()) + 8;
         if (!status.isEmpty()) {
-            paint.roundedFill(new Rect(statusArea.x, statusArea.y + 8, 6, 6), 3, ToolStyle.color(state.tool));
+            paint.roundedFill(
+                new Rect(statusArea.x, statusArea.y + 8, 6, 6),
+                3,
+                ignored ? Theme.INVALID : ToolStyle.color(state.tool));
         }
         paint.label(
             status,
             new Rect(statusArea.x + 12, statusArea.y, statusArea.width - reserve - 12, statusArea.height),
-            Theme.TEXT,
+            ignored ? Theme.INVALID : Theme.TEXT,
             Face.SMALL,
             Align.LEFT);
         // Frozen physics changes how edits behave, so it stays visible beside every tool status.
@@ -3373,7 +3393,8 @@ public final class Workspace {
                 if (conflict == null) toasts.result(Toasts.Kind.ERROR, text, label, run);
                 else {
                     String key = host.originalKey();
-                    String hint = state.revisingShape && !key.isEmpty() ? " · Hold " + key + " for original" : "";
+                    String hint = state.revisingShape && text.contains("Block changed") ? " · Keep edits? Use Replace"
+                        : state.revisingShape && !key.isEmpty() ? " · Hold " + key + " for original" : "";
                     toasts.result(
                         Toasts.Kind.ERROR,
                         text + hint,

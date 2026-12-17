@@ -701,6 +701,7 @@ public class BuildActionsTest {
         assertFalse(actions.architectureOnly());
         assertTrue(actions.toggleArchitecture(block -> block.metadata() == 2));
         BlockClipboard shell = actions.clipboard();
+        assertTrue(actions.canRestoreOriginal());
         assertSame(shell, state.pathSource);
         assertEquals(source.region, shell.region);
         assertEquals(end, shell.extent);
@@ -745,9 +746,29 @@ public class BuildActionsTest {
                 .minY());
         assertNull(state.mask());
         actions.loadClipboard(shell);
+        assertTrue(actions.architectureOnly());
+        assertFalse(actions.canRestoreOriginal());
+        assertFalse(actions.toggleArchitecture(block -> true));
+        assertSame(shell, actions.clipboard());
+        assertTrue(actions.paste(first));
+        BuildRequest.Masked reloaded = (BuildRequest.Masked) backend.request;
+        assertTrue(
+            reloaded.mask()
+                .skipDevices());
+        assertNull(
+            reloaded.mask()
+                .minY());
+        BuildRequest.Paste edit = (BuildRequest.Paste) reloaded.edit();
+        assertTrue(edit.pasteAir());
+        assertEquals(BlockEntities.SKIP, edit.blockEntities());
+        assertEquals(Entities.SKIP, edit.entities());
+        backend.finish(new BuildResult("Pasted", BuildTimeline.EMPTY, null, true));
+        actions.loadClipboard(source);
         assertNull(state.pasteMask());
         assertFalse(actions.architectureOnly());
-        assertSame(shell, actions.clipboard());
+        assertFalse(actions.canRestoreOriginal());
+        assertEquals(BlockEntities.WITH_DATA, state.pasteBlockEntities());
+        assertEquals(Entities.INCLUDE, state.pasteEntities());
     }
 
     @Test

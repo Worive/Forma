@@ -50,7 +50,10 @@ final class VegetationInspector extends Widget {
         planting = add(new Button("Plants", null, () -> state.scatter = false));
         planting.centerLabel = true;
         planting.active = () -> !state.scatter;
-        schematics = add(new Button("Scatter", null, () -> state.scatter = true));
+        schematics = add(new Button("Scatter", null, () -> {
+            if (!state.scatter) state.scatterScanning = true;
+            state.scatter = true;
+        }));
         schematics.centerLabel = true;
         planting.selectedColor = schematics.selectedColor = ToolStyle.color(Tool.VEGETATION);
         schematics.active = () -> state.scatter;
@@ -180,6 +183,8 @@ final class VegetationInspector extends Widget {
             if (builds.scatterSourceCount() == 0)
                 return hasClipboard() ? "Check Clipboard or add a schematic" : "Add a schematic or copy blocks";
             if (state.selection.count() == 0) return "Select air above the ground";
+            if (state.scatterTooLarge) return "Selection too large to preview";
+            if (state.scatterScanning) return "Calculating preview…";
             if (state.scatterCopies == 0) return "No copies in preview";
             return state.scatterCopies == 1 ? "1 copy in preview" : state.scatterCopies + " copies in preview";
         }

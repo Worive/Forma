@@ -23,6 +23,15 @@ public final class BlockClipboard {
     public final Set<BlockPos> omitted;
     /** Source names for the subset of holes that can be explicitly remapped on schematic review. */
     public final Map<String, List<BlockPos>> missing;
+    /** Paste protects destination devices, independently of any holes in this copy. */
+    public final boolean architectureOnly;
+    /** Intentional spacing within omitted positions, for material reports only. */
+    public final int spacingCells;
+
+    public int omittedCells() {
+        return omitted.size() - spacingCells;
+    }
+
     /** How many cells carry block entity data. */
     public final int blockEntities;
     /** Copied entities, never players. */
@@ -68,6 +77,8 @@ public final class BlockClipboard {
         this.region = Collections.unmodifiableList(new ArrayList<>(region));
         this.omitted = omitted;
         this.missing = Map.of();
+        this.architectureOnly = false;
+        this.spacingCells = 0;
         this.entities = List.copyOf(entities);
         int count = 0;
         for (Cell cell : cells) if (cell.data != null) count++;
@@ -76,19 +87,31 @@ public final class BlockClipboard {
 
     public BlockClipboard withMissing(Map<String, List<BlockPos>> names) {
         if (names.isEmpty() && missing.isEmpty()) return this;
-        return new BlockClipboard(this, names);
+        Map<String, List<BlockPos>> snapshot = new HashMap<>();
+        names.forEach((name, offsets) -> snapshot.put(name, List.copyOf(offsets)));
+        return new BlockClipboard(this, Map.copyOf(snapshot), architectureOnly, spacingCells);
     }
 
-    private BlockClipboard(BlockClipboard source, Map<String, List<BlockPos>> names) {
+    public BlockClipboard withArchitectureOnly(boolean enabled) {
+        return enabled == architectureOnly ? this : new BlockClipboard(this, missing, enabled, spacingCells);
+    }
+
+    public BlockClipboard withSpacing(int count) {
+        if (count < 0 || count > omitted.size()) throw new IllegalArgumentException("Invalid spacing count");
+        return count == spacingCells ? this : new BlockClipboard(this, missing, architectureOnly, count);
+    }
+
+    private BlockClipboard(BlockClipboard source, Map<String, List<BlockPos>> names, boolean architectureOnly,
+        int spacingCells) {
+        this.spacingCells = spacingCells;
         extent = source.extent;
         cells = source.cells;
         region = source.region;
         omitted = source.omitted;
         entities = source.entities;
         blockEntities = source.blockEntities;
-        Map<String, List<BlockPos>> snapshot = new HashMap<>();
-        names.forEach((name, offsets) -> snapshot.put(name, List.copyOf(offsets)));
-        missing = Map.copyOf(snapshot);
+        missing = names;
+        this.architectureOnly = architectureOnly;
     }
 
     /** The box the clipboard covers with its minimum corner at {@code anchor}, before any turn or mirror. */

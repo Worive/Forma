@@ -381,13 +381,16 @@ public class SchematicFilesTest {
             files.save(name, copy);
             SchematicImport loaded = files.load(name);
             BlockClipboard saved = loaded.clipboard();
+            assertEquals(filtered, saved.architectureOnly);
             assertEquals(filtered ? Set.of(gap, machine, missing) : Set.of(gap, missing), saved.omitted);
             assertEquals(filtered ? 1 : 2, saved.cells.size());
             assertEquals(source.missing, saved.missing);
             BlockClipboard remapped = loaded.replace(Map.of("gone:block", stone));
+            assertEquals(filtered, remapped.architectureOnly);
             assertEquals(filtered ? Set.of(gap, machine) : Set.of(gap), remapped.omitted);
 
             BlockClipboard row = SchematicRepeat.repeat(saved, grid);
+            assertEquals(filtered, row.architectureOnly);
             assertEquals(SchematicRepeat.repeat(copy, grid).omitted, row.omitted);
             assertEquals(Map.of("gone:block", List.of(missing, new BlockPos(10, 0, 0))), row.missing);
             assertEquals(saved.omitted.size() * 2 + 1, row.omitted.size());
@@ -430,7 +433,8 @@ public class SchematicFilesTest {
                     SchematicImport.GT_MACHINES,
                     List.of(new BlockPos(1, 0, 0), new BlockPos(5, 0, 0)))),
             row.missing());
-        assertEquals("1 block type missing (gregtech: 1) · 10 omitted cells preserved", row.report());
+        assertEquals("1 block type missing (gregtech: 1) · 2 omitted cells preserved", row.report());
+        assertEquals(8, row.clipboard().spacingCells);
         BlockClipboard filled = row
             .replace(Map.of(SchematicImport.GT_MACHINES, new BlockVariant("minecraft:stone", 1)));
         partial.save("filled", filled);
@@ -484,6 +488,44 @@ public class SchematicFilesTest {
             assertNull(cell.data);
         }
         assertEquals(Set.of(new BlockPos(1, 0, 0), new BlockPos(2, 0, 0)), imported.clipboard().omitted);
+    }
+
+    @Test
+    public void architectureIntentSurvivesWithoutOmissionsAndAfterReplacingAndRepeating() throws IOException {
+        SchematicFiles files = files(IDS);
+        BlockClipboard ordinary = new BlockClipboard(new BlockPos(1, 0, 0), List.of(sample().cells.get(0)));
+        assertFalse(
+            files.encode(ordinary)
+                .hasKey("FormaArchitectureOnly"));
+        files.save("wall", ArchitectureCopy.filter(ordinary, block -> true));
+        SchematicImport wall = files.load("wall");
+        assertTrue(wall.clipboard().omitted.isEmpty());
+        assertTrue(wall.clipboard().architectureOnly);
+        BlockClipboard replaced = wall.replace(
+            Map.of(),
+            Map.of(
+                wall.sources()
+                    .get(0)
+                    .key(),
+                new BlockVariant("minecraft:stone", 1)));
+        assertTrue(replaced.architectureOnly);
+        BlockClipboard row = SchematicRepeat.repeat(replaced, new SchematicRepeat.Grid(2, 1, 1, 3));
+        files.save("row", row);
+        BlockClipboard restored = files.load("row")
+            .clipboard();
+        assertEquals(3, restored.spacingCells);
+        assertEquals(0, restored.omittedCells());
+        NBTTagCompound badSpacing = files.encode(row);
+        badSpacing.setInteger("FormaSpacingCells", 4);
+        assertThrows(IOException.class, () -> files.decode(badSpacing));
+        assertTrue(
+            files.load("row")
+                .clipboard().architectureOnly);
+        NBTTagCompound invalid = files.encode(ordinary);
+        invalid.setString("FormaArchitectureOnly", "yes");
+        assertThrows(IOException.class, () -> files.decode(invalid));
+        invalid.setByte("FormaArchitectureOnly", (byte) 2);
+        assertThrows(IOException.class, () -> files.decode(invalid));
     }
 
     @Test

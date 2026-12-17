@@ -106,6 +106,7 @@ public class MaterialPaletteTest {
         var rows = root.add(new SectionMaterials(state, palette, clipboard));
         rows.layout(0, 0, 232);
         int height = rows.height();
+        assertEquals("2 materials", rows.heading());
         input.down(190, 10, 0);
         input.up(190, 10, 0);
         rows.layout(0, 0, 232);

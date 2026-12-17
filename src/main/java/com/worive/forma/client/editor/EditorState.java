@@ -229,6 +229,22 @@ public final class EditorState {
     public int wandLimit = SelectionShapes.MAX_CONNECTED;
     public Target target;
     public Inspection inspection;
+    private boolean inspectSelection;
+
+    /** Keep Inspect undo local until the builder leaves the tool, even after the last selection step. */
+    public void editMachineSelection(boolean exclude) {
+        Cuboid plan = machinePlan();
+        if (plan == null) return;
+        long before = selection.revision();
+        if (exclude) selection.subtract(List.of(plan));
+        else selection.commit(plan, false);
+        if (selection.revision() != before) inspectSelection = true;
+    }
+
+    public boolean inspectingSelection() {
+        return tool == Tool.INSPECT && inspectSelection;
+    }
+
     public int serviceClearance;
     public Material material;
     public Shape shape = new Shape(Type.BOX, Fill.SOLID, Anchor.BASE_CENTER, 3, 3, 3);
@@ -655,6 +671,8 @@ public final class EditorState {
     public boolean scatterFoundation;
     /** How many copies the scatter preview shows, set by the viewport. */
     public int scatterCopies;
+    public boolean scatterScanning;
+    public boolean scatterTooLarge;
     public Channel lightChannel = Channel.BOTH;
     public LightMode lightMode = LightMode.RECALCULATE;
     public int lightLevel = 15;
@@ -877,6 +895,7 @@ public final class EditorState {
     public BlockTransform pasteTransform = BlockTransform.NONE;
     public boolean pasteAir;
     public String pastePreviewProblem = "";
+    public String pasteTotals = "";
     /** Resume aiming with the same transform after each completed paste. */
     public boolean keepPlacing;
     /** Stamp mode is scoped to this placement. Only the first successful paste establishes the grid. */
@@ -921,20 +940,20 @@ public final class EditorState {
             && (stampSource.entities.isEmpty() || entities == Entities.SKIP);
     }
 
-    BlockClipboard originalClipboard;
+    boolean architectureOnly;
 
     /** Architecture protection applies even when Paste ignores the global mask. */
     public BlockMask pasteMask() {
-        if (originalClipboard == null) return mask();
+        if (!architectureOnly) return mask();
         return (usesMask() ? globalMask : new MaskSettings()).mask(true);
     }
 
     public BlockEntities pasteBlockEntities() {
-        return originalClipboard == null ? blockEntities : BlockEntities.SKIP;
+        return architectureOnly ? BlockEntities.SKIP : blockEntities;
     }
 
     public Entities pasteEntities() {
-        return originalClipboard == null ? entities : Entities.SKIP;
+        return architectureOnly ? Entities.SKIP : entities;
     }
 
     /** What Paste, Move, and Stack do with blocks that hold block entity data. */
@@ -1092,6 +1111,10 @@ public final class EditorState {
         return !unmasked.contains(maskTool());
     }
 
+    public boolean ignoresReservations() {
+        return globalMask.reservedCount() > 0 && maskTool().masked() && !usesMask();
+    }
+
     /** The mask the current tool's edits honor, or null when they may change any block. */
     public BlockMask mask() {
         return usesMask() ? globalMask.mask() : null;
@@ -1244,6 +1267,7 @@ public final class EditorState {
             buildingOperation = null;
         }
         if (tool != next) {
+            inspectSelection = false;
             if (editingSection()) pauseSection();
             if (next != Tool.STACK || tool != Tool.BOX && tool != Tool.SHAPE) finishCopyReview(false);
             wand = null;

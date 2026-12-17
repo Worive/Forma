@@ -1797,6 +1797,7 @@ public final class WorldViewport {
         if (paste != null && placement != null && placement.clipboard == paste.ghosts) closePlacement();
         paste = null;
         state.pastePreviewProblem = "";
+        state.pasteTotals = "";
         pasteSource = pasteTurned = null;
         pasteTurnedBy = null;
     }
@@ -1848,21 +1849,36 @@ public final class WorldViewport {
         if (paste == null || !key.equals(paste.key)) paste = new PastePreview(key, pasteTurned, paste);
         if (paste.scanning()) {
             Predicate<BlockPos> allowed = WorldMask.batch(mc.theWorld, mask, paste::unloaded);
-            paste.advance(
-                pos -> allowed.test(pos) && (!skipTiles || !mc.theWorld.getBlock(pos.x, pos.y, pos.z)
-                    .hasTileEntity(mc.theWorld.getBlockMetadata(pos.x, pos.y, pos.z))),
-                pos -> {
-                    if (!loadedColumn(mc.theWorld, pos.x, pos.z)) {
-                        paste.unloaded();
-                        return false;
-                    }
-                    return removable(mc.theWorld, pos, false);
-                },
-                cell -> hasTile(cell.block),
-                System.nanoTime() + 3_000_000L);
+            paste.advance(pos -> {
+                boolean accepted = allowed.test(pos);
+                if (!paste.scanning()) return false;
+                if (skipTiles || !accepted && mask != null && mask.skipDevices()) {
+                    Block target = mc.theWorld.getBlock(pos.x, pos.y, pos.z);
+                    if (target.hasTileEntity(mc.theWorld.getBlockMetadata(pos.x, pos.y, pos.z))
+                        || mask != null && mask.skipDevices()
+                            && "gregtech:gt.blockmachines".equals(Block.blockRegistry.getNameForObject(target)))
+                        return paste.denied(true, pos);
+                }
+                return accepted || paste.denied(false, pos);
+            }, pos -> {
+                if (!loadedColumn(mc.theWorld, pos.x, pos.z)) {
+                    paste.unloaded();
+                    return false;
+                }
+                return removable(mc.theWorld, pos, false);
+            }, cell -> hasTile(cell.block), cell -> {
+                if (cell.data != null) return false;
+                BlockPos pos = paste.from.add(cell.offset);
+                Block current = mc.theWorld.getBlock(pos.x, pos.y, pos.z);
+                return cell.block.registry()
+                    .equals(Block.blockRegistry.getNameForObject(current))
+                    && mc.theWorld.getBlockMetadata(pos.x, pos.y, pos.z) == cell.block.metadata()
+                    && !current.hasTileEntity(cell.block.metadata());
+            }, System.nanoTime() + 3_000_000L);
             if (!paste.scanning()) pasteRefresh = worldTick + 10;
         }
         state.pastePreviewProblem = paste.problem();
+        state.pasteTotals = paste.totals();
         if (!state.pastePreviewProblem.isEmpty()) {
             Cuboid span = clipboard.span(anchor);
             keyedOutline(bounds(turn.apply(span, span)), paste.scanning() ? PENDING_EDGE : INVALID);
@@ -2475,6 +2491,7 @@ public final class WorldViewport {
         if (state.tool == Tool.VEGETATION && state.selection.count() > 0) {
             updateVegetation();
         } else {
+            state.scatterScanning = state.scatterTooLarge = false;
             Map<BlockPos, BlockVariant> cells = shapePreview != null && state.tool == Tool.SHAPE ? shapeGhost : null;
             if (!Objects.equals(ghostKey, cells)) {
                 ghostKey = cells;
@@ -2517,6 +2534,8 @@ public final class WorldViewport {
         VegetationScan scan = ghostKey instanceof VegetationScan current ? current : null;
         if (scan == null || !key.equals(scan.key)) {
             publishGhost(Collections.emptyMap(), 0);
+            state.scatterScanning = state.scatter;
+            state.scatterTooLarge = false;
             scan = null;
         }
         if (scan == null || scan.refreshDue(tick)) {
@@ -2525,9 +2544,12 @@ public final class WorldViewport {
             if (SelectionShapes.columns(state.selection.outlines()) <= MAX_GHOST_COLUMNS) {
                 if (state.scatter) scatterPreview(scan, scatterSources, settings, mask);
                 else plantPreview(scan, mask);
-            }
+            } else state.scatterTooLarge = state.scatter;
         }
-        if (scan.advance(tick)) publishGhost(scan.cells, scan.copies);
+        if (scan.advance(tick)) {
+            state.scatterScanning = false;
+            publishGhost(scan.cells, scan.copies);
+        }
     }
 
     static final class VegetationScan {

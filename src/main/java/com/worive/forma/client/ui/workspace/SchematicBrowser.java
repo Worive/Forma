@@ -46,6 +46,7 @@ final class SchematicBrowser extends Widget {
     private static final String ALL_FOLDERS = "All folders";
     private static final String ALL_TAGS = "All tags";
     private static final String ALL_MODS = "All mods";
+    private static final String PROTECTION = "Architecture only · Devices protected";
 
     private final Workspace.Host host;
     private final BuildActions builds;
@@ -663,14 +664,16 @@ final class SchematicBrowser extends Widget {
         host.discardPaste();
         builds.loadClipboard(clipboard, missing);
         host.pasteClipboard();
+        if (clipboard.architectureOnly) name += " · " + PROTECTION;
         if (imported.report()
             .isEmpty()) toasts.push(Toasts.Kind.SUCCESS, "Loaded " + name, null, null);
         else if (imported.missing()
             .isEmpty() || clipboard == imported.clipboard())
             toasts.push(Toasts.Kind.WARNING, name + " · " + imported.report(), null, null);
         else {
-            int omitted = builds.clipboard().omitted.size();
-            String summary = omitted == 0 ? "All missing blocks mapped" : numbers.format(omitted) + " cells omitted";
+            int omitted = clipboard.omittedCells();
+            String summary = omitted == 0 ? "All missing blocks mapped"
+                : numbers.format(omitted) + (omitted == 1 ? " cell omitted" : " cells omitted");
             toasts.push(Toasts.Kind.INFO, name + " · " + summary, null, null);
         }
         discardReview();
@@ -843,10 +846,10 @@ final class SchematicBrowser extends Widget {
             restore.disabledHelp = () -> "Only original versions can be restored";
             back = add(new Button("Back", Icon.PREVIOUS, this::back));
             back.centerLabel = true;
-            changes = add(new Button("Copy counts", Icon.CLIPBOARD, this::copyChanges));
+            changes = add(new Button("vs Clipboard", Icon.CLIPBOARD, this::copyChanges));
             changes.enabled = () -> result != null && builds.clipboard() != null && !builds.busy();
-            changes.help = "Compare clipboard and preview quantities only. Add and Remove are counts. "
-                + "World edits, positions and item costs excluded.";
+            changes.help = "Copy preview counts compared with the current clipboard. Add and Remove show differences. "
+                + "Right-click Place for the full build list. World edits and item costs excluded.";
             place = add(
                 new ClipboardReport(
                     "Place",
@@ -863,7 +866,7 @@ final class SchematicBrowser extends Widget {
             place.centerLabel = true;
             place.enabled = () -> visible && !builds.busy();
             place.label = () -> picking != null ? "Add to scatter"
-                : result != null && !result.omitted.isEmpty() ? "Place with omissions" : "Place";
+                : result != null && report().omitted() > 0 ? "Place with omissions" : "Place";
             visible = false;
         }
 
@@ -952,11 +955,12 @@ final class SchematicBrowser extends Widget {
             if (source == null) return;
             input.closePopup();
             returnAfterPicking.run();
+            boolean shell = imported.clipboard().architectureOnly;
             palette.open(
                 "Choose replacement · " + source.registry(),
                 () -> choices.get(source),
                 block -> update(source, block),
-                SchematicBrowser::canReplaceWith);
+                material -> canReplaceWith(material) && (!shell || host.ordinaryBlock(material.block())));
         }
 
         private void update(Source source, Material block) {
@@ -1033,20 +1037,35 @@ final class SchematicBrowser extends Widget {
 
         @Override
         protected void draw(Paint paint, Input input) {
+            int titleWidth = bounds.width - 36;
+            if (picking == null && result.architectureOnly) {
+                paint.label(
+                    PROTECTION,
+                    new Rect(bounds.x, bounds.y, titleWidth, 24),
+                    Theme.READY,
+                    Face.SMALL,
+                    Align.RIGHT);
+                titleWidth = Math.max(0, titleWidth - paint.smallWidth(PROTECTION) - 8);
+            }
             paint.label(
                 fileName,
-                new Rect(bounds.x, bounds.y, bounds.width - 36, 24),
+                new Rect(bounds.x, bounds.y, titleWidth, 24),
                 Theme.TEXT,
                 Face.DIALOG_TITLE,
                 Align.LEFT);
+            ClipboardReport.Snapshot report = report();
+            int blocks = report.counts()
+                .total();
             String size = (result.extent.x + 1) + "×"
                 + (result.extent.y + 1)
                 + "×"
                 + (result.extent.z + 1)
                 + " · "
-                + numbers.format(result.cells.size())
-                + " blocks";
-            if (!result.omitted.isEmpty()) size += " · " + numbers.format(result.omitted.size()) + " omitted";
+                + numbers.format(blocks)
+                + (blocks == 1 ? " block" : " blocks");
+            if (report.omitted() > 0) size += " · " + numbers.format(report.omitted()) + " omitted";
+            if (report.spacing() > 0)
+                size += " · " + numbers.format(report.spacing()) + (report.spacing() == 1 ? " gap cell" : " gap cells");
             paint.label(size, new Rect(bounds.x, bounds.y + 23, bounds.width, 18), Theme.MUTED, Face.SMALL, Align.LEFT);
             Source source = source();
             if (source != null) {

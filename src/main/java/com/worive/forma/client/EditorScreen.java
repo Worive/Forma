@@ -206,6 +206,8 @@ final class EditorScreen extends GuiScreen {
                 return EditorShortcut.TARGET.binding(toggle.getKeyCode()) + " pins a column";
             if (tool == Tool.SHAPE && state.pathMode)
                 return EditorShortcut.TARGET.binding(toggle.getKeyCode()) + " adds a path pin";
+            if (tool == Tool.VEGETATION && state.selection.count() > 0)
+                return "Review the preview, then " + EditorShortcut.CONFIRM.keys(toggle.getKeyCode()) + " to apply";
             return EditorShortcut.toolHint(tool, toggle.getKeyCode());
         }
 

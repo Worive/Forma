@@ -104,6 +104,9 @@ public class ClipboardReportTest {
             Set.of(),
             Map.of(),
             variant -> true);
+        assertTrue(
+            report.summary(NumberFormat.getInstance(), cell -> 0)
+                .contains("Cells omitted · 2\nRepeat spacing · 1 cell\n"));
         assertEquals(
             2,
             report.counts()
@@ -114,7 +117,7 @@ public class ClipboardReportTest {
         assertTrue(
             report.export()
                 .endsWith(
-                    "2\tmod:block\t14\t2\tBlock entity data\t\n\tmissing:ore\t\t\tUnresolved mapping\t2\n\t\t\t\tOmitted\t3"));
+                    "2\tmod:block\t14\t2\tBlock entity data\t\n\tmissing:ore\t\t\tUnresolved mapping\t2\n\t\t\t\tOmitted\t2\n\t\t\t\tRepeat spacing\t1"));
         assertTrue(
             report
                 .changesFrom(
@@ -143,6 +146,39 @@ public class ClipboardReportTest {
             4,
             resolved.counts()
                 .total());
+    }
+
+    @Test
+    public void fourCopiesReportNineSpacingCellsOnTheCorrectSideOfEachComparison() {
+        var single = new BlockClipboard(
+            end,
+            List.of(new Cell(origin, block), new Cell(second, block), new Cell(end, block)));
+        var repeated = SchematicRepeat.repeat(single, new SchematicRepeat.Grid(2, 2, 1, 1));
+        var preview = ClipboardReport.Snapshot
+            .preview(single, repeated, 4, List.of(), Set.of(), Map.of(), variant -> true);
+        var baseline = ClipboardReport.Snapshot
+            .preview(single, single, 1, List.of(), Set.of(), Map.of(), variant -> true);
+        var loaded = new ClipboardReport.Snapshot(preview.counts(), repeated, Map.of(), variant -> true);
+        assertEquals(0, preview.omitted());
+        assertEquals(9, preview.spacing());
+        assertEquals(preview.export(), loaded.export());
+        String summary = preview.summary(NumberFormat.getInstance(), cell -> 0);
+        assertTrue(summary.contains("Repeat spacing · 9 cells"));
+        assertFalse(summary.contains("omitted"));
+        String list = preview.export();
+        assertTrue(list.startsWith("Build list"));
+        assertTrue(list.contains("\n12\tmod:block"));
+        assertTrue(list.endsWith("\n\t\t\t\tRepeat spacing\t9"));
+        assertFalse(list.contains("Omitted"));
+        String changes = preview.changesFrom(baseline, cell -> 0);
+        assertTrue(changes.contains("Clipboard (baseline)\tPreview"));
+        assertTrue(changes.contains("\n9\t0\tmod:block\t14\t3\t12"));
+        assertTrue(changes.endsWith("\n\t\t\t\t\t9\t\tRepeat spacing"));
+        assertTrue(
+            baseline.changesFrom(loaded, cell -> 0)
+                .endsWith("\n\t\t\t\t9\t\t\tRepeat spacing"));
+        for (String line : list.split("\n")) assertEquals(6, line.split("\t", -1).length);
+        for (String line : changes.split("\n")) assertEquals(8, line.split("\t", -1).length);
     }
 
     @Test

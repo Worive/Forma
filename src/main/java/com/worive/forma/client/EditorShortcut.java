@@ -677,7 +677,7 @@ enum EditorShortcut {
         };
     }
 
-    private String keys(int toggleKey) {
+    String keys(int toggleKey) {
         return hint(toggleKey, "").keys()
             .isEmpty() ? label : hint(toggleKey, "").keys();
     }

@@ -137,6 +137,10 @@ final class Toasts extends Widget {
         result = toasts.get(toasts.size() - 1);
     }
 
+    void dismissSuccess() {
+        if (result != null && result.kind == Kind.SUCCESS) dismiss(result);
+    }
+
     /** Anchors the stack's bottom-right corner. */
     void anchor(int right, int bottom) {
         this.right = right;

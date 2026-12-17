@@ -68,7 +68,7 @@ final class ClipboardReport extends Button {
         Snapshot report = enabled.getAsBoolean() ? source.get() : null;
         if (input.clipboard != null && report != null) {
             notice.accept(
-                copy(input, report.export(readMachine)) ? "Copied rebuild report"
+                copy(input, report.export(readMachine)) ? "Copied build list"
                     : "Clipboard unavailable · Report not copied");
         }
         // Never capture a secondary click. Button.up would start placement.
@@ -87,7 +87,7 @@ final class ClipboardReport extends Button {
         }
     }
 
-    record Snapshot(String heading, BlockCounts counts, BlockClipboard single, int copies, int omitted,
+    record Snapshot(String heading, BlockCounts counts, BlockClipboard single, int copies, int omitted, int spacing,
         Map<String, Integer> unresolved, Map<BlockPos, Integer> machineIds, Predicate<BlockVariant> ordinary) {
 
         Snapshot(BlockCounts counts, BlockClipboard clipboard, Map<String, Integer> missing,
@@ -97,7 +97,8 @@ final class ClipboardReport extends Button {
                 counts,
                 clipboard,
                 1,
-                clipboard.omitted.size(),
+                clipboard.omittedCells(),
+                clipboard.spacingCells,
                 missing,
                 Map.of(),
                 ordinary);
@@ -114,7 +115,8 @@ final class ClipboardReport extends Button {
                 counts,
                 single,
                 copies,
-                result.omitted.size(),
+                result.omittedCells(),
+                result.spacingCells,
                 unresolved,
                 machineIds,
                 ordinary);
@@ -137,13 +139,16 @@ final class ClipboardReport extends Button {
         }
 
         String summary(NumberFormat numbers, ToIntFunction<BlockClipboard.Cell> readMachine) {
-            StringBuilder text = new StringBuilder("Block states only · item costs unknown\n");
+            StringBuilder text = new StringBuilder("Build list · block states only · item costs unknown\n");
             if (!unresolved.isEmpty()) text.append("Unresolved mappings · affected cells · ")
                 .append(numbers.format(omitted - otherOmissions()))
                 .append('\n');
             if (otherOmissions() > 0) text.append("Cells omitted · ")
                 .append(numbers.format(otherOmissions()))
                 .append('\n');
+            if (spacing > 0) text.append("Repeat spacing · ")
+                .append(numbers.format(spacing))
+                .append(spacing == 1 ? " cell\n" : " cells\n");
             int manual = 0;
             int defaults = 0;
             int unknown = 0;
@@ -228,7 +233,7 @@ final class ClipboardReport extends Button {
             before.keySet()
                 .forEach(key -> after.putIfAbsent(key, Amount.NONE));
             StringBuilder text = new StringBuilder(
-                "Add\tRemove\tRegistry\tMetadata\tClipboard\tPreview\tConfigure manually (preview)\tStatus (item costs unknown)");
+                "Add\tRemove\tRegistry\tMetadata\tClipboard (baseline)\tPreview\tConfigure manually (preview)\tStatus (item costs unknown)");
             after.forEach((key, target) -> {
                 Amount source = before.getOrDefault(key, Amount.NONE);
                 int delta = target.count - source.count;
@@ -278,11 +283,16 @@ final class ClipboardReport extends Button {
                 .append(otherOmissions())
                 .append(remaining)
                 .append("Omitted");
+            if (spacing > 0) text.append("\n\t\t")
+                .append(column)
+                .append(spacing)
+                .append(remaining)
+                .append("Repeat spacing");
         }
 
         String export(ToIntFunction<BlockClipboard.Cell> readMachine) {
             StringBuilder text = new StringBuilder(
-                "Blocks (item costs unknown)\tRegistry\tMetadata\tConfigure manually\tStatus\tExcluded cells");
+                "Build list · blocks (item costs unknown)\tRegistry\tMetadata\tConfigure manually\tStatus\tExcluded cells");
             materials(readMachine).forEach(
                 (key, amount) -> append(text, key.variant(), amount.count, amount.manual, status(key, amount)));
             unresolved.forEach(
@@ -292,6 +302,8 @@ final class ClipboardReport extends Button {
                     .append(count));
             if (otherOmissions() > 0) text.append("\n\t\t\t\tOmitted\t")
                 .append(otherOmissions());
+            if (spacing > 0) text.append("\n\t\t\t\tRepeat spacing\t")
+                .append(spacing);
             return text.toString();
         }
 

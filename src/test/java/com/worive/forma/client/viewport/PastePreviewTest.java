@@ -36,6 +36,22 @@ public class PastePreviewTest {
         List.of());
 
     @Test
+    public void pinnedTotalsExcludeUnchangedBlocksAndCountProtectedAirOnce() {
+        PastePreview preview = new PastePreview(
+            new PastePreview.Key(SOURCE, ANCHOR, BlockTransform.NONE, true, null, true, 0),
+            SOURCE,
+            null);
+        assertEquals("", preview.totals());
+        preview.advance(
+            pos -> pos.equals(ANCHOR.add(x(1))) ? preview.denied(true, pos) : true,
+            pos -> true,
+            cell -> false,
+            cell -> cell.offset.equals(x(5)),
+            Long.MAX_VALUE);
+        assertEquals("1 place · 1 clear · 1 device", preview.totals());
+    }
+
+    @Test
     public void unmaskedMeshIsReusedAndOnlyCopiedAirCanClearOccupiedCells() {
         PastePreview preview = new PastePreview(
             new PastePreview.Key(SOURCE, ANCHOR, BlockTransform.NONE, true, null, false, 0),

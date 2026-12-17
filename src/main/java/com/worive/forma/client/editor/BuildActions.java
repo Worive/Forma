@@ -54,6 +54,7 @@ public final class BuildActions {
     private final Predicate<BlockPos> isAir;
     private final EditorState state;
     private BlockClipboard clipboard;
+    private BlockClipboard originalClipboard;
     private BlockCounts clipboardCounts;
     private Map<String, Integer> unresolvedBlocks = Map.of();
     private BuildTimeline timeline = BuildTimeline.EMPTY;
@@ -254,27 +255,33 @@ public final class BuildActions {
     public void loadClipboard(BlockClipboard loaded, Map<String, Integer> missing) {
         unresolvedBlocks = Map.copyOf(missing);
         if (clipboard != loaded) state.stampMode(false);
-        state.originalClipboard = null;
+        originalClipboard = null;
         activateClipboard(loaded);
     }
 
     public boolean architectureOnly() {
-        return state.originalClipboard != null;
+        return state.architectureOnly;
+    }
+
+    /** Saved shells carry protection but contain no unfiltered original. */
+    public boolean canRestoreOriginal() {
+        return originalClipboard != null;
     }
 
     /** Refuse an empty shell so switching modes cannot turn a paste into an air-only edit. */
     public boolean toggleArchitecture(Predicate<BlockVariant> ordinaryBlock) {
         if (architectureOnly()) {
+            if (!canRestoreOriginal()) return false;
             state.stampMode(false);
-            activateClipboard(state.originalClipboard);
-            state.originalClipboard = null;
+            activateClipboard(originalClipboard);
+            originalClipboard = null;
             return true;
         }
         if (clipboard == null) return false;
         BlockClipboard filtered = ArchitectureCopy.filter(clipboard, ordinaryBlock);
         if (filtered.cells.isEmpty()) return false;
         state.stampMode(false);
-        state.originalClipboard = clipboard;
+        originalClipboard = clipboard;
         activateClipboard(filtered);
         return true;
     }
@@ -282,6 +289,7 @@ public final class BuildActions {
     private void activateClipboard(BlockClipboard loaded) {
         clipboard = loaded;
         state.pathSource = loaded;
+        state.architectureOnly = loaded != null && loaded.architectureOnly;
         clipboardCounts = null;
     }
 
@@ -666,7 +674,7 @@ public final class BuildActions {
         if (state.tool != Tool.VEGETATION || !canWriteSelection()) return false;
         if (!state.scatter) return true;
         int count = scatterSourceCount();
-        return count > 0 && count <= BuildRequest.ScatterSchematics.MAX_SOURCES;
+        return !state.scatterScanning && count > 0 && count <= BuildRequest.ScatterSchematics.MAX_SOURCES;
     }
 
     public int scatterSourceCount() {

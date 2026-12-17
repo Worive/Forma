@@ -63,6 +63,9 @@ public class SchematicRepeatTest {
         assertFalse(result.omitted.contains(new BlockPos(5, 2, 4)));
         assertFalse(result.omitted.contains(new BlockPos(4, 2, 4)));
         assertEquals(105 - 24, result.omitted.size());
+        assertEquals(105 - 36, result.spacingCells);
+        assertEquals(12, result.omittedCells());
+        assertEquals(0, SOURCE.spacingCells);
         assertThrows(
             IllegalArgumentException.class,
             () -> SchematicRepeat.repeat(SOURCE, new SchematicRepeat.Grid(16, 16, 16, 32)));

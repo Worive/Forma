@@ -26,6 +26,7 @@ import com.worive.forma.client.ui.widget.Theme;
 import com.worive.forma.common.api.BuildRequest.PlaceShape;
 import com.worive.forma.common.core.BlockPath;
 import com.worive.forma.common.core.BlockPath.Curve;
+import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.PathCopies;
 import com.worive.forma.common.core.PathDeck;
 import com.worive.forma.common.core.PathSurface;
@@ -87,7 +88,8 @@ final class ShapeInspector extends Widget {
     private final NumberSlider repeat;
     private final Choice<Direction> direction;
     private final NumberSlider gap;
-    private final Button leaveOpening, keepEnds;
+    private final Button leaveOpening, keepEnds, restoreBay;
+    private int detachedBay;
     private final NumberSlider lowEnd, highEnd;
     private final Button detach;
     private final NumberSlider detachNumber;
@@ -381,6 +383,12 @@ final class ShapeInspector extends Widget {
         detach.disabledHelp = state::detachProblem;
         detachNumber = add(new NumberSlider(2, state::detachBay, state::detachBay));
         detachNumber.help = "Pick a bay in the viewport or count from the pin.";
+        restoreBay = add(new Button("", null, () -> {
+            int number = alignedDetachedBay();
+            if (number != 0) state.shapeRepeat = state.shapeRepeat.withOpening(number);
+        }));
+        restoreBay.label = () -> "Skip detached bay " + detachedBay;
+        restoreBay.help = "Move the opening back to the detached blocks. They stay in place.";
         leaveOpening = add(new Button("Leave opening", null, () -> {
             ShapeRepeat group = state.shapeRepeat;
             state.shapeRepeat = group.withOpening(group.opening() == 0 ? state.suggestedBay() : 0);
@@ -616,7 +624,7 @@ final class ShapeInspector extends Widget {
         keepEnds.visible = lowEnd.visible = highEnd.visible = false;
         sectionMaterials.visible = false;
         trim.visible = resetTrim.visible = state.supportsTrim();
-        detach.visible = detachNumber.visible = false;
+        detach.visible = detachNumber.visible = restoreBay.visible = false;
         if (state.detaching()) {
             for (Widget child : childrenView()) child.visible = false;
             type.menu.visible = fill.menu.visible = anchor.menu.visible = curve.menu.visible = direction.menu.visible = false;
@@ -754,6 +762,10 @@ final class ShapeInspector extends Widget {
         }
         type.button.icon = icon(state.shape.type());
         type.layout(new Rect(controlX, top, controlWidth, ROW), viewport, null);
+        // Keep wall trim in view on short screens, even when the group expands.
+        boolean earlyTrim = trim.visible && shapeType.wall() && compactShape();
+        int trimTop = dimensionsY;
+        if (earlyTrim) dimensionsY += step;
         separate.bounds = bays.bounds = openings.bounds = new Rect(
             controlX,
             dimensionsY + (compactShape() ? 0 : SECTION),
@@ -777,9 +789,10 @@ final class ShapeInspector extends Widget {
         placementY = layoutRepeat(x, next, width, step, viewport, false);
         int placementRow = placementY + SECTION;
         if (trim.visible) {
-            resetTrim.bounds = new Rect(x + width - 51, placementRow, 51, ROW);
-            trim.bounds = new Rect(controlX, placementRow, controlWidth - 55, ROW);
-            placementRow += step;
+            int trimY = earlyTrim ? trimTop : placementRow;
+            resetTrim.bounds = new Rect(x + width - 51, trimY, 51, ROW);
+            trim.bounds = new Rect(controlX, trimY, controlWidth - 55, ROW);
+            if (!earlyTrim) placementRow += step;
         }
         if (fill.button.visible) {
             fill.layout(new Rect(controlX, placementRow, controlWidth, ROW), viewport, hiddenFill());
@@ -800,6 +813,19 @@ final class ShapeInspector extends Widget {
         bounds = new Rect(x, top, width, sectionHeight());
     }
 
+    // Detached blocks stay in world space. A moved group may need an unrelated opening.
+    private int alignedDetachedBay() {
+        Cuboid detached = state.detachedBounds();
+        if (detached == null) return 0;
+        int number = state.bayAt(detached.min);
+        if (number == 0) return 0;
+        Cuboid first = state.editingSection() ? state.section()
+            .bounds(state.shapePin, ShapeRepeat.SINGLE)
+            : ShapeRepeat.SINGLE.bounds(state.shape, state.shapePin, state.shapeTurn);
+        Cuboid current = state.shapeRepeat.bayBounds(first, number);
+        return current.min.equals(detached.min) && current.max.equals(detached.max) ? number : 0;
+    }
+
     private int layoutRepeat(int x, int next, int width, int step, Rect viewport, boolean section) {
         repeat.help = section ? "Total sections including the first and any open bay."
             : "Total shapes including the first and any open bay. Set to 1 for a single shape.";
@@ -815,8 +841,10 @@ final class ShapeInspector extends Widget {
             && state.detachedBounds() == null
             && (group.fixedEnds() || endLimit() >= 2);
         lowEnd.visible = highEnd.visible = keepEnds.visible && group.fixedEnds();
-        leaveOpening.visible = gap.visible && !group.fixedEnds();
-        bay.visible = gap.visible && state.shapeRepeat.opening() != 0;
+        detachedBay = alignedDetachedBay();
+        restoreBay.visible = detachedBay != 0 && group.opening() != detachedBay;
+        leaveOpening.visible = gap.visible && !group.fixedEnds() && detachedBay == 0;
+        bay.visible = leaveOpening.visible && group.opening() != 0;
         if (bay.visible) bay.rangeTo(state.shapeRepeat.count());
         if (!gap.visible) direction.menu.visible = false;
         repeat.bounds = new Rect(x + LABEL_WIDTH, next, width - LABEL_WIDTH, ROW);
@@ -831,7 +859,7 @@ final class ShapeInspector extends Widget {
                 int left = lowEnd.visible ? 0 : buttonWidth + 4;
                 keepEnds.bounds = new Rect(x + left, next, width - left, ROW);
             }
-            leaveOpening.bounds = new Rect(x, next, buttonWidth, ROW);
+            restoreBay.bounds = leaveOpening.bounds = new Rect(x, next, buttonWidth, ROW);
             bay.bounds = new Rect(x + buttonWidth + 4, next, width - buttonWidth - 4, ROW);
             next += step;
             if (lowEnd.visible) {
@@ -891,7 +919,14 @@ final class ShapeInspector extends Widget {
             return;
         }
         if (state.editingSection()) {
-            section(paint, "Custom section", bounds.x, bounds.y, bounds.width);
+            boolean overflow = bounds.height > availableHeight;
+            section(paint, "Custom section", bounds.x, bounds.y, bounds.width - (overflow ? 64 : 0));
+            if (overflow) paint.label(
+                "Scroll ↓",
+                new Rect(bounds.right() - 64, bounds.y, 64, SECTION),
+                Theme.ACCENT,
+                Face.SMALL,
+                Align.RIGHT);
             paint.label(
                 state.sectionSummary(),
                 new Rect(bounds.x, bounds.y + SECTION, bounds.width, ROW),
@@ -949,7 +984,8 @@ final class ShapeInspector extends Widget {
         if (sizes[1].visible) label(paint, "Height", bounds.x, sizes[1].bounds);
         if (sizes[2].visible) label(paint, architectural ? "Depth" : "Z", bounds.x, sizes[2].bounds);
         drawRepeat(paint);
-        section(paint, "Placement", bounds.x, placementY, bounds.width);
+        String placement = trim.visible && trim.bounds.y > placementY ? "Trim & placement" : "Placement";
+        section(paint, placement, bounds.x, placementY, bounds.width);
         if (trim.visible) paint.label(
             trimLabel(),
             new Rect(bounds.x, trim.bounds.y, LABEL_WIDTH, ROW),
@@ -962,6 +998,12 @@ final class ShapeInspector extends Widget {
 
     private void drawRepeat(Paint paint) {
         label(paint, "Repeat", bounds.x, repeat.bounds);
+        if (detachedBay != 0 && !restoreBay.visible) paint.label(
+            "Bay " + detachedBay + " detached · Blocks stay in place",
+            restoreBay.bounds,
+            Theme.ACCENT,
+            Face.SMALL,
+            Align.LEFT);
         if (lowEnd.visible) {
             Direction axis = state.shapeRepeat.direction();
             label(paint, switch (axis) {

@@ -53,19 +53,16 @@ final class InspectInspector extends Widget {
         clearance = add(new NumberSlider(0, 16, () -> state.serviceClearance, n -> state.serviceClearance = n, false));
         clearance.help = "Service clearance in blocks on all four sides. Zero uses the exact machine bounds.";
         clearance.enabled = this::hasBounds;
-        footprint = add(new Button("Select machine bounds", null, () -> {
-            Cuboid plan = state.machinePlan();
-            if (plan != null) state.selection.commit(plan, false);
-        }));
+        footprint = add(new Button("Select machine bounds", null, () -> state.editMachineSelection(false)));
         footprint.enabled = () -> state.machinePlan() != null;
         footprint.help = "Select expected bounds and clearance, including air. Does not check assembly.";
         footprint.disabledHelp = () -> "Plan outside world bounds";
         exclude = add(new Button("Exclude from selection", null, () -> {
             Cuboid plan = state.machinePlan();
-            if (canExclude(plan)) state.selection.subtract(List.of(plan));
+            if (canExclude(plan)) state.editMachineSelection(true);
         }));
         exclude.enabled = () -> canExclude(state.machinePlan());
-        exclude.help = "Remove expected bounds and clearance from the selection. Undo restores them.";
+        exclude.help = "Cut only this selection. Select → Undo selection restores it. Use Mask → Reserve selection for ongoing protection.";
         exclude.disabledHelp = () -> state.machinePlan() == null ? "Plan outside world bounds"
             : "Select part of the plan and some blocks outside it";
         removePin = actions.add(new Button("Remove pin", null, state::removeMeasurePin));
@@ -109,6 +106,7 @@ final class InspectInspector extends Widget {
 
     String status(boolean guided) {
         if (!state.measuring) {
+            if (state.inspectingSelection()) return "Selection only · No reservation added";
             if (state.editPin != null) return hasPinnedTarget() ? "" : "Pinned chunk is unavailable";
             if (state.inspection == null) return "Aim at a block";
             return guided ? "" : "Right-click to pin this block";

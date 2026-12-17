@@ -104,10 +104,15 @@ final class SectionMaterials extends Widget {
         next.bounds = new Rect(x + width - 32, top, 32, 26);
     }
 
+    String heading() {
+        int count = sources.size();
+        return count + (count == 1 ? " material" : " materials");
+    }
+
     @Override
     protected void draw(Paint paint, Input input) {
         paint.label(
-            "Materials",
+            heading(),
             new Rect(bounds.x, bounds.y, bounds.width - (reset.visible ? 150 : 68), 26),
             Theme.MUTED,
             Face.SMALL,

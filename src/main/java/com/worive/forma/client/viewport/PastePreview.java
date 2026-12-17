@@ -31,6 +31,28 @@ final class PastePreview {
     private final Iterator<BlockClipboard.Cell> originals, solids, prefix;
     private List<BlockClipboard.Cell> cells;
     private int kept;
+    private int unchanged, devices, reserved, filtered;
+
+    /** Count a denied destination once, even when a device also lies inside a reservation. */
+    boolean denied(boolean device, BlockPos pos) {
+        if (device) devices++;
+        else if (key.mask() != null && key.mask()
+            .reserved()
+            .stream()
+            .anyMatch(box -> box.contains(pos))) reserved++;
+        else filtered++;
+        return false;
+    }
+
+    String totals() {
+        if (!complete) return "";
+        String result = (kept - unchanged) + " place · " + clears.size() + " clear";
+        if (devices > 0) result += " · " + devices + (devices == 1 ? " device" : " devices");
+        if (reserved > 0) result += " · " + reserved + " reserved";
+        if (filtered > 0) result += " · " + filtered + " skipped";
+        return result;
+    }
+
     private int nextAir;
     private boolean complete;
     private String problem = "";
@@ -77,10 +99,17 @@ final class PastePreview {
     /** Never publish the prefix of a scan as the placement. Predicates live for this frame only. */
     void advance(Predicate<BlockPos> allows, Predicate<BlockPos> occupied, Predicate<BlockClipboard.Cell> hasTile,
         long deadline) {
+        advance(allows, occupied, hasTile, cell -> false, deadline);
+    }
+
+    void advance(Predicate<BlockPos> allows, Predicate<BlockPos> occupied, Predicate<BlockClipboard.Cell> hasTile,
+        Predicate<BlockClipboard.Cell> same, long deadline) {
         int work = 0;
         while (solids.hasNext() && problem.isEmpty()) {
             BlockClipboard.Cell cell = solids.next();
-            if (!(key.skipTiles() && hasTile.test(originals.next())) && allows.test(from.add(cell.offset))) {
+            if (key.skipTiles() && hasTile.test(originals.next())) filtered++;
+            else if (allows.test(from.add(cell.offset))) {
+                if (same.test(cell)) unchanged++;
                 // Keep the previous mesh while the accepted cells match.
                 if (cells == null && (!prefix.hasNext() || prefix.next() != cell)) {
                     cells = new ArrayList<>(baseline.cells.size());

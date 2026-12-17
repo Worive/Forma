@@ -140,6 +140,9 @@ public class WorldToolInspectorsTest {
         assertNull(submitted);
         assertTrue(button(inspector, "Clipboard").press());
         assertFalse(button(inspector, "Clipboard").press());
+        assertEquals("Calculating preview…", inspector.status());
+        assertFalse(inspector.apply());
+        state.scatterScanning = false;
         assertEquals("No copies in preview", inspector.status());
         assertTrue(inspector.apply());
         assertEquals(

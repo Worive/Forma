@@ -38,6 +38,49 @@ public class SchematicBrowserTest {
     }
 
     @Test
+    public void quickLoadDistinguishesAProtectedShellFromAnIdenticalOrdinaryCopy() {
+        BlockPos at = new BlockPos(0, 0, 0);
+        BlockClipboard copy = new BlockClipboard(
+            at,
+            List.of(new BlockClipboard.Cell(at, new BlockVariant("minecraft:stone", 0))));
+        Workspace.Schematic file = new Workspace.Schematic(
+            "Wall",
+            1,
+            1,
+            1,
+            1,
+            0,
+            "",
+            Workspace.Notes.NONE,
+            List.of(),
+            0,
+            null);
+        for (boolean shell : new boolean[] { true, false }) {
+            BlockClipboard saved = copy.withArchitectureOnly(shell);
+            Workspace.Host host = (Workspace.Host) Proxy.newProxyInstance(
+                getClass().getClassLoader(),
+                new Class<?>[] { Workspace.Host.class, BuildBackend.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                case "schematics" -> CompletableFuture.completedFuture(List.of(file));
+                case "busy" -> false;
+                case "readSchematic" -> new SchematicImport(saved, List.of(), "");
+                case "discardPaste", "pasteClipboard", "closeSchematicPreview" -> null;
+                default -> throw new AssertionError(method);
+                });
+            BuildActions builds = new BuildActions(new EditorState(), (BuildBackend) host, () -> 256);
+            Toasts toasts = new Toasts();
+            Input input = loadFirst(host, builds, toasts);
+            assertFalse(input.popupOpen());
+            assertSame(saved, builds.clipboard());
+            assertEquals(shell, builds.architectureOnly());
+            assertFalse(builds.canRestoreOriginal());
+            assertEquals(
+                List.of(shell ? "Loaded Wall · Architecture only · Devices protected" : "Loaded Wall"),
+                toasts.texts());
+        }
+    }
+
+    @Test
     public void rejectedFilePreservesTheClipboardAndPinEvenIfItChangedAfterIndexing() {
         String error = "Unsupported metadata 259 for example:ore at 0, 0, 0";
         BlockPos at = new BlockPos(0, 0, 0);
@@ -61,22 +104,8 @@ public class SchematicBrowserTest {
                 });
             BuildActions builds = new BuildActions(new EditorState(), (BuildBackend) host, () -> 256);
             builds.loadClipboard(previous);
-            Widget root = new Widget();
-            root.bounds = new Rect(0, 0, 560, 520);
-            Input input = new Input(root);
             Toasts toasts = new Toasts();
-            SchematicBrowser browser = new SchematicBrowser(
-                host,
-                builds,
-                input,
-                null,
-                toasts,
-                NumberFormat.getInstance(),
-                null,
-                () -> {});
-            browser.layout(root.bounds);
-            browser.open(false);
-            input.key(UiKey.ENTER, '\0', false, false);
+            Input input = loadFirst(host, builds, toasts);
             assertTrue(input.popupOpen());
             assertSame(previous, builds.clipboard());
             if (changed) assertEquals(List.of("Could not load: " + error), toasts.texts());
@@ -87,5 +116,24 @@ public class SchematicBrowserTest {
                         .contains(error));
             }
         }
+    }
+
+    private Input loadFirst(Workspace.Host host, BuildActions builds, Toasts toasts) {
+        Widget root = new Widget();
+        root.bounds = new Rect(0, 0, 560, 520);
+        Input input = new Input(root);
+        SchematicBrowser browser = new SchematicBrowser(
+            host,
+            builds,
+            input,
+            null,
+            toasts,
+            NumberFormat.getInstance(),
+            null,
+            () -> {});
+        browser.layout(root.bounds);
+        browser.open(false);
+        input.key(UiKey.ENTER, '\0', false, false);
+        return input;
     }
 }

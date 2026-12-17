@@ -75,6 +75,8 @@ final class SchematicFiles {
     private static final int COMPOUND = 10;
     private static final int INT_ARRAY = 11;
     private static final int MAX_ALPHA_ID = 0xFFF;
+    private static final String SPACING = "FormaSpacingCells";
+    private static final String ARCHITECTURE_ONLY = "FormaArchitectureOnly";
     private static final String OMITTED = "FormaOmitted";
     private static final String MISSING = "FormaMissing";
     static final String NOTES = ".forma.json";
@@ -707,6 +709,8 @@ final class SchematicFiles {
         root.setInteger("WEOffsetY", 0);
         root.setInteger("WEOffsetZ", 0);
         root.setTag("SchematicaMapping", mapping);
+        if (clipboard.spacingCells > 0) root.setInteger(SPACING, clipboard.spacingCells);
+        if (clipboard.architectureOnly) root.setBoolean(ARCHITECTURE_ONLY, true);
         // Legacy editors see air. Forma preserves holes when this file returns to its clipboard.
         if (!omitted.isEmpty()) root.setIntArray(
             OMITTED,
@@ -755,6 +759,8 @@ final class SchematicFiles {
             readMapping(root, "BlockMappingE", named, 0xFFFFFF);
         } else readMapping(root, "SchematicaMapping", named, MAX_ALPHA_ID);
         Set<BlockPos> omitted = new HashSet<>();
+        int architecture = root.hasKey(ARCHITECTURE_ONLY) ? integer(root, ARCHITECTURE_ONLY) : 0;
+        if (architecture != 0 && architecture != 1) throw new InvalidData("Invalid Architecture only flag");
         if (root.hasKey(OMITTED) && !root.hasKey(OMITTED, INT_ARRAY)) throw new IOException("Corrupt omitted cells");
         for (int index : root.getIntArray(OMITTED)) {
             if (index < 0 || index >= blocks.length || id(blocks, add, index, !worldEdit) != 0) {
@@ -762,7 +768,8 @@ final class SchematicFiles {
             }
             omitted.add(offset(index, width, length));
         }
-        int savedOmissions = omitted.size();
+        int spacing = root.hasKey(SPACING) ? integer(root, SPACING) : 0;
+        int savedOmissions = omitted.size() - spacing;
         Map<Integer, String> resolved = new HashMap<>();
         Map<String, List<BlockPos>> missing = new TreeMap<>();
         // These are labels for protected holes, even if this pack now has a matching registry entry.
@@ -784,6 +791,7 @@ final class SchematicFiles {
                 }
             }
         }
+        if (spacing < 0 || savedOmissions < 0) throw new IOException("Invalid repeat spacing");
         Map<Integer, BlockClipboard.Cell> cells = new HashMap<>();
         for (int index = 0; index < blocks.length; index++) {
             int id = id(blocks, add, index, !worldEdit);
@@ -840,7 +848,9 @@ final class SchematicFiles {
         }
         BlockClipboard clipboard = BlockClipboard
             .imported(new BlockPos(width - 1, height - 1, length - 1), ordered, omitted, entities)
-            .withMissing(missing);
+            .withMissing(missing)
+            .withSpacing(spacing)
+            .withArchitectureOnly(architecture == 1);
         List<SchematicImport.Missing> missingTypes = new ArrayList<>(missing.size());
         missing.forEach((registry, offsets) -> missingTypes.add(new SchematicImport.Missing(registry, offsets)));
         return new SchematicImport(
