@@ -189,6 +189,21 @@ public final class Input {
         }
     }
 
+    private boolean shiftClick;
+
+    public boolean shiftClick() {
+        return shiftClick;
+    }
+
+    public void up(int atX, int atY, int button, boolean shift) {
+        shiftClick = shift;
+        try {
+            up(atX, atY, button);
+        } finally {
+            shiftClick = false;
+        }
+    }
+
     public void up(int atX, int atY, int button) {
         move(atX, atY);
         if (drag != null) {

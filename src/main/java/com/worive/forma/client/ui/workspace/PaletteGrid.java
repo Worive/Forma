@@ -223,7 +223,7 @@ final class PaletteGrid extends Widget {
                 paint.fill(badge, Theme.WELL);
                 String prefix = material.registry.equals(expanded) ? "− " : "+ ";
                 paint.label(prefix + headers.get(index), badge, Theme.TEXT, Paint.Face.SMALL, Paint.Align.CENTER);
-            } else if (selected) {
+            } else if (selected || !available.test(material)) {
                 paint.fill(new Rect(tile.right() - 16, tile.y + 2, 14, 14), Theme.PRIMARY);
                 com.worive.forma.client.ui.widget.Icon.CHECK
                     .draw(paint, tile.right() - 16, tile.y + 2, 14, Theme.ON_ACCENT);

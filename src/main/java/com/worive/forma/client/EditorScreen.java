@@ -838,7 +838,7 @@ final class EditorScreen extends GuiScreen {
             scene.inspect(overWorld ? scene.traceBlock(eventX, eventY) : null);
         if (button >= 0) {
             if (pressed) workspace.input.down(x, y, button, isCtrlKeyDown());
-            else workspace.input.up(x, y, button);
+            else workspace.input.up(x, y, button, isShiftKeyDown());
         }
         if (steps != 0 && (!isCtrlKeyDown() || !workspace.scrollPreviewOpacity(steps))) workspace.scroll(x, y, steps);
         layout();

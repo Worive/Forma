@@ -2371,7 +2371,10 @@ public class WorkspaceTest {
 
         clickControl(workspace, label("Add block"), 0);
         assertTrue(workspace.editingText());
-        click(380, 279);
+        workspace.input.down(380, 279, 0);
+        workspace.input.up(380, 279, 0, true);
+        assertTrue(workspace.input.popupOpen());
+        workspace.dismissInput();
         workspace.layout(1280, 720);
         assertSame(bricks, state.fillMix.get(1).material);
         clickControl(
@@ -3045,6 +3048,24 @@ public class WorkspaceTest {
         assertEquals(1, controls(workspace, label("Split")).size());
         assertEquals(1, controls(workspace, label("Reset all")).size());
         assertEquals(1, controls(workspace, label("Rescan")).size());
+        assertNull(backend.last);
+    }
+
+    @Test
+    public void colorPickerPreviewsASelectionGradientWithoutApplyingIt() {
+        material.sample = indexedSample(0x333333);
+        bricks.sample = indexedSample(0x888888);
+        mossy.sample = indexedSample(0xcccccc);
+        state.material = material;
+        openFillOutputGrid();
+        clickControl(workspace, label("Color"), 0);
+        workspace.layout(1280, 720);
+        assertFalse(controls(workspace, w -> w instanceof NumberSlider slider && "Hue".equals(slider.help)).isEmpty());
+        clickControl(workspace, label("Use gradient"), 0);
+        assertFalse(workspace.input.popupOpen());
+        assertTrue(state.gradientPins());
+        assertTrue(state.fillMix.size() >= 2);
+        assertTrue(builds.fillRequest() != null);
         assertNull(backend.last);
     }
 

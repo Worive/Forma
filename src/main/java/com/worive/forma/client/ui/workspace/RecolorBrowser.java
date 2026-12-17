@@ -26,17 +26,13 @@ import com.worive.forma.common.core.BlockVariant;
 /** A non-modal block picker. Only choosing a tile changes the draft, never the world. */
 final class RecolorBrowser extends Widget {
 
-    private static final String[] CHANNELS = { "Hue", "Sat", "Bright" };
     private final EditorState state;
     private final Input input;
     private final MaterialPalette palette;
     private final PaletteGrid grid;
     private final TextField color, search;
     private final Button sample, hover, append, replace, close, catalog, clearSearch;
-    private final NumberSlider[] sliders = new NumberSlider[3];
-    private final int[] levels = new int[3];
-    private final Button[] ramp = new Button[9];
-    private final int[] shades = new int[9];
+    private final ColorControls controls;
     private Role role;
     private Sample source;
     private BlockVariant lastOutput;
@@ -44,7 +40,7 @@ final class RecolorBrowser extends Widget {
     private boolean restored;
     private boolean allBlocks;
     private boolean live = true;
-    private int step = 8, ticks, indexed;
+    private int ticks, indexed;
     private long since;
     private final ColorFilters filters;
 
@@ -56,51 +52,13 @@ final class RecolorBrowser extends Widget {
         grid = new PaletteGrid(materials, this::output, this::choose);
         grid.colorTiles = true;
         grid.available = m -> !m.blockEntity;
-        color = add(new TextField(new TextEdit("", 32, s -> true, clipboard), "Hex, RGB or HSB", null, value -> {
-            step = 8;
-            readColor();
-        }, () -> {}, s -> MaterialColors.parse(s) != null));
+        color = add(new TextField(new TextEdit("", 32, s -> true, clipboard), "Hex, RGB or HSB", null,
+            value -> readColor(), () -> {}, s -> MaterialColors.parse(s) != null));
         color.help = "Paste #cd8436, 205 132 54 or hsb 31 74 80";
         sample = button("Sample", this::sampleOutput);
         sample.help = "Match the current replacement's texture";
         sample.enabled = () -> output() != null && output().sample != null;
-        for (int i = 0; i < 3; i++) {
-            int channel = i;
-            NumberSlider slider = sliders[i] = add(
-                new NumberSlider(0, i == 0 ? 360 : 100, () -> levels[channel], value -> {
-                    levels[channel] = value;
-                    color.set(ColorMath.hex(rgb(-1, 0)));
-                    step = source != null && source.rgb() == rgb(-1, 0) ? 4 : 8;
-                    refresh();
-                }, true));
-            slider.rail = (p, x, y, w, filled, tint) -> {
-                for (int j = 0; j < w; j += 3)
-                    p.fill(new Rect(x + j, y - 6, Math.min(3, w - j), 12), 0xff000000 | rgb(channel, (float) j / w));
-                p.border(new Rect(x + filled - 5, y - 8, 11, 16), Theme.WELL);
-                p.border(new Rect(x + filled - 4, y - 7, 9, 14), Theme.TEXT);
-            };
-            slider.help = i == 0 ? "Hue" : i == 1 ? "Saturation" : "Brightness";
-        }
-        for (int i = 0; i < ramp.length; i++) {
-            int index = i;
-            ramp[i] = add(new Button("", null, () -> {
-                step = index;
-                refresh();
-            }) {
-
-                @Override
-                protected void draw(Paint paint, Input in) {
-                    paint.fill(bounds, 0xff000000 | shades[index]);
-                    if (step == index || in.hovered(this) || in.focusVisible(this)) {
-                        paint.border(bounds, Theme.WELL);
-                        paint.border(
-                            new Rect(bounds.x + 1, bounds.y + 1, bounds.width - 2, bounds.height - 2),
-                            Theme.TEXT);
-                    }
-                }
-            });
-
-        }
+        controls = new ColorControls(this, color, this::refresh);
         filters = add(new ColorFilters(palette.recolorFilters, this::refresh));
         search = add(
             new TextField(
@@ -169,33 +127,21 @@ final class RecolorBrowser extends Widget {
         return role == null ? null : palette.resolve(role.output());
     }
 
-    private int rgb(int channel, float position) {
-        float h = channel == 0 ? position : levels[0] / 360f;
-        float s = channel == 1 ? position : levels[1] / 100f;
-        float b = channel == 2 ? position : levels[2] / 100f;
-        return ColorMath.hsb(h, channel == 0 ? 1 : s, channel == 0 ? 1 : b);
-    }
-
     private void sampleOutput() {
         Material m = output();
         color.set(m != null && m.sample != null ? ColorMath.hex(m.sample.rgb()) : "");
-        step = 8;
         readColor();
     }
 
     private void readColor() {
-        Integer rgb = MaterialColors.parse(color.value());
-        if (rgb != null) {
-            if (source != null && rgb == source.rgb()) step = 4;
-            float[] hsb = ColorMath.toHsb(rgb, levels[0] / 360f);
-            for (int i = 0; i < 3; i++) levels[i] = Math.round(hsb[i] * (i == 0 ? 360 : 100));
-        }
+        controls.read(color, source);
         refresh();
     }
 
     void refresh() {
         pending = shown = null;
         Integer target = MaterialColors.parse(color.value());
+        int match = controls.match(source, target);
         String[] terms = search.value()
             .trim()
             .toLowerCase(Locale.ROOT)
@@ -206,22 +152,13 @@ final class RecolorBrowser extends Widget {
             else grid.ranked(List.of());
             return;
         }
-        boolean tonal = source != null && target == source.rgb();
-        for (int i = 0; i < 9; i++) {
-            shades[i] = source == null ? target
-                : tonal
-                    ? (i < 4 ? MaterialColors.shade(0, target, i * 2)
-                        : MaterialColors.shade(target, 0xffffff, (i - 4) * 2))
-                    : MaterialColors.shade(source.rgb(), target, i);
-            ramp[i].help = "Match " + ColorMath.hex(shades[i]) + (tonal ? " · Dark to light" : " · Source to target");
-        }
         grid.ranked(
             MaterialColors.search(
                 palette.catalog(),
                 m -> grid.available.test(m) && m.matches(terms),
                 source,
-                tonal ? shades[step] : target,
-                tonal ? 8 : step,
+                match,
+                8,
                 filters.filters));
     }
 
@@ -373,17 +310,7 @@ final class RecolorBrowser extends Widget {
         sample.bounds = new Rect(x + w - 72, y, 72, 28);
         if (color.visible) y += 34;
         boolean compact = allBlocks || area.height < 495 || filters.expanded() && area.height < 565;
-        for (NumberSlider slider : sliders) {
-            slider.layout(new Rect(x + 40, y, w - 40, 25), !compact);
-            if (!compact) y += 29;
-        }
-        boolean gradient = !compact && source != null && MaterialColors.parse(color.value()) != null;
-        for (int i = 0; i < 9; i++) {
-            int u = w * i / 9;
-            ramp[i].bounds = new Rect(x + u, y + 3, w * (i + 1) / 9 - u - 1, 21);
-            ramp[i].visible = gradient;
-        }
-        if (!compact) y += 31;
+        y = controls.layout(x, y, w, compact);
         clearSearch.visible = !search.value()
             .isEmpty();
         search.bounds = new Rect(x, y, w - 86 - (clearSearch.visible ? 30 : 0), 28);
@@ -415,12 +342,7 @@ final class RecolorBrowser extends Widget {
         Integer rgb = MaterialColors.parse(color.value());
         if (color.visible)
             paint.roundedFill(new Rect(x, color.bounds.y, 28, 28), 3, rgb == null ? Theme.WELL : 0xff000000 | rgb);
-        if (sliders[0].visible) for (int i = 0; i < 3; i++) paint.label(
-            CHANNELS[i],
-            new Rect(x, sliders[i].bounds.y, 40, 25),
-            Theme.MUTED,
-            Paint.Face.SMALL,
-            Paint.Align.LEFT);
+        controls.draw(paint, x);
         String status = role == null ? "Scanning…"
             : role.locked ? "Group locked"
                 : role.excluded ? "Group excluded" : grid.count() + (grid.count() == 1 ? " match" : " matches");

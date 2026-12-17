@@ -75,6 +75,15 @@ final class OutputPatternInspector extends Widget {
         this.input = input;
         this.clipboard = clipboard;
         this.palette = palette;
+        palette.selectionGradient = materials -> {
+            state.fillMix.clear();
+            for (Material material : materials) state.fillMix.add(new MixEntry(material));
+            state.fillMixStarted = state.weightedFill = true;
+            state.replacePaired = state.gradientSpherical = state.original = false;
+            state.gradientPicking = state.gradientDither = 0;
+            state.gradientFrom = state.gradientTo = null;
+            choosePattern(PatternMode.GRADIENT);
+        };
         shares.setMaximumFractionDigits(1);
         singleMode = add(new Button("Single", null, () -> {
             state.weightedFill = false;
@@ -108,7 +117,7 @@ final class OutputPatternInspector extends Widget {
                 new Button("Add block", null, this::browseBlocks),
                 material -> available(state, material, null),
                 this::addMaterial));
-        addBlock.help = "Add another block variant to the mix";
+        addBlock.help = "Shift-click blocks to keep adding to the mix";
         for (PatternMode mode : PatternMode.values()) {
             Button button = add(new Button(mode.label, null, () -> choosePattern(mode)));
             button.active = () -> state.patternMode == mode;
@@ -254,11 +263,12 @@ final class OutputPatternInspector extends Widget {
     void browseBlocks() {
         if (state.usesFillMix()) {
             palette.open(
-                "Add output block",
-                () -> null,
+                "Shift-click to keep adding",
+                () -> state.fillMix.isEmpty() ? null : state.fillMix.get(state.fillMix.size() - 1).material,
                 this::addMaterial,
                 material -> available(state, material, null),
                 palette.outputSets());
+            palette.adding = true;
         } else {
             palette.openOutput();
         }

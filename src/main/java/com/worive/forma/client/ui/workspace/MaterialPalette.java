@@ -64,14 +64,14 @@ final class MaterialPalette extends Widget {
     private final TextField search;
     private final PaletteGrid grid;
     private final MaterialSetList setList;
-    private final Button colorsTab, sample, gradient;
+    private final Button colorsTab, sample;
     private final TextField color;
     private boolean colors;
     private final ColorFilters filters;
     private final MaterialColors.Filters generalFilters = new MaterialColors.Filters();
     final MaterialColors.Filters recolorFilters = new MaterialColors.Filters();
     final RecolorBrowser recolor;
-    private int step = 8;
+    private final ColorControls controls;
     private final Button group;
     private final Button blocksTab;
     private final Button setsTab;
@@ -84,6 +84,10 @@ final class MaterialPalette extends Widget {
     private Consumer<Material> choose;
     private boolean showSets;
     private Browse browse;
+    boolean adding;
+    Consumer<List<Material>> selectionGradient;
+    private boolean output;
+    private final Button generate;
 
     MaterialPalette(EditorState state, Input input, TextEdit.Clipboard clipboard, List<Material> materials,
         NumberFormat numbers, MaterialSets sets, SelectionBlocks selection, Toasts toasts, Runnable openPicker,
@@ -132,7 +136,7 @@ final class MaterialPalette extends Widget {
                 new TextEdit("", 32, v -> true, clipboard),
                 "#rrggbb, RGB or HSB",
                 null,
-                v -> refreshColors(),
+                v -> readColor(),
                 () -> {},
                 v -> MaterialColors.parse(v) != null));
         color.help = "Try #cd8436, 205 132 54 or hsb 31 74 80";
@@ -146,17 +150,28 @@ final class MaterialPalette extends Widget {
             refreshColors();
             if (recolor.visible) recolor.refresh();
         }));
-        gradient = add(new Button("", null, () -> {
-            step = (step + 1) % 9;
-            refreshColors();
+        controls = new ColorControls(this, color, this::refreshColors);
+        generate = add(new Button("Use gradient", null, () -> {
+            Material source = current.get();
+            List<Material> matches = new ArrayList<>();
+            for (int shade : controls.shades()) {
+                List<Material> ranked = MaterialColors.search(
+                    byVariant.values(), this::validDesignMaterial, source.sample, shade, 8, filters.filters);
+                if (!ranked.isEmpty() && !matches.contains(ranked.get(0))) matches.add(ranked.get(0));
+            }
+            if (matches.size() < 2) {
+                toasts.push(Toasts.Kind.WARNING, "Need two distinct matches · Try a wider color range", null, null);
+                return;
+            }
+            selectionGradient.accept(matches);
+            onPick.run();
         }));
-        gradient.label = () -> "Gradient " + (step + 1) + "/9";
-        gradient.help = "Cycle nine shades from the current material to the entered color";
-        for (Button button : List.of(gradient, sample)) {
-            button.centerLabel = true;
-            button.face = Face.SMALL;
-            button.padding = 3;
-        }
+        generate.help = "Preview these shades along the selection's longest side · Replaces the weighted list";
+        generate.face = Face.SMALL;
+        generate.centerLabel = true;
+        sample.centerLabel = true;
+        sample.face = Face.SMALL;
+        sample.padding = 3;
         blocksTab = add(new Button("Blocks", null, () -> {
             showSets = colors = false;
             grid.filter(search.value());
@@ -211,6 +226,10 @@ final class MaterialPalette extends Widget {
     private void chosen(Material material) {
         used(material);
         choose.accept(material);
+        if (adding && input.shiftClick()) {
+            title = state.fillMix.size() + " blocks · Shift-click to add";
+            return;
+        }
         onPick.run();
     }
 
@@ -243,7 +262,12 @@ final class MaterialPalette extends Widget {
     private void sampleColor() {
         Material m = current.get();
         color.set(m != null && m.sample != null ? ColorMath.hex(m.sample.rgb()) : "");
-        step = 8;
+        readColor();
+    }
+
+    private void readColor() {
+        Material m = current.get();
+        controls.read(color, m == null ? null : m.sample);
         refreshColors();
     }
 
@@ -252,14 +276,15 @@ final class MaterialPalette extends Widget {
         if (browse != null) browse.reset();
         Integer rgb = MaterialColors.parse(color.value());
         Material m = current.get();
+        int target = controls.match(m == null ? null : m.sample, rgb);
         grid.ranked(
             rgb == null ? List.of()
                 : MaterialColors.search(
                     byVariant.values(),
                     grid.available,
                     m == null ? null : m.sample,
-                    rgb,
-                    step,
+                    target,
+                    8,
                     filters.filters));
     }
 
@@ -270,10 +295,20 @@ final class MaterialPalette extends Widget {
         colorsTab.bounds = new Rect(blocksTab.bounds.x - 68, area.y - 2, 66, 24);
         grid.visible = !showSets;
         search.visible = !showSets && !colors;
-        color.visible = sample.visible = filters.visible = gradient.visible = colors;
+        color.visible = sample.visible = filters.visible = colors;
         color.bounds = new Rect(area.x + 30, area.y + 26, area.width - 124, 30);
         sample.bounds = new Rect(area.right() - 90, area.y + 26, 90, 30);
-        gradient.bounds = new Rect(area.x, area.y + 60, area.width, 25);
+        generate.visible = colors && output && state.tool == Tool.FILL && !state.fillingNearest()
+            && state.selection.count() > 1 && current.get() != null && current.get().sample != null
+            && MaterialColors.parse(color.value()) != null && area.height >= 310;
+        generate.bounds = new Rect(area.right() - 112, area.y + 26, 112, 30);
+        if (generate.visible) {
+            sample.bounds = new Rect(area.right() - 182, area.y + 26, 66, 30);
+            color.bounds = new Rect(area.x + 30, area.y + 26, area.width - 216, 30);
+        }
+        grid.colorTiles = colors;
+        boolean compact = !colors || area.height < (filters.expanded() ? 425 : 310);
+        int start = controls.layout(area.x, area.y + 60, area.width, compact) - area.y;
         setList.visible = showSets;
         group.visible = search.visible;
         group.bounds = new Rect(area.right() - 60, area.y + 26, 60, 30);
@@ -282,8 +317,6 @@ final class MaterialPalette extends Widget {
         int gridTop = !colors && browse != null && recent.isEmpty() ? 91 : 123;
         if (colors) {
             Material source = current.get();
-            gradient.visible = !filters.expanded() || area.height >= 380;
-            int start = gradient.visible ? 90 : 60;
             gridTop = filters.layout(
                 area.x,
                 area.y + start,
@@ -316,6 +349,7 @@ final class MaterialPalette extends Widget {
             Align.LEFT);
         if (!grid.visible) return;
         if (colors) {
+            controls.draw(paint, bounds.x);
             Integer rgb = MaterialColors.parse(color.value());
             paint.fill(new Rect(bounds.x, bounds.y + 28, 26, 26), rgb == null ? Theme.DISABLED : 0xff000000 | rgb);
         }
@@ -392,6 +426,7 @@ final class MaterialPalette extends Widget {
     void open(String title, Supplier<Material> current, Consumer<Material> choose, Predicate<Material> available,
         SetTarget sets) {
         browse = null;
+        adding = output = false;
         grid.detailed = null;
         setList.target = sets != null ? sets
             : new SetTarget(() -> single(current.get()), found -> choose.accept(found.get(0).material), false);
@@ -479,6 +514,7 @@ final class MaterialPalette extends Widget {
             material -> !"minecraft:air".equals(material.registry) || state.supportsFillMix()
                 || state.tool == Tool.ERASE && state.eraseMode == Erase.Mode.REPLACE_NEAR,
             state.supportsFillMix() ? outputSets() : null);
+        output = true;
         if (preview) browse = new Browse(false);
     }
 
