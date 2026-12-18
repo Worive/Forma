@@ -17,6 +17,8 @@ Change ground height, cut a river channel or blend a foundation into a slope.
 
 ## Settings and behavior
 
+**Sculpt & Raise** starts at size 10 and remembers its width separately from the other brushes. Switch to a narrow Paint brush and back to resume sculpting at the previous width.
+
 ### Choose the terrain operation
 
 - **Raise / Lower** move the ground up or down. **Flatten** targets the first block’s height.

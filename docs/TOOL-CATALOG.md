@@ -15,6 +15,8 @@ Right-click a result to pin or unpin it. In **All Tools**, **Ctrl+Enter** also t
 
 ## Selection and placement
 
+Use **Lasso / Polygon** for a thin surface, a connected slope or solid columns spanning the heights of your points. While drawing a path, click **Delete** in the inspector for one focused pin. The **Delete** key clears all pins.
+
 Hold right-click with **Magic Wand** to preview connected blocks. Drag to include more materials. Hold **Shift** to add, **Alt** to subtract or both to intersect. Release to select.
 
 Point at one of your saved builds and press **G** to reopen it in place. The picked bay becomes the starting point for **Leave opening** and **Detach bay…**.

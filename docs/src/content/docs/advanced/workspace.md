@@ -27,6 +27,8 @@ Forma remembers the current layout when you close the workspace. Under **View �
 
 ## Workspace settings
 
+Forma remembers your flight speed. With multiple camera tabs open, closing and reopening the editor in the same world session restores the split layout and camera angles. A single view starts at your current position.
+
 Open **File → Workspace settings**. Under **Interface**, adjust interface scale, flight speed and preview opacity, or change high contrast, reduced motion and shortcut hints. **Restore hints** lets first-use tool hints appear again. Under **Viewport**, choose which controls are visible, including the 3D view cube, transform handles, Isolate and saved camera views. **Keybindings** changes the editor shortcuts.
 
 Use **View → Multiple viewports** to work with more than one view. Choose **+** to add a tab, right-click a tab to rename it or middle-click to close it. Choose a side-by-side, top-and-bottom or four-view layout to see several angles. Tabs keep independent camera positions and load chunks around their own cameras. Use the Minecraft pause menu in the active viewport for game options such as clouds. Choose **Back to Game** to return to the editor.

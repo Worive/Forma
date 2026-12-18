@@ -20,6 +20,8 @@ Close the world and keep an independent copy of the save. On a server coordinate
 | A path pin, Recolor palette, section material or Generate draft | Check the label under **Edit**. **Ctrl+Z** follows the active context. |
 | A completed world edit | Use **Edit → Undo world edit** in a draft, or **Undo** in the world context. **World edit history** or **Review recent edits** opens the history. |
 
+**Adjust a build after Undo.** For example, after placing a path, stay in the same tool and choose **Edit → Undo world edit**. Once the undo succeeds, the pins return so you can move a bend and apply again. Changing the selection or starting another draft can prevent the old preview from returning.
+
 In **History**, use the frame button to look at an edit. Clicking the row itself can undo or redo several steps. Read the count first. If you’re editing pins, use the history view to inspect world changes separately.
 
 - **Grass turned to dirt?** Undo, Redo and Recolor accept changes between vanilla grass and ordinary dirt in either direction. A deliberate swap between those blocks looks the same as natural growth or decay. Other dirt variants remain distinct.

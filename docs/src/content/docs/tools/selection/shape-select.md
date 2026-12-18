@@ -19,6 +19,8 @@ Select an existing round tower, dome, convex volume or chunk.
 
 **Sphere** uses a center and surface point. **Ellipsoid** lets the axes differ. **Convex hull** wraps the outer points, bridging any recesses. Subtract a separate shape for a recess you need to keep.
 
+While drawing a convex hull, use **Ctrl+Z** and **Ctrl+Y** to step through points. **Backspace** removes the last point and **Delete** clears the drawing.
+
 **Chunk** covers the full height. Check underground structures before editing.
 
 ### Dimensions and limits

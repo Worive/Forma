@@ -32,7 +32,8 @@ For editor actions, open **File → Workspace settings → Keybindings**. Search
 | Middle-click | Extend a selected box to the target block, otherwise sample |
 | Right-drag | Paint a stroke or sample blocks with Magic Wand. Release to commit. |
 | 6 · 7 · 8 | Recall [tool presets](/Forma/advanced/workspace/#save-a-tool-preset) |
-| Delete | Remove the focused path or measure pin |
+| Backspace · Esc | Remove the last point while drawing a polygon, convex hull or path |
+| Delete | Clear all drawing points, or remove the focused Measure pin |
 | Ctrl+Z · Ctrl+Y | Undo or redo in the active editing context |
 
 Use **View → Orthographic** to check alignment without perspective. Save a useful angle under **Navigate → Camera views…**. At 100% scale, use a window of at least 960 × 540. Press **Ctrl+−** to reduce the interface scale or **Ctrl+=** to increase it.

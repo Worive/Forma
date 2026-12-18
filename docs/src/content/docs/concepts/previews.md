@@ -24,6 +24,8 @@ Sculpt shows the new surface and marks removed blocks in red. Smooth, Gravity an
 
 ## Look inside a build
 
-Select the structure and choose **Isolate** to see selected blocks in loaded chunks. Open **Cutaway**, cycle the axis and hide a few layers. **Flip** cuts from the other side. **Single layer** shows one floor or vertical slice at a time. This changes visibility only. For a [hollow shell](/Forma/tools/build/hollow/), count the wall layers before closing the view.
+Select the structure and choose **Isolate** to see and pick only selected blocks in loaded chunks. This stays active across tools. A placement can still extend beyond the selection.
+
+Open **Cutaway**, cycle the axis and hide a few layers. **Flip** cuts from the other side. **Single layer** shows one floor or vertical slice at a time. This changes visibility only. For a [hollow shell](/Forma/tools/build/hollow/), count the wall layers before closing the view.
 
 Choose **Reset** to show every layer and **Show world** to restore the surroundings. Hidden blocks still belong to the selection.

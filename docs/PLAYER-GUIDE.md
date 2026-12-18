@@ -29,6 +29,8 @@
 | Enter · Esc | Confirm a placement or cancel the current interaction. When idle, Esc opens Minecraft’s game menu inside the active viewport. Choose Options → Video Settings to change clouds. Back to Game resumes editing |
 | Ctrl+Z · Ctrl+Y | Undo or redo in the active editing context |
 
+Forma remembers your flight speed. With multiple camera tabs open, closing and reopening the editor in the same world session restores the split layout and camera angles. A single view starts at your current position.
+
 Use **View → Orthographic** to check alignment without perspective. Save a useful angle under **Navigate → Camera views…**. At 100% scale, use a window of at least 960 × 540. Press **Ctrl+−** to reduce the interface scale or **Ctrl+=** to increase it.
 
 ## Arrange the workspace
@@ -48,7 +50,7 @@ Forma remembers the current layout when you close the workspace. Under **View �
 ## Select a region
 
 - **Select** works well for rectangular rooms. Add another box for a wing, subtract a courtyard or intersect to keep only the overlap. Save a boundary under **Select → Named selections…**.
-- **Lasso / Polygon** follows an irregular footprint. Right-click at least three points around the perimeter, use **Undo point** to correct a corner, then select the polygon.
+- **Lasso / Polygon** follows an irregular footprint. Right-click at least three points around the perimeter, then choose the depth. **Connected surface** bridges steps by default. **Thin surface** stays one block thick. **Solid columns** selects the whole footprint from the lowest corner to the highest. Use **Ctrl+Z** and **Ctrl+Y** to correct points on a polygon or convex hull.
 - **Magic Wand** follows connected blocks. Hold right-click to preview, drag across other materials to include them, then release. Hold **Shift** to add, **Alt** to subtract or both to intersect. If the selection spills into a neighboring roof, set the gap to zero and turn off diagonals.
 - **Shape Select** can bound a dome or tower. For a sphere, pick the center and a point on the surface. For a cylinder, pick the center and radius, then set the height. **Chunk** selects the full height.
 
@@ -64,6 +66,8 @@ In **Inspect**, right-click an Electric Blast Furnace, Vacuum Freezer, Implosion
 
 **Fill underwater.** Overlay places one layer directly on the highest block in each selected column, looking through air and liquids. Nearest fills selected air and liquids with surrounding materials. It never copies water or lava into empty space.
 
+When filling an empty box with one opaque block type, the preview can show just the outer faces. **Fill** still fills the interior. If the preview reports unloaded chunks, Apply is blocked. Move closer or select a smaller area and wait for the preview to refresh.
+
 **Check preview size.** Forma can preview up to 262,144 cells for a fill. A warning over the viewport means the full edit cannot be shown. Reduce the selection or review the fill before continuing. Editable groups have a separate size limit.
 
 **Pick a variant.** Click a recent swatch to reuse a block. In the block picker, search for `wool`. Turn on **Group** to collect variants by registry ID, open the numbered tile and choose a color. For red wool, search for `minecraft:wool:14` directly.
@@ -74,7 +78,7 @@ Use **Color** to find similar blocks or **Sets** to browse saved materials. Choo
 
 **Preview a color gradient.** Select an area, choose **Fill → Single** and pick a starting block. Reopen the output picker and choose **Color**. Adjust Hue, Sat and Bright or paste a hex color. The nine swatches run from your block to the target color. With the same color at both ends they run from dark to light. Click one swatch to find similar blocks, or choose **Use gradient** to replace the weighted list with matches along the longest side of the selection. Adjust the gradient pins before applying the fill.
 
-**Reuse a wall’s palette.** Select the wall and open the output picker in **Paint → Sets**. Enter a name and choose **Save selection** to keep painting with your current output. **Load** switches to the saved mix. **Sample selection** uses it immediately. Four red wool blocks for every yellow block give a 4:1 mix. The picker accepts up to 32 non-air variants and may round large ratios. Hover over a disabled action to find an unavailable variant or block entity.
+**Reuse a wall’s palette.** Select the wall and open the output picker in **Paint → Sets**. Enter a name and choose **Save selection** to keep painting with your current output. Double-click the saved row or choose **Load** to switch to that mix. **Sample selection** uses it immediately. Four red wool blocks for every yellow block give a 4:1 mix. The picker accepts up to 32 non-air variants and may round large ratios. Hover over a disabled action to find an unavailable variant or block entity.
 
 **Share a mix.** Select a saved set and choose **Copy**. Send the copied text to another builder. They can copy that text and choose **Paste** in **Sets**. This saves the variants, weights and pattern. Gradient endpoints stay local. Identical sets are reused and different mixes with the same name get a numbered suffix. Check for missing blocks before choosing **Load**, which uses the available variants.
 
@@ -96,7 +100,7 @@ Use **Mask → Any face** to cycle through **Top**, **Sides** and **Rim**. Rim r
 
 ## Build a road and repeat a section
 
-1. Choose **File → Road guide**. Right-click the ends and drag the pins to follow the terrain. **Delete** removes the focused pin.
+1. Choose **File → Road guide**. Right-click the ends and drag the pins to follow the terrain. Click **Delete** in the inspector to remove the focused pin. The **Delete** key clears all path pins. **Backspace** or **Esc** removes the last pin while drawing.
    - Choose stone for **Deck** and cobblestone for **Edge & curbs**. **Reset** lets the edges follow the deck again.
    - Focus a pin and use **Override** to change the surface halfway to each neighboring pin. In pinned **Materials**, choose **Deck**, **Edge** or the numbered **Pin** before clicking a block. Check the preview and choose **Place path**.
 2. Use **Shape & Path** for arches, roofs or stairs. **Edit → Revise last shape or path** reopens an editable design. Adjust its pins or dimensions and apply when ready.
@@ -179,13 +183,15 @@ Switch tools to pause. Return to **Paste & Schematics** with the same clipboard 
 
 **Stamp terrain.** With a floating paste and **Paste air** off, enable **Follow ground**. Right-click to place a detail on solid ground. **Turn 90°** rotates the next upright preview after each successful stamp. Esc stops stamping. Use up to 4,096 ordinary blocks without devices or entities. If the detail would hit another block or cross a mask, Forma outlines the blocked position in red and skips the stamp.
 
-A successful paste clears its adjustment history. With **Keep placing** or **Stamp grid** enabled, the next preview starts with a fresh history. Otherwise placement ends and **Ctrl+Z** undoes the world edit.
+A successful paste clears its adjustment history. With **Keep placing** or **Stamp grid** enabled, the next preview starts with a fresh history. Otherwise placement ends and **Ctrl+Z** undoes the world edit. To revisit the last placement while repeating copies, use **Edit → Undo world edit** before adjusting the next preview. A successful undo can restore the previous position and its adjustment history.
 
 ## Shape a valley
 
 Start with a short stretch of hillside. Aim before clicking. Height brushes show the new surface and mark removals in red. With the brush held over the same ground, adjusting strength or falloff reuses the sampled surface heights. Drag to extend the preview, release to apply one stroke or press Esc to cancel. Smooth, Gravity and Naturalize show their working footprint.
 
 At a shoreline, **Raise** and **Flatten** can build up the ground beneath water. Only the liquid blocks occupied by the new terrain are replaced. Undo restores them.
+
+**Sculpt & Raise** starts at size 10 and remembers its width separately from the other brushes. Switch to a narrow Paint brush and back to resume sculpting at the previous width.
 
 **Build or carve a sphere.** In **Sculpt & Raise**, choose **Sphere brush · Material / Air**. You can also search for **Sphere brush**. This switches to **Paint** with **Fill volume** on. Size is the width in blocks. A one-block brush starts at five blocks when you choose the shortcut. Aim at a block to center the sphere there. Choose a material to replace the volume, including empty cells, or search for **Air** (`minecraft:air`) to carve. Volume strokes skip bedrock and block entities. Turn off **Fill volume** for ordinary surface painting. Air also works as an explicit Fill or Replace output. Check the removal preview before applying. Undo restores one stroke or edit at a time.
 
@@ -247,6 +253,8 @@ If a file contains an unsupported block variant, hover over its entry to see the
 | **Entity Cleanup** | Choose a selection or radius, check the entity types and review removal. Only loaded entities are affected. Players and mounted entities stay. |
 
 ## Undo and backups
+
+**Adjust a build after Undo.** For example, after placing a path, stay in the same tool and choose **Edit → Undo world edit**. Once the undo succeeds, the pins return so you can move a bend and apply again. Changing the selection or starting another draft can prevent the old preview from returning.
 
 - **Wrong selection?** Use **Select → Undo selection**. For section materials, path pins, Recolor and Generate, **Ctrl+Z** and **Ctrl+Y** stay in the draft. This includes Generate sliders in **Controls only**, even after Apply. Choose **Edit → Undo world edit** to target the world explicitly.
 - **Unsure which edit to undo?** In **History**, use the frame button to look at an edit. Clicking the row itself can undo or redo several steps. Read the count first.

@@ -22,6 +22,8 @@ Fill a region or exchange one block variant for another.
 
 **Overlay** places one layer directly on the highest block in each selected column, looking through air and liquids. **Nearest** fills selected air and liquids from surrounding materials and skips water and lava as sources. Choose **Air** as the output to clear eligible blocks. For multiple exact substitutions use **Pairs** and check which output sits beside each source.
 
+When filling an empty box with one opaque block type, the preview can show just the outer faces. **Fill** still fills the interior. If the preview reports unloaded chunks, Apply is blocked. Move closer or select a smaller area and wait for the preview to refresh.
+
 ### Match several materials
 
 **From** accepts several variants. **Any meta** broadens a row to the entire block family. For one exact source and one different output, **Swap** reverses them. If it is unavailable, check for extra sources, **Any meta** or a mixed output.

@@ -32,6 +32,8 @@ Locking retains a chosen output while you try other palettes. Excluding keeps th
 
 ### Group tools
 
+Drag the divider to resize the groups list. Right-click the divider to restore automatic height.
+
 Use **Split** for two stories that share the same brick but need different finishes. **Merge** combines a second row with the active group. Matching by material family uses similar names, while similarity by color uses an OKLab distance threshold. Check the selected blocks before merging. Exporting group blocks as a selection exits the draft.
 
 **Ctrl+Z** can undo a color change or an area adjustment inside this tool. To inspect committed edits open **Edit → World edit history**.

@@ -12,7 +12,7 @@ Draw roofs, arches, stairways, roads and curves from adjustable points.
 ## Pin and place
 
 1. Press **P**. Choose a shape, set its dimensions and pick a material.
-2. Right-click to pin the shape preview. For a path, right-click points and drag pins to change the route. **Delete** removes the focused pin.
+2. Right-click to pin the shape preview. For a path, right-click points and drag pins to change the route. Click **Delete** in the inspector to remove the focused pin. The **Delete** key clears all path pins. **Backspace** or **Esc** removes the last pin while drawing.
 3. Apply the design. Use **Edit → Revise last shape or path** to reopen an editable design.
 
 ## Settings and behavior
