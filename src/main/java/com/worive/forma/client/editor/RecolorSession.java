@@ -467,8 +467,16 @@ public final class RecolorSession {
 
     /** Integrated edits can finish before the client receives chunk and multipart descriptions. */
     public void refreshAfterEdit() {
-        clear();
-        waitForWorld();
+        refreshAfterWorldChange();
+    }
+
+    boolean awaitingUndo() {
+        return parked != null && !parked.manual
+            && history.previous.isEmpty()
+            && history.next.isEmpty()
+            && !browsing
+            && !limiting()
+            && task == null;
     }
 
     public void rescan() {

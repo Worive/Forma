@@ -104,6 +104,26 @@ public final class EditorCamera {
         return new CameraView(camera.posX, camera.posY, camera.posZ, yaw(), pitch(), centered, dimension);
     }
 
+    public void saveTabs(Map<Integer, CameraView> views, java.util.function.IntPredicate open) {
+        if (camera == null) return;
+        int dimension = camera.dimension;
+        if (open.test(current)) views.put(current, saveView(dimension));
+        tabs.forEach((id, tab) -> {
+            if (!open.test(id)) return;
+            EntityOtherPlayerMP eye = tab.eye();
+            views.put(
+                id,
+                new CameraView(
+                    eye.posX,
+                    eye.posY,
+                    eye.posZ,
+                    eye.rotationYaw,
+                    eye.rotationPitch,
+                    tab.centered(),
+                    dimension));
+        });
+    }
+
     public void restoreView(CameraView view) {
         if (camera == null) detachCamera();
         pivot = null;

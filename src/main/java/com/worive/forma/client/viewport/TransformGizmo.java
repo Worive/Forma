@@ -903,16 +903,22 @@ final class TransformGizmo {
         }
 
         double axisPosition(double pixels, double pivotW) {
-            double depthChange = tipW - pivotW;
-            double divisor = length * tipW - pixels * depthChange;
-            double limit = length * tipW * 0.35;
-            // Stop at the same world position when the cursor moves beyond the usable side of the vanishing point.
-            if (divisor < limit) {
-                pixels = (length * tipW - limit) / depthChange;
-                divisor = limit;
-            }
-            return pixels * pivotW * worldStep / divisor;
+            return TransformGizmo.axisPosition(pixels, pivotW, length, tipW, worldStep);
         }
+    }
+
+    static double axisPosition(double pixels, double pivotW, double length, double tipW, double worldStep) {
+        double depthChange = tipW - pivotW;
+        double scale = length * tipW;
+        double divisor = scale - pixels * depthChange;
+        double limit = scale * 0.35;
+        double numerator = pivotW * worldStep;
+        if (divisor >= limit) return pixels * numerator / divisor;
+
+        // Continue along the tangent before perspective becomes singular at the vanishing point.
+        double cutoff = (scale - limit) / depthChange;
+        double blocksPerPixel = numerator * scale / (limit * limit);
+        return cutoff * numerator / limit + (pixels - cutoff) * blocksPerPixel;
     }
 
     record AxisGuide(Vec3 origin, int axis, int color, float opacity) {}

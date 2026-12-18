@@ -488,7 +488,7 @@ public final class ViewportTools {
             return true;
         }
         if (!state.polygon.isEmpty()) {
-            state.polygon.clear();
+            state.removeDrawingPoints(false);
             return true;
         }
         if (state.tool == Tool.STACK && state.stackAround() && state.stackPivot != null) {
@@ -587,16 +587,18 @@ public final class ViewportTools {
             if (adjustment != state.pasteHistory.revision() || state.pasteAnchor != pin
                 || !state.pasteTransform.equals(turn)
                 || transform.dragging()) return;
-            if (state.stampGrid && state.stampOrigin == null) {
-                Cuboid span = source.span(pin);
-                state.startStampGrid(source, turn.apply(span, span).min);
-            }
-            if (state.repeatPaste()) {
-                if (state.followGround) state.pasteTransform = EditorState.nextTurn(turn, state.cycleTurn);
-                state.pasteHistory.clear();
-                state.pasteReview = null;
-                state.pasteAnchor = null;
-            } else cancelPlacement();
+            builds.rememberPaste(() -> placing = true, () -> {
+                if (state.stampGrid && state.stampOrigin == null) {
+                    Cuboid span = source.span(pin);
+                    state.startStampGrid(source, turn.apply(span, span).min);
+                }
+                if (state.repeatPaste()) {
+                    if (state.followGround) state.pasteTransform = EditorState.nextTurn(turn, state.cycleTurn);
+                    state.pasteHistory.clear();
+                    state.pasteReview = null;
+                    state.pasteAnchor = null;
+                } else cancelPlacement();
+            });
         });
     }
 
@@ -637,6 +639,7 @@ public final class ViewportTools {
 
     /** Leaves placement and discards its pin, turn, and mirror. */
     public boolean cancelPlacement() {
+        builds.forgetPaste();
         // A catalog action can set a mirror before the first preview exists.
         if (placing) transform.clearDrag();
         state.pasteHistory.clear();

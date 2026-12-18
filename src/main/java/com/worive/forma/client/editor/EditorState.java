@@ -200,6 +200,69 @@ public final class EditorState {
     public final ConstructionGuides guides = new ConstructionGuides();
     public BlockPos first;
     public final List<BlockPos> polygon = new ArrayList<>();
+    private List<BlockPos> committedPoints = List.of();
+    private long pointRevision = -1;
+    private boolean restoredPoints, pointSelectionChanged;
+    private SelectionShapes.PolygonMode committedPolygonMode;
+    private final ArrayDeque<BlockPos> undonePoints = new ArrayDeque<>();
+
+    private void resetPointHistory() {
+        pointRevision = -1;
+        committedPoints = List.of();
+        undonePoints.clear();
+    }
+
+    public boolean pointHistory() {
+        return (tool == Tool.POLYGON || tool == Tool.SHAPE_SELECT && solidMode == SolidMode.CONVEX)
+            && (!polygon.isEmpty() || !undonePoints.isEmpty() || pointRevision == selection.revision());
+    }
+
+    public boolean canNavigatePoints(boolean back) {
+        if (back && !polygon.isEmpty() || !back && !undonePoints.isEmpty()) return true;
+        if (pointRevision != selection.revision()) return false;
+        return back ? !restoredPoints && (!pointSelectionChanged || selection.canUndo())
+            : restoredPoints && polygon.equals(committedPoints)
+                && (tool != Tool.POLYGON || polygonMode == committedPolygonMode)
+                && (!pointSelectionChanged || selection.canRedo());
+    }
+
+    public void navigatePoints(boolean back) {
+        if (!canNavigatePoints(back)) return;
+        if (back && !polygon.isEmpty()) {
+            undonePoints.addLast(polygon.remove(polygon.size() - 1));
+            return;
+        }
+        if (!back && !undonePoints.isEmpty()) {
+            polygon.add(undonePoints.removeLast());
+            return;
+        }
+        if (back) {
+            if (pointSelectionChanged) selection.undo();
+            polygon.addAll(committedPoints);
+            if (tool == Tool.POLYGON) polygonMode = committedPolygonMode;
+        } else {
+            if (pointSelectionChanged) selection.redo();
+            polygon.clear();
+        }
+        restoredPoints = back;
+        pointRevision = selection.revision();
+    }
+
+    private void commitPoints(List<Cuboid> boxes) {
+        long before = selection.recordedEdits();
+        commitSelection(boxes);
+        undonePoints.clear();
+        committedPoints = List.copyOf(polygon);
+        committedPolygonMode = polygonMode;
+        restoredPoints = false;
+        // Committing the same area again must never undo the previous distinct selection.
+        pointSelectionChanged = before != selection.recordedEdits();
+        pointRevision = selection.revision();
+        polygon.clear();
+    }
+
+    public SelectionShapes.PolygonMode polygonMode = SelectionShapes.PolygonMode.CONNECTED;
+    private SelectionShapes.PolygonMode polygonPreviewMode;
     public boolean polygonTooLarge;
     public boolean polygonInvalid;
     private List<BlockPos> polygonPreviewPins = List.of();
@@ -306,7 +369,7 @@ public final class EditorState {
     public Set<BlockPos> revisionAir = Set.of();
     public boolean pathMode;
     private boolean clipShapeToSelection = true;
-    private boolean clipPathToSelection;
+    private boolean clipPathToSelection = true;
     public BlockTransform shapeTurn = BlockTransform.NONE;
     private final Selection unrestrictedShape = new Selection();
     public BlockPath path = new BlockPath(0, false, false);
@@ -537,8 +600,13 @@ public final class EditorState {
     }
 
     private void pauseSection() {
-        pausedSection = new PausedSection(
-            placement(),
+        pausedSection = captureSection(placement());
+        copyReview = null;
+    }
+
+    private PausedSection captureSection(Placement placement) {
+        return new PausedSection(
+            placement,
             reopened,
             revisionAir,
             copiedGroup,
@@ -549,7 +617,6 @@ public final class EditorState {
             List.copyOf(nextMaterials),
             stackReturnRevision,
             copyReview);
-        copyReview = null;
     }
 
     private void resumeSection() {
@@ -558,6 +625,10 @@ public final class EditorState {
         Symmetry current = symmetry;
         saved.placement.draft.restore(this);
         symmetry = current;
+        restoreSection(saved);
+    }
+
+    private void restoreSection(PausedSection saved) {
         revisingShape = saved.placement.revision;
         revisionAir = saved.air;
         reopened = saved.original;
@@ -575,6 +646,26 @@ public final class EditorState {
 
     public boolean pausedPath() {
         return paused != null && !paused.pins.points.isEmpty();
+    }
+
+    /** Retain the editable draft, including local history, independently of server recipe eligibility. */
+    Runnable capturePlacement(Placement saved) {
+        var sectionState = captureSection(saved);
+        var undoPins = List.copyOf(previousPins);
+        var redoPins = List.copyOf(nextPins);
+        return () -> {
+            clearVisibleShape();
+            saved.draft.restoreVisible(this);
+            restoreSection(sectionState);
+            copyStyle = saved.copyStyle;
+            arraySpacing = saved.spacing;
+            followPath = saved.follow;
+            pathSource = saved.source;
+            if (pathMode) {
+                previousPins.addAll(undoPins);
+                nextPins.addAll(redoPins);
+            }
+        };
     }
 
     /** The submitted preview may have been parked, edited or replaced while awaiting the server. */
@@ -846,23 +937,29 @@ public final class EditorState {
 
     private PasteDraft pausedPaste;
 
-    private record PasteDraft(BlockClipboard source, PasteHistory history, PasteHistory.Pose pose, boolean local,
+    record PasteDraft(BlockClipboard source, PasteHistory history, PasteHistory.Pose pose, boolean local,
         Handles handles, boolean grid, BlockPos origin, boolean ground, boolean cycle) {}
 
     /** Detach the history before the viewport clears the active placement. */
     public void pausePaste(BlockClipboard source) {
         pasteHistory.finish(false);
-        pausedPaste = new PasteDraft(
+        pausedPaste = detachPaste(source);
+    }
+
+    /** Keep the submitted pose and its local undo stack independent of the next placement. */
+    PasteDraft detachPaste(BlockClipboard source) {
+        PasteHistory submitted = pasteHistory;
+        pasteHistory = new PasteHistory(this);
+        return new PasteDraft(
             source,
-            pasteHistory,
-            pasteHistory.pose(),
+            submitted,
+            submitted.pose(),
             frame.local,
             handles,
             stampGrid,
             stampOrigin,
             followGround,
             cycleTurn);
-        pasteHistory = new PasteHistory(this);
     }
 
     public boolean hasPasteDraft(BlockClipboard source) {
@@ -907,6 +1004,10 @@ public final class EditorState {
         if (!hasPasteDraft(source)) return;
         PasteDraft draft = pausedPaste;
         pausedPaste = null;
+        restorePaste(draft);
+    }
+
+    void restorePaste(PasteDraft draft) {
         pasteHistory = draft.history;
         pasteHistory.restore(draft.pose);
         frame.local = draft.local;
@@ -1277,6 +1378,7 @@ public final class EditorState {
 
     public void replaceSelection(List<Cuboid> boxes) {
         selection.commit(boxes, false);
+        resetPointHistory();
         cancelCorner();
         polygon.clear();
         solidCenter = null;
@@ -1295,6 +1397,7 @@ public final class EditorState {
 
     public void setSolidMode(SolidMode mode) {
         if (solidMode == mode) return;
+        resetPointHistory();
         solidMode = mode;
         solidCenter = null;
         polygon.clear();
@@ -1334,6 +1437,7 @@ public final class EditorState {
                 sculptSize = brushSize;
                 brushSize = otherBrushSize;
             }
+            resetPointHistory();
             inspectSelection = false;
             if (editingSection()) pauseSection();
             if (next != Tool.STACK || tool != Tool.BOX && tool != Tool.SHAPE) finishCopyReview(false);
@@ -1884,7 +1988,7 @@ public final class EditorState {
      * limit. A cell's block is null when neither its pin nor the path has a material.
      */
     public Map<BlockPos, BlockVariant> pathCells(int worldHeight) {
-        if (deck == null && path.surface() == null || needsPathPreview()) {
+        if (deck == null && path.surface() == null && shapeLimit().count() == 0 || needsPathPreview()) {
             roadGeometry = null;
             return buildPathCells(worldHeight);
         }
@@ -2119,6 +2223,23 @@ public final class EditorState {
         return true;
     }
 
+    public boolean removeDrawingPoints(boolean all) {
+        if (!polygon.isEmpty()) {
+            if (all) {
+                resetPointHistory();
+                polygon.clear();
+            } else navigatePoints(true);
+            return true;
+        }
+        if (!editingPins() || pathPoints.isEmpty()) return false;
+        if (all) {
+            changePins(List.of());
+            focusedPin = -1;
+            pathLimited = false;
+        } else removePathPoint();
+        return true;
+    }
+
     public void removePathPoint() {
         if (pathPoints.isEmpty()) return;
         changePins(pathPoints.subList(0, pathPoints.size() - 1));
@@ -2225,14 +2346,22 @@ public final class EditorState {
     public void addPolygonPoint(BlockPos point, int worldHeight) {
         if (point == null) return;
         if (polygon.size() >= 3 && point.equals(polygon.get(0))) commitPolygon(worldHeight);
-        else if (polygon.size() < SelectionShapes.MAX_POLYGON_POINTS && !polygon.contains(point)) polygon.add(point);
+        else addPoint(point, SelectionShapes.MAX_POLYGON_POINTS);
+    }
+
+    private void addPoint(BlockPos point, int limit) {
+        if (polygon.size() >= limit || polygon.contains(point)) return;
+        resetPointHistory();
+        polygon.add(point);
     }
 
     public List<Cuboid> polygonBoxes(int worldHeight) {
-        if (polygonPreviewHeight != worldHeight || !polygonPreviewPins.equals(polygon)) {
+        if (polygonPreviewMode != polygonMode || polygonPreviewHeight != worldHeight
+            || !polygonPreviewPins.equals(polygon)) {
+            polygonPreviewMode = polygonMode;
             polygonPreviewHeight = worldHeight;
             polygonPreviewPins = List.copyOf(polygon);
-            List<Cuboid> boxes = SelectionShapes.polygonSurface(polygon, worldHeight);
+            List<Cuboid> boxes = SelectionShapes.polygonSurface(polygon, worldHeight, polygonMode);
             polygonTooLarge = boxes == null;
             polygonInvalid = boxes != null && boxes.isEmpty() && polygon.size() >= 3;
             polygonPreviewBoxes = boxes == null ? List.of() : boxes;
@@ -2248,8 +2377,7 @@ public final class EditorState {
         if (needsSelection()) return false;
         List<Cuboid> boxes = polygonBoxes(worldHeight);
         if (boxes.isEmpty()) return false;
-        commitSelection(boxes);
-        polygon.clear();
+        commitPoints(boxes);
         return true;
     }
 
@@ -2258,9 +2386,7 @@ public final class EditorState {
         if (point == null) return;
         switch (solidMode) {
             case CHUNK -> commitSelection(SelectionShapes.chunks(point, chunkRadius, worldHeight));
-            case CONVEX -> {
-                if (polygon.size() < SelectionShapes.MAX_HULL_POINTS && !polygon.contains(point)) polygon.add(point);
-            }
+            case CONVEX -> addPoint(point, SelectionShapes.MAX_HULL_POINTS);
             default -> {
                 if (solidCenter == null) {
                     solidCenter = point;
@@ -2341,9 +2467,9 @@ public final class EditorState {
         if (solidMode == SolidMode.CHUNK || needsSelection()) return false;
         List<Cuboid> boxes = solidBoxes(worldHeight);
         if (boxes.isEmpty()) return false;
-        commitSelection(boxes);
+        if (solidMode == SolidMode.CONVEX) commitPoints(boxes);
+        else commitSelection(boxes);
         solidCenter = null;
-        polygon.clear();
         return true;
     }
 

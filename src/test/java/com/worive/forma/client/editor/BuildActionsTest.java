@@ -48,6 +48,107 @@ public class BuildActionsTest {
     private final Backend backend = new Backend();
     private final BuildActions actions = new BuildActions(state, backend, () -> 4);
 
+    private void beginUndo() {
+        var timeline = new BuildTimeline(List.of(new BuildTimeline.Entry("Place", 2)), 1, -1);
+        backend.finish(new BuildResult("Placed", timeline, null, true));
+        actions.undo();
+        assertEquals(new BuildRequest.Navigate(0), backend.request);
+    }
+
+    @Test
+    public void undoRestoresMaskedPathWithPinHistoryAsANewPlacement() {
+        state.tool(Tool.SHAPE);
+        state.setPathMode(true);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.globalMask.air = true;
+        state.addPathPoint(new BlockPos(0, 1, 0));
+        state.addPathPoint(new BlockPos(3, 1, 0));
+        state.setFocusedPinRadius(2);
+        var pins = state.pathPoints;
+        actions.placeShape();
+        beginUndo();
+        assertFalse(state.shapePinned());
+        backend.finish(new BuildResult("Undone", BuildTimeline.EMPTY, null));
+        assertEquals(pins, state.pathPoints);
+        assertFalse(state.revisingShape);
+        assertTrue(actions.canPlaceShape());
+        state.navigatePins(true);
+        assertEquals(
+            BlockPath.Pin.INHERIT,
+            state.focusedPathPin()
+                .radius());
+    }
+
+    @Test
+    public void delayedUndoDoesNotReplaceNewShape() {
+        state.tool(Tool.SHAPE);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.shapePin = new BlockPos(0, 1, 0);
+        actions.placeShape();
+        beginUndo();
+        BlockPos newer = state.shapePin = new BlockPos(3, 1, 0);
+        backend.finish(new BuildResult("Undone", BuildTimeline.EMPTY, null));
+        assertSame(newer, state.shapePin);
+    }
+
+    @Test
+    public void undoOfARevisionKeepsTheOriginalBuildAsItsTarget() {
+        state.tool(Tool.SHAPE);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.shapePin = new BlockPos(0, 1, 0);
+        actions.placeShape();
+        long original = ((BuildRequest.PlaceShape) backend.request).shapeId();
+        backend.finish(new BuildResult("Placed", BuildTimeline.EMPTY, null, true));
+        actions.reopenShape();
+        BlockPos second = state.shapePin = new BlockPos(2, 1, 0);
+        actions.placeShape();
+        beginUndo();
+        backend.finish(new BuildResult("Undone", BuildTimeline.EMPTY, null));
+        assertEquals(second, state.shapePin);
+        assertTrue(state.revisingShape);
+        actions.placeShape();
+        assertEquals(original, ((BuildRequest.PlaceShape) backend.request).revisionOf());
+    }
+
+    @Test
+    public void undoReusesThePlantingSeed() {
+        state.tool(Tool.VEGETATION);
+        BlockPos at = new BlockPos(0, 1, 0);
+        state.selection.commit(new Cuboid(at, at), false);
+        var original = actions.planting();
+        actions.plant();
+        beginUndo();
+        backend.finish(new BuildResult("Undone", BuildTimeline.EMPTY, null));
+        assertEquals(original, actions.planting());
+    }
+
+    @Test
+    public void undoRestoresMoveSourceAndOffset() {
+        state.tool(Tool.MOVE);
+        BlockPos start = new BlockPos(1, 1, 1);
+        state.selection.commit(new Cuboid(start, start), false);
+        BlockPos offset = state.moveOffset = new BlockPos(2, 0, 0);
+        actions.move();
+        beginUndo();
+        assertFalse(state.movePending());
+        backend.finish(new BuildResult("Undone", BuildTimeline.EMPTY, null));
+        assertEquals(start, state.selection.activeBox().min);
+        assertEquals(offset, state.moveOffset);
+        assertTrue(actions.canMove());
+    }
+
+    @Test
+    public void undoKeepsFillEditable() {
+        state.tool(Tool.FILL);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.selection.commit(new Cuboid(new BlockPos(0, 1, 0), new BlockPos(3, 1, 0)), false);
+        actions.fill();
+        beginUndo();
+        backend.finish(new BuildResult("Undone", BuildTimeline.EMPTY, null));
+        assertFalse(state.original);
+        assertTrue(actions.canFill());
+    }
+
     @Test
     public void maskedSurfaceRequiresFreshPreviewAfterThicknessChange() {
         state.tool(Tool.SHAPE);
@@ -1003,11 +1104,14 @@ public class BuildActionsTest {
         assertTrue(actions.canStack());
         actions.stack();
         assertEquals(preview, ((Stack) backend.request).offsets());
-        backend.finish(new BuildResult("Stacked 6 blocks", BuildTimeline.EMPTY, null, true));
+        beginUndo();
         assertEquals(
             new BlockPos(-9, 3, -12),
             state.selection.outlines()
                 .get(5).min);
+        backend.finish(new BuildResult("Undone", BuildTimeline.EMPTY, null));
+        assertEquals(first, state.selection.activeBox().min);
+        assertEquals(preview, state.stackOffsets(state.stackStep()));
     }
 
     @Test
@@ -1657,7 +1761,6 @@ public class BuildActionsTest {
             road.size() > state.pathCells(4)
                 .size());
         state.selection.commit(new Cuboid(new BlockPos(14, 1, 0), new BlockPos(17, 1, 0)), false);
-        state.toggleShapeClipping();
         assertFalse(actions.canPlaceShape());
         state.toggleShapeClipping();
         assertTrue(actions.canPlaceShape());
@@ -1676,7 +1779,6 @@ public class BuildActionsTest {
         BlockPos pivot = new BlockPos(0, 0, 0);
         state.centerSymmetry(new Cuboid(pivot, pivot));
         state.selection.commit(new Cuboid(new BlockPos(-6, 1, 0), new BlockPos(-2, 2, 2)), false);
-        state.toggleShapeClipping();
         state.globalMask.air = true;
         Map<BlockPos, BlockVariant> preview = state.pathCells(4);
         assertEquals(20, preview.size());
@@ -1705,6 +1807,35 @@ public class BuildActionsTest {
     }
 
     @Test
+    public void ordinaryPathRequiresCellsInsideTheSelectionByDefault() {
+        state.tool(Tool.SHAPE);
+        state.setPathMode(true);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        BlockPos first = new BlockPos(0, 1, 0);
+        state.addPathPoint(first);
+        state.addPathPoint(new BlockPos(5, 1, 0));
+        BlockPos outside = new BlockPos(12, 1, 0);
+        state.selection.commit(new Cuboid(outside, outside), false);
+        assertFalse(actions.canPlaceShape());
+        state.selection.commit(new Cuboid(first, first), false);
+        actions.placeShape();
+        assertEquals(List.of(first), ((BuildRequest.PlaceShape) backend.request).blocks());
+    }
+
+    @Test
+    public void failedUndoLeavesPlacedPathUnpinned() {
+        state.tool(Tool.SHAPE);
+        state.setPathMode(true);
+        state.material = new Material("Stone", "minecraft:stone", 0, null);
+        state.addPathPoint(new BlockPos(0, 1, 0));
+        state.addPathPoint(new BlockPos(3, 1, 0));
+        actions.placeShape();
+        beginUndo();
+        backend.finish(new BuildResult("Protected", actions.timeline(), null, false, BuildResult.Outcome.BLOCKED));
+        assertFalse(state.shapePinned());
+    }
+
+    @Test
     public void mirroredPathCommitsOnlyTheCellsInsideSelection() {
         state.tool(Tool.SHAPE);
         state.pathMode = true;
@@ -1714,11 +1845,7 @@ public class BuildActionsTest {
         BlockPos pivot = new BlockPos(0, 0, 0);
         state.centerSymmetry(new Cuboid(pivot, pivot));
         state.selection.commit(new Cuboid(new BlockPos(-3, 0, 0), new BlockPos(-2, 0, 0)), false);
-        assertEquals(
-            4,
-            state.pathCells(4)
-                .size());
-        state.toggleShapeClipping();
+        assertTrue(state.clipsShape());
         actions.placeShape();
         BuildRequest.PlaceShape request = (BuildRequest.PlaceShape) backend.request;
         assertEquals(List.of(new BlockPos(-2, 0, 0), new BlockPos(-3, 0, 0)), request.blocks());

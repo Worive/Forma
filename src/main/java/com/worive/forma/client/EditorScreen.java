@@ -3,8 +3,10 @@ package com.worive.forma.client;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Future;
 
@@ -35,6 +37,7 @@ import com.worive.forma.client.ui.core.ScreenMetrics;
 import com.worive.forma.client.ui.core.TextEdit;
 import com.worive.forma.client.ui.core.UiKey;
 import com.worive.forma.client.ui.core.Widget;
+import com.worive.forma.client.ui.workspace.ViewportTabs;
 import com.worive.forma.client.ui.workspace.Workspace;
 import com.worive.forma.client.viewport.EditorCamera;
 import com.worive.forma.client.viewport.EditorCamera.Gesture;
@@ -95,10 +98,18 @@ final class EditorScreen extends GuiScreen {
 
     private record PreviewHold(int key, Tool tool, long revision, Widget focus) {}
 
+    static final class Views {
+
+        final ViewportTabs.Session tabs = new ViewportTabs.Session();
+        final Map<Integer, EditorState.CameraView> cameras = new HashMap<>();
+    }
+
+    private final Views views;
     private final List<Material> colorMaterials;
 
     EditorScreen(Minecraft game, KeyBinding toggle, EditorState state, List<Material> materials, BuildActions builds,
-        EditorWorldControls worldActions, ToolPreferences toolPreferences) {
+        EditorWorldControls worldActions, ToolPreferences toolPreferences, Views views) {
+        this.views = views;
         this.colorMaterials = materials;
         this.game = game;
         this.toggle = toggle;
@@ -121,6 +132,7 @@ final class EditorScreen extends GuiScreen {
             shortcuts,
             CLIPBOARD,
             Tags.VERSION);
+        workspace.views.restore(views.tabs);
         workspace.keybindings(new EditorKeybindings(shortcuts, toggle::getKeyCode));
     }
 
@@ -419,6 +431,11 @@ final class EditorScreen extends GuiScreen {
         tools.cancelPaint();
         if (!initialized) {
             initialized = true;
+            views.cameras.forEach((id, view) -> {
+                camera.select(id);
+                camera.restoreView(view);
+            });
+            camera.select(workspace.views.active());
             hadFocus = Display.isActive();
             priorRepeat = Keyboard.areRepeatEventsEnabled();
             Keyboard.enableRepeatEvents(true);
@@ -610,7 +627,8 @@ final class EditorScreen extends GuiScreen {
         int x = Mouse.getX();
         int y = Mouse.getY();
         transform.updateGesture(metrics, x, y);
-        boolean over = !menu.active() && hadFocus && !transform.dragging()
+        boolean over = !menu.active() && hadFocus
+            && !transform.dragging()
             && workspace.pointsAtWorld(metrics.logicalX(x), metrics.logicalY(y));
         MovingObjectPosition hit = camera.dragging() ? camera.dragHit() : over ? scene.traceBlock(x, y) : null;
         var candidate = workspace
@@ -658,7 +676,8 @@ final class EditorScreen extends GuiScreen {
         try {
             Rect panel = workspace.activeViewport();
             paint.pushClip(panel);
-            boolean interactive = !menu.active() && hadFocus && state.wand == null
+            boolean interactive = !menu.active() && hadFocus
+                && state.wand == null
                 && panel.contains(x, y)
                 && workspace.pointsAtWorld(x, y);
             if (!menu.active() && !workspace.input.popupOpen()) {
@@ -734,7 +753,7 @@ final class EditorScreen extends GuiScreen {
                 state.cancelCorner();
                 held.clear();
                 pendingKeypadDigit = 0;
-                workspace.input.reset();
+                workspace.input.releasePointer();
                 if (tools.placing()) state.pasteHistory.finish(true);
                 KeyBinding.unPressAllKeys();
             }
@@ -947,6 +966,7 @@ final class EditorScreen extends GuiScreen {
             else if (workspace.input.cancelDrag()) return;
             else if (workspace.editingText() && !workspace.input.popupOpen()) workspace.dismissInput();
             else if (state.guides.pickingPlane && !workspace.input.popupOpen()) state.guides.clear();
+            else if (!workspace.input.popupOpen() && !tools.placing() && state.removeDrawingPoints(false)) return;
             else if (!workspace.input.popupOpen() && workspace.leaveFocusMode()) layout();
             else if (!workspace.input.popupOpen() && state.canReturnToStack() && !builds.busy()) {
                 state.discardShapePreview();
@@ -956,7 +976,8 @@ final class EditorScreen extends GuiScreen {
                 workspace.selectTool(Tool.BOX);
                 state.handles = handles;
             } else if (workspace.input.popupOpen() || !tools.cancelPlacement()) {
-                if (!workspace.dismissInput() && !tools.cancelPreview() && !workspace.cancelRecolorArea()) openGameMenu();
+                if (!workspace.dismissInput() && !tools.cancelPreview() && !workspace.cancelRecolorArea())
+                    openGameMenu();
             }
             return;
         }
@@ -983,6 +1004,11 @@ final class EditorScreen extends GuiScreen {
             layout();
             return;
         }
+        if (editorShortcut && !tools.placing()
+            && !control
+            && !shift
+            && code == Keyboard.KEY_BACK
+            && state.removeDrawingPoints(false)) return;
         if (editorShortcut && action != null && action.previewShortcut()) {
             if (!repeat && previewKeysDown.add(code)) previewKey(action, code);
             return;
@@ -1058,6 +1084,7 @@ final class EditorScreen extends GuiScreen {
             }
             case DELETE_PIN -> {
                 if (repeat || tools.placing()) return false;
+                if (state.removeDrawingPoints(true)) return true;
                 if (state.tool == Tool.SHAPE ? !state.removeFocusedPin() : !tools.removeMeasurePin()) return false;
             }
             case HANDLES -> {
@@ -1196,6 +1223,10 @@ final class EditorScreen extends GuiScreen {
         terrain.close();
         scene.close();
         tools.cancelPaint();
+        workspace.views.save(views.tabs);
+        views.cameras.clear();
+        // A lone default camera should still start wherever the player walked after closing.
+        if (views.tabs.multiple()) camera.saveTabs(views.cameras, workspace.views::open);
         camera.close();
         workspace.input.reset();
         state.cancelCorner();

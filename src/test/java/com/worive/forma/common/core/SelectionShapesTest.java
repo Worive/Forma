@@ -18,6 +18,23 @@ import org.junit.Test;
 public class SelectionShapesTest {
 
     @Test
+    public void connectedPolygonBridgesSlopesWithoutExpandingTheFootprint() {
+        var slope = List.of(new BlockPos(0, 1, 0), new BlockPos(4, 3, 0), new BlockPos(4, 3, 2), new BlockPos(0, 1, 2));
+        var thin = cells(SelectionShapes.polygonSurface(slope, 4));
+        var joined = cells(SelectionShapes.polygonSurface(slope, 4, SelectionShapes.PolygonMode.CONNECTED));
+        var solid = cells(SelectionShapes.polygonSurface(slope, 4, SelectionShapes.PolygonMode.COLUMNS));
+        assertEquals(15, thin.size());
+        assertEquals(21, joined.size());
+        assertTrue(joined.containsAll(thin));
+        assertTrue(solid.containsAll(joined));
+        assertEquals(45, solid.size());
+        assertEquals(30, volume(SelectionShapes.polygonSurface(slope, 3, SelectionShapes.PolygonMode.COLUMNS)));
+        var large = List
+            .of(new BlockPos(0, 0, 0), new BlockPos(30, 255, 0), new BlockPos(30, 255, 30), new BlockPos(0, 0, 30));
+        assertNull(SelectionShapes.polygonSurface(large, 256, SelectionShapes.PolygonMode.COLUMNS));
+    }
+
+    @Test
     public void faceInsetsAndBevelsPreserveTheOppositeSideAndNeverCrossTheCenter() {
         Cuboid box = new Cuboid(new BlockPos(-2, 1, -2), new BlockPos(2, 5, 2));
         for (BlockPos n : List.of(new BlockPos(1, 0, 0), new BlockPos(0, 1, 0), new BlockPos(0, 0, 1))) {

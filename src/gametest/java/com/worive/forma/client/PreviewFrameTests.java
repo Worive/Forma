@@ -6,11 +6,14 @@ import java.util.List;
 import java.util.Locale;
 
 import org.apache.logging.log4j.LogManager;
+import org.lwjgl.input.Keyboard;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 import com.gtnewhorizons.horizonqa.api.client.ClientTest;
+import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.Tool;
 import com.worive.forma.common.core.BlockClipboard;
 import com.worive.forma.common.core.BlockPos;
 import com.worive.forma.common.core.BlockTransform;
@@ -26,6 +29,66 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 public final class PreviewFrameTests {
 
     private static final int WARMUP = 24, FRAMES = 120;
+
+    @GameTest(timeoutTicks = 1200)
+    public static void largeUniformFill(GameTestHelper helper) {
+        var feet = helper.absolute(2, 10, 2);
+        BlockPos at = new BlockPos(feet.x() - 21, 160, feet.z() - 27);
+        Cuboid box = new Cuboid(at, at.add(new BlockPos(41, 51, 53)));
+        var scenario = ClientTest.scenario(helper)
+            .server(
+                "load the selection",
+                () -> FormaUi.flyTo(helper.getWorld(), feet.x() + 0.5, 155, feet.z() + 0.5, 0, 0));
+        Material stone = new Material("Stone", "minecraft:stone", 0, null);
+        FormaUi.openWithoutSelection(scenario)
+            .client("preview a large single-material fill", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                var state = screen.state();
+                Material prior = state.material;
+                c.afterTest(() -> state.material = prior);
+                state.selection.commit(box, false);
+                screen.workspace()
+                    .selectTool(Tool.FILL);
+                state.material = stone;
+                screen.camera()
+                    .lookAlong(-28, 25);
+                screen.camera()
+                    .frame(List.of(box), null);
+            })
+            .awaitClient("complete volume", c -> {
+                var impact = c.screen(EditorScreen.class)
+                    .builds()
+                    .impact();
+                if (impact == null || !impact.complete() || impact.changes() != 117936)
+                    throw new AssertionError("Waiting for full preview " + impact);
+            })
+            .capture("stone-fill")
+            .click(FormaUi.help("Fill output", "Choose a block from the palette"));
+        for (char letter : "obsidian".toCharArray()) {
+            scenario.key(Keyboard.getKeyIndex(String.valueOf(Character.toUpperCase(letter))), letter);
+        }
+        scenario.key(Keyboard.KEY_DOWN, '\0')
+            .awaitClient("browse without committing", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (screen.viewport()
+                    .canShowDifferences() || screen.state().material != stone)
+                    throw new AssertionError("Waiting for the palette preview");
+            })
+            .capture("obsidian-fill")
+            .escape()
+            .awaitClient("restore the original fill", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                var materials = screen.state().previewMaterials;
+                if (!screen.viewport()
+                    .canShowDifferences() || screen.state().material != stone
+                    || materials == null
+                    || materials.counts()
+                        .total() != 117936)
+                    throw new AssertionError("Waiting for the original material count");
+            })
+            .capture("restored-fill")
+            .succeed();
+    }
 
     @GameTest(timeoutTicks = 1800)
     public static void movingPaste(GameTestHelper helper) {

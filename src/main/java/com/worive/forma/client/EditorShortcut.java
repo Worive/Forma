@@ -95,7 +95,7 @@ enum EditorShortcut {
     TOGGLE_DIFFERENCES("Toggle preview differences", Keyboard.KEY_I, EditorShortcut.CTRL),
     EDIT_BUILD("Edit saved build under cursor", Keyboard.KEY_G),
     CYCLE("Cycle aimed block metadata", new Chord(Keyboard.KEY_NONE, 0)),
-    DELETE_PIN("Remove focused path or measure pin", Keyboard.KEY_DELETE),
+    DELETE_PIN("Clear drawing points or remove measure pin", Keyboard.KEY_DELETE),
     CONFIRM("Apply or place", new Chord(Keyboard.KEY_RETURN, 0), new Chord(Keyboard.KEY_NUMPADENTER, 0)),
     CANCEL("Cancel or pause workspace", new Chord(Keyboard.KEY_ESCAPE, 0, 0)),
     UNDO("Undo", Keyboard.KEY_Z, EditorShortcut.CTRL),
@@ -524,7 +524,10 @@ enum EditorShortcut {
             case POLYGON -> {
                 hints.add(TARGET.hint(toggleKey, "Add point"));
                 if (state.polygon.size() >= 3) hints.add(CONFIRM.hint(toggleKey, "Select polygon"));
-                if (!state.polygon.isEmpty()) hints.add(CANCEL.hint(toggleKey, "Clear points"));
+                if (!state.polygon.isEmpty()) {
+                    hints.add(CANCEL.hint(toggleKey, "Undo point"));
+                    hints.add(DELETE_PIN.hint(toggleKey, "Clear points"));
+                }
             }
             case SHAPE_SELECT -> {
                 String pick = switch (state.solidMode) {
@@ -536,7 +539,8 @@ enum EditorShortcut {
                 if (state.solidMode != EditorState.SolidMode.CHUNK
                     && (state.solidCenter != null || !state.polygon.isEmpty())) {
                     hints.add(CONFIRM.hint(toggleKey, "Select shape"));
-                    hints.add(CANCEL.hint(toggleKey, "Clear picks"));
+                    hints.add(CANCEL.hint(toggleKey, state.polygon.isEmpty() ? "Clear picks" : "Undo point"));
+                    if (!state.polygon.isEmpty()) hints.add(DELETE_PIN.hint(toggleKey, "Clear points"));
                 }
             }
             case WAND -> {
@@ -568,8 +572,8 @@ enum EditorShortcut {
                     hints.add(
                         CANCEL.hint(
                             toggleKey,
-                            state.editingSection() ? "Cancel" : state.pathMode ? "Clear pins" : "Unpin"));
-                    if (state.pathMode) hints.add(DELETE_PIN.hint(toggleKey, "Remove pin"));
+                            state.editingSection() ? "Cancel" : state.pathMode ? "Undo point" : "Unpin"));
+                    if (state.pathMode) hints.add(DELETE_PIN.hint(toggleKey, "Clear pins"));
                     else hints.add(SCROLL_MOVE.hint(toggleKey, "Move"));
                 }
             }

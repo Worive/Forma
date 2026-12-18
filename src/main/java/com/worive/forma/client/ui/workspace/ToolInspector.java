@@ -525,7 +525,7 @@ final class ToolInspector extends Widget {
     }
 
     Button fillAction(Runnable action) {
-        return new MaterialAction(
+        Button button = new MaterialAction(
             "",
             null,
             action,
@@ -534,6 +534,9 @@ final class ToolInspector extends Widget {
             numbers,
             clipboard,
             notice);
+        button.invalid = () -> builds.impact() != null && builds.impact()
+            .unloaded();
+        return button;
     }
 
     private void fillMode(boolean matching, Consumer<Tool> selectTool) {
@@ -803,6 +806,7 @@ final class ToolInspector extends Widget {
         EditorState.Impact impact = builds.impact();
         String verb = replacing() ? "Replace" : "Fill";
         if (impact == null) return verb;
+        if (impact.unloaded()) return "Unloaded chunks";
         return impact.complete() ? verb + " " + number(impact.changes())
             : replacing() ? "Review replace…" : "Review fill…";
     }

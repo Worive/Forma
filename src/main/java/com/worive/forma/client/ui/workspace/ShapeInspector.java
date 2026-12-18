@@ -1057,7 +1057,7 @@ final class ShapeInspector extends Widget {
         if (!state.pathProblem()
             .isEmpty()) return state.pathProblem();
         if (state.pathLimited && state.pathMode)
-            return state.pathPoints.size() == BlockPath.MAX_POINTS ? "Pin limit reached · Delete a pin to add one"
+            return state.pathPoints.size() == BlockPath.MAX_POINTS ? "Pin limit reached · Remove a pin to add one"
                 : "Path too long · Move pins closer together";
         if (!state.shapeReady()) {
             if (state.pathMode) return state.pathPoints.isEmpty() ? "Right-click to add the first pin"

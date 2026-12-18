@@ -215,6 +215,21 @@ public class MaterialPaletteTest {
     }
 
     @Test
+    public void losingWindowFocusKeepsTheSetPickerAndDoubleClickLoadsTheRow() {
+        sets.save("Trim", List.of(new Entry(stone.block(), 1)));
+        state.tool = Tool.FILL;
+        state.material = white;
+        output.openSets();
+        input.releasePointer();
+        assertTrue(input.popupOpen());
+        selectSet(0);
+        assertSame(white, state.material);
+        selectSet(0);
+        assertFalse(input.popupOpen());
+        assertSame(stone, state.material);
+    }
+
+    @Test
     public void pasteSelectsAnIndependentMixWithoutOverwritingOrLoadingIt() {
         String name = "A".repeat(MaterialSets.MAX_NAME);
         var original = sets.save(name, List.of(new Entry(stone.block(), 1)));
@@ -382,7 +397,7 @@ public class MaterialPaletteTest {
                 save.disabledHelp.get()
                     .endsWith(id + ":7"));
             assertFalse(save.press());
-            assertFalse(button("Sample selection").press());
+            assertFalse(button("Mix from region").press());
         }
         assertTrue(
             sets.sets()
@@ -397,10 +412,10 @@ public class MaterialPaletteTest {
         state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), new BlockPos(3, 0, 0)), false);
         output.openSets();
         assertTrue(palette.samplingSelection());
-        assertFalse(button("Sample selection").press());
+        assertFalse(button("Mix from region").press());
         assertSame(stone, state.material);
         selection.tick(true);
-        assertTrue(button("Sample selection").press());
+        assertTrue(button("Mix from region").press());
         assertFalse(input.popupOpen());
         assertTrue(state.usesFillMix());
         assertEquals(
@@ -547,7 +562,11 @@ public class MaterialPaletteTest {
             .findFirst()
             .orElseThrow();
         Rect grid = results.bounds;
-        Widget filters = palette.childrenView().stream().filter(ColorFilters.class::isInstance).findFirst().orElseThrow();
+        Widget filters = palette.childrenView()
+            .stream()
+            .filter(ColorFilters.class::isInstance)
+            .findFirst()
+            .orElseThrow();
         assertTrue(filters.bounds.x > wide.x && filters.bounds.bottom() < results.bounds.y);
         assertEquals(wide.width, grid.width);
         assertTrue(grid.height >= 210);

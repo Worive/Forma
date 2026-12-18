@@ -16,6 +16,7 @@ import java.util.function.Supplier;
 import com.worive.forma.client.editor.BuildActions;
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.RecolorSession;
 import com.worive.forma.client.editor.SchematicImport;
 import com.worive.forma.client.editor.SharedSection;
 import com.worive.forma.client.editor.Tool;
@@ -505,7 +506,6 @@ public final class Workspace {
     private int guideStartSerial;
     private Panel revealPanel;
     private final Button startGuide, guideAction, guideApply, endGuide;
-    private Tool beforeIsolation;
     private final Button recovery;
     private final Button contextViews, isolate, presets, sets, changeOutput, handles, frameRegion, frameGroup;
 
@@ -830,20 +830,21 @@ public final class Workspace {
             case ROTATE -> "Rotate";
         };
         contextViews = action(root, "Views", Icon.FRAME, "Saved camera views", cameraViews::open);
-        isolate = action(root, "Isolate", null, "Show only selected blocks in loaded chunks", () -> {
-            if (state.isolated && state.tool == Tool.RECOLOR) {
-                state.recolor.restore(state.selection);
-                state.isolated = false;
-            } else if (state.isolated) {
-                selectTool(beforeIsolation);
-            } else {
-                beforeIsolation = state.tool;
-                selectTool(Tool.INSPECT);
-                state.guides.cutaway.reset(Cuboid.span(state.selection.outlines()));
-                state.isolationLoading = true;
-                state.isolated = true;
-            }
-        });
+        isolate = action(
+            root,
+            "Isolate",
+            null,
+            "Show and pick only selected blocks across tools. Placement tools can still extend outside the selection.",
+            () -> {
+                if (state.isolated) {
+                    if (state.recolor.task() == RecolorSession.Task.ISOLATE) state.recolor.restore(state.selection);
+                    state.isolated = false;
+                } else {
+                    state.guides.cutaway.reset(Cuboid.span(state.selection.outlines()));
+                    state.isolationLoading = true;
+                    state.isolated = true;
+                }
+            });
         var cut = state.guides.cutaway;
         cutaway = action(
             root,
@@ -1650,8 +1651,7 @@ public final class Workspace {
             state.brushSize = previousSize;
             selectTool(tool);
             if (tool != Tool.SHAPE && (tool != Tool.DEFORM || state.formulaBrush)) state.brushSize = presetSize;
-        }
-        else toasts.push(Toasts.Kind.ERROR, "Preset " + (slot + 1) + " is empty or unavailable", null, null);
+        } else toasts.push(Toasts.Kind.ERROR, "Preset " + (slot + 1) + " is empty or unavailable", null, null);
     }
 
     public void editBuildAt(BlockPos at) {
@@ -1685,6 +1685,7 @@ public final class Workspace {
         WORLD(""),
         RESERVATIONS("reservation view"),
         PASTE("paste adjustment"),
+        POINTS("point edit"),
         AREA("area change"),
         SELECTION("selection change"),
         MATERIAL("material change"),
@@ -1712,11 +1713,13 @@ public final class Workspace {
 
     private HistoryOwner historyOwner() {
         if (state.globalMask.inspecting) return HistoryOwner.RESERVATIONS;
-        if (placingPaste()) return HistoryOwner.PASTE;
+        if (placingPaste() && !builds.canRestorePaste()) return HistoryOwner.PASTE;
+        if (state.pointHistory()) return HistoryOwner.POINTS;
         if (state.recolor.limiting()) return HistoryOwner.AREA;
         if (state.inspectingSelection()) return HistoryOwner.SELECTION;
         if (state.tool == Tool.SHAPE && state.editingSection()) return HistoryOwner.MATERIAL;
         if (state.editingPins()) return HistoryOwner.PIN;
+        if ((state.tool == Tool.RECOLOR || state.generating()) && builds.canRestorePreview()) return HistoryOwner.WORLD;
         if (state.tool == Tool.RECOLOR) return HistoryOwner.COLOR;
         if (state.generating()) return HistoryOwner.FORMULA;
         return HistoryOwner.WORLD;
@@ -1730,6 +1733,7 @@ public final class Workspace {
     private boolean canNavigate(boolean back) {
         return switch (historyOwner()) {
             case RESERVATIONS -> back;
+            case POINTS -> !builds.busy() && state.canNavigatePoints(back);
             case PASTE -> state.pasteHistory.canNavigate(back);
             case AREA, SELECTION -> builds.canNavigateSelection()
                 && (back ? state.selection.canUndo() : state.selection.canRedo());
@@ -1744,6 +1748,7 @@ public final class Workspace {
     private void navigate(boolean back) {
         switch (historyOwner()) {
             case RESERVATIONS -> state.globalMask.inspecting = false;
+            case POINTS -> state.navigatePoints(back);
             case PASTE -> state.pasteHistory.navigate(back);
             case AREA, SELECTION -> {
                 if (back) state.selection.undo();
@@ -1808,7 +1813,6 @@ public final class Workspace {
             }
             host.discardPaste();
         }
-        state.isolated = false;
         inspectorScroll = 0;
         int kept = state.editingPins() && tool != Tool.SHAPE ? state.pathPoints.size() : 0;
         boolean section = state.editingSection() && tool != Tool.SHAPE;
@@ -2214,8 +2218,7 @@ public final class Workspace {
             .dock(Resource.HISTORY, history);
         world.bounds = views.layout(viewport, !focusMode && viewportParts.contains(ViewportPart.TABS));
         layoutViewControls();
-        if (state.selection.count() == 0 || state.tool != Tool.INSPECT && state.tool != Tool.RECOLOR)
-            state.isolated = false;
+        if (state.selection.count() == 0) state.isolated = false;
         rail.layoutCatalog(viewport.width >= 525 ? viewport : new Rect(0, top, width, bottom - top));
         layoutFooter(width, bottom);
         layoutPopovers(width, height, GAP);
@@ -2429,7 +2432,7 @@ public final class Workspace {
             visible = fits;
             if (!left) return;
             sets.visible = state.tool != Tool.FLOOD;
-            sets.bounds = new Rect(area.right() - PAD - 48, area.y + 3, 48, 22);
+            sets.bounds = new Rect(area.right() - PAD - 48, area.y + (HEADER - 22) / 2, 48, 22);
             output.layoutLeft(new Rect(area.x + PAD, area.y + HEADER, width, height));
         }
 
@@ -2613,8 +2616,8 @@ public final class Workspace {
             if (panel == Panel.TOOL)
                 presets.bounds = new Rect(x + sectionWidth - 80, y + (headerHeight - 24) / 2, 68, 24);
             if (panel == Panel.MATERIAL) {
-                sets.bounds = new Rect(x + sectionWidth - 60, y + 3, 48, 22);
-                changeOutput.bounds = new Rect(sets.bounds.x - 110, y + 3, 106, 22);
+                sets.bounds = new Rect(x + sectionWidth - 60, y + (headerHeight - 22) / 2, 48, 22);
+                changeOutput.bounds = new Rect(sets.bounds.x - 110, sets.bounds.y, 106, 22);
             }
             y += headerHeight;
             int listHeight = switch (panel) {
@@ -2772,13 +2775,13 @@ public final class Workspace {
             return;
         }
         EditorState.Impact preview = builds.impact();
-        if (preview == null) return;
+        if (preview == null || preview.unloaded()) return;
         if (preview.complete()) {
             builds.fill();
             return;
         }
         String verb = state.replacing ? "Replace" : "Fill";
-        String reason = preview.unloaded() ? "Unloaded chunks" : "Over 262,144 preview limit";
+        String reason = "Over 262,144 preview limit";
         reviewEdit(reason + " · " + numbers.format(state.selection.count()) + " selected · Changes unknown", () -> {
             if (state.tool == Tool.FILL && preview.equals(builds.impact()) && inspector.canApplyFill()) builds.fill();
             else toasts.push(Toasts.Kind.WARNING, "Preview changed. Review the selection again.", null, null);
@@ -2986,7 +2989,12 @@ public final class Workspace {
             int w = Math.min(370, area.width);
             Rect warning = new Rect(area.x + (area.width - w) / 2, area.y + 8, w, 28);
             Theme.island(paint, warning, Theme.CORNER);
-            paint.label("Too large for full preview · Reduce the area", warning, Theme.INVALID, Face.SMALL, Align.CENTER);
+            paint.label(
+                "Too large for full preview · Reduce the area",
+                warning,
+                Theme.INVALID,
+                Face.SMALL,
+                Align.CENTER);
         }
         drawDrag(paint, pointerX, pointerY);
         if (!state.copyDragHint.isEmpty()) {
@@ -3190,7 +3198,7 @@ public final class Workspace {
             && state.editPin == null) return;
         Rect viewport = activeViewport();
         String tool = state.tool == Tool.INSPECT && state.measuring ? "Measure" : state.tool.title;
-        String label = state.isolated ? "Isolated selection" : tool;
+        String label = state.isolated ? tool + " · Isolated selection" : tool;
         Cuboid region = state.first != null ? state.pending() : state.selection.activeBox();
         if (region != null && state.first != null) label += "  ·  Preview " + region.dimensions();
         else if (region != null && state.editPin == null && !showsSelectionDimensions() && !inspector.targeted())
@@ -3792,9 +3800,8 @@ public final class Workspace {
             int center = bounds.x + bounds.width / 2;
             int y = bounds.y + bounds.height / 2;
             paint.fill(new Rect(bounds.x, y, bounds.width, 1), Theme.LINE);
-            if (dragging || input.hovered(this) || input.focusVisible(this)) {
-                paint.fill(new Rect(center - 9, y - 1, 18, 2), Theme.ACCENT);
-            }
+            boolean active = dragging || input.hovered(this) || input.focusVisible(this);
+            paint.fill(new Rect(center - 16, y - 1, 32, 2), active ? Theme.ACCENT : Theme.MUTED);
         }
 
         @Override

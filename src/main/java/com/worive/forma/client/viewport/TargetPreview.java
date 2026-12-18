@@ -15,6 +15,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 
@@ -44,22 +45,44 @@ final class TargetPreview {
     private static final BlockVariant AIR = new BlockVariant("minecraft:air", 0);
     private static final int MAX_VISITED = WorldViewport.MAX_MODELED_CLIPBOARD_CELLS;
 
+    /** A single opaque material filling known air needs no per-cell map or replacement markers. */
+    record SolidFill(BlockPos min, BlockPos max, BlockVariant block) {
+
+        Cuboid box() {
+            return new Cuboid(min, max);
+        }
+
+        int size() {
+            return (max.x - min.x + 1) * (max.y - min.y + 1) * (max.z - min.z + 1);
+        }
+
+        boolean contains(BlockPos p) {
+            return p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z;
+        }
+    }
+
     /** Replacements are a subset of the incoming blocks. The same output over newly empty space changes the view. */
     record Changes(Map<BlockPos, BlockVariant> incoming, Set<BlockPos> removals, Set<BlockPos> replacements,
-        List<PartPreview> parts, Set<BlockPos> partPositions) {
+        List<PartPreview> parts, Set<BlockPos> partPositions, SolidFill solid) {
 
         Changes(Map<BlockPos, BlockVariant> incoming, Set<BlockPos> removals, Set<BlockPos> replacements) {
-            this(incoming, removals, replacements, List.of(), Set.of());
+            this(incoming, removals, replacements, List.of(), Set.of(), null);
         }
 
         static final Changes EMPTY = new Changes(Map.of(), Set.of(), Set.of());
 
         int size() {
-            return incoming.size() + removals.size() + partPositions.size();
+            return solid != null ? solid.size() : incoming.size() + removals.size() + partPositions.size();
+        }
+
+        Iterable<BlockPos> incomingPositions() {
+            return solid != null ? solid.box() : incoming.keySet();
         }
 
         BlockCounts incomingCounts(boolean exact) {
-            if (!exact || incoming.isEmpty() && parts.isEmpty()) return null;
+            if (!exact) return null;
+            if (solid != null) return new BlockCounts(size(), List.of(Map.entry(solid.block(), size())));
+            if (incoming.isEmpty() && parts.isEmpty()) return null;
             if (!parts.isEmpty()) return BlockCounts.count(
                 Stream.concat(
                     incoming.values()
@@ -81,10 +104,12 @@ final class TargetPreview {
         }
 
         boolean contains(BlockPos pos) {
+            if (solid != null) return solid.contains(pos);
             return incoming.containsKey(pos) || removals.contains(pos) || partPositions.contains(pos);
         }
 
         BlockPos first() {
+            if (solid != null) return solid.min();
             if (incoming.isEmpty() && removals.isEmpty()) return parts.get(0)
                 .pos();
             Set<BlockPos> positions = incoming.isEmpty() ? removals : incoming.keySet();
@@ -112,6 +137,7 @@ final class TargetPreview {
     private Iterator<BlockPos> fillCells = Collections.emptyIterator();
     private Cuboid fillBox;
     private long fillVolume;
+    private SolidFill solid;
     private NearestScan nearest;
     // Never carry a cached chunk across frames.
     private Chunk chunk;
@@ -141,7 +167,7 @@ final class TargetPreview {
         sample(edit);
         if (scanning() || (fill || formulaScan != null) && (unloaded || limited)) return Changes.EMPTY;
         if (invalidPart != null) return Changes.EMPTY;
-        return new Changes(incoming, removals, replacements, parts, partPositions);
+        return new Changes(incoming, removals, replacements, parts, partPositions, solid);
     }
 
     boolean exact() {
@@ -170,7 +196,7 @@ final class TargetPreview {
                 for (BlockPos pos : request.blocks()) {
                     if (!inWorld(pos)) continue;
                     BlockVariant before = read(pos);
-                    if (before == null || lastBlock == net.minecraft.init.Blocks.bedrock && request.volume()
+                    if (before == null || lastBlock == Blocks.bedrock && request.volume()
                         || lastBlock.hasTileEntity(before.metadata())) continue;
                     add(pos, before, request.pattern().entries().get(request.pattern().index(pos, surface)).material().block());
                 }
@@ -253,10 +279,58 @@ final class TargetPreview {
         }
     }
 
+    private boolean emptyBox(Cuboid box) {
+        if (!inWorld(box.min) || !inWorld(box.max)) return false;
+        for (int cx = box.min.x >> 4; cx <= box.max.x >> 4; cx++) {
+            for (int cz = box.min.z >> 4; cz <= box.max.z >> 4; cz++) {
+                int x = cx << 4, z = cz << 4;
+                if (!world.blockExists(x, box.min.y, z)) return false;
+                Chunk column = world.getChunkFromBlockCoords(x, z);
+                if (column == null || column.isEmpty()) return false;
+                // A section can contain terrain below or beside the selection.
+                for (int y = box.min.y & ~15; y <= box.max.y; y += 16) {
+                    if (column.getAreLevelsEmpty(y, y + 15)) continue;
+                    Cuboid overlap = new Cuboid(
+                        new BlockPos(Math.max(x, box.min.x), Math.max(y, box.min.y), Math.max(z, box.min.z)),
+                        new BlockPos(
+                            Math.min(x + 15, box.max.x),
+                            Math.min(y + 15, box.max.y),
+                            Math.min(z + 15, box.max.z)));
+                    for (BlockPos p : overlap) {
+                        if (column.getBlock(p.x & 15, p.y, p.z & 15) != Blocks.air) return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     private void fill(BuildRequest.Fill request) {
         List<Cuboid> boxes = request.selection();
         if (tooLarge(boxes)) return;
         if (fillBoxes == null) {
+            if (fill && mask == null
+                && boxes.size() == 1
+                && request.mode() == BuildRequest.Fill.Mode.VOLUME
+                && request.pattern()
+                    .entries()
+                    .size() == 1) {
+                Cuboid box = boxes.get(0);
+                BlockVariant output = request.pattern()
+                    .entries()
+                    .get(0)
+                    .material()
+                    .block();
+                Block block = Block.getBlockFromName(output.registry());
+                if (block != null && PreviewAccess.simpleCube(block)
+                    && block.isOpaqueCube()
+                    && block.getRenderType() == 0
+                    && emptyBox(box)) {
+                    solid = new SolidFill(box.min, box.max, output);
+                    matched = solid.size();
+                    return;
+                }
+            }
             fillBoxes = boxes.iterator();
             for (Cuboid box : boxes) fillVolume += fillBounds(request, box).volume();
             if (request.mode() == BuildRequest.Fill.Mode.NEAREST) {

@@ -136,7 +136,8 @@ public final class BuildActions {
     public boolean canFill() {
         if (state.tool == Tool.FILL && state.original) return false;
         EditorState.Impact impact = state.tool == Tool.FILL ? impact() : null;
-        return (impact == null || !impact.complete() || impact.changes() > 0) && canWriteSelection()
+        return (impact == null || !impact.unloaded() && (impact.limited() || impact.changes() > 0))
+            && canWriteSelection()
             && (state.fillingNearest() || fillOutputProblem().isEmpty())
             && (!replacing() || !state.replaceSources.isEmpty());
     }
@@ -502,7 +503,22 @@ public final class BuildActions {
             for (BlockPos offset : request.offsets()) {
                 for (Cuboid box : selection) copies.add(box.translated(offset));
             }
+            BlockPos end = state.distributionEnd();
+            long before = state.selection.recordedEdits();
             state.selection.commit(copies, false);
+            if (state.selection.recordedEdits() == before) return;
+            BlockPos step = state.stackStep();
+            rememberPreview(
+                Tool.STACK,
+                () -> state.copyReview() == null && !state.stackAround()
+                    && state.distributionEnd() == null
+                    && state.stackCopies == request.copies()
+                    && state.stackStep()
+                        .equals(step),
+                () -> {
+                    state.selection.undo();
+                    if (end != null) state.distributeTo(end);
+                });
         });
     }
 
@@ -527,16 +543,23 @@ public final class BuildActions {
             state.blockEntities,
             state.entities);
         submit(physics(request), result -> {
+            boolean unchanged = state.moveOffset == pending && state.moveTransform == transform;
             if (result.outcome() == Outcome.COMPLETED && result.placementChanged()
                 && state.first == null
                 && state.selection.revision() == revision) {
+                long before = state.selection.recordedEdits();
                 state.selection.map(
                     box -> transform.apply(box, span)
                         .translated(offset));
+                boolean moved = state.selection.recordedEdits() != before;
+                if (unchanged) rememberPreview(Tool.MOVE, () -> !state.movePending(), () -> {
+                    if (moved) state.selection.undo();
+                    state.moveOffset = pending;
+                    state.moveTransform = transform;
+                });
             }
             // A rejected or stopped move keeps the pending placement so it can be adjusted and retried.
-            if (result.outcome() == Outcome.COMPLETED && state.moveOffset == pending
-                && state.moveTransform == transform) state.clearMove();
+            if (result.outcome() == Outcome.COMPLETED && unchanged) state.clearMove();
         });
     }
 
@@ -733,12 +756,18 @@ public final class BuildActions {
             submit(scattering());
             return;
         }
-        submit(
-            planting(),
-            result -> {
-                if (result.placementChanged()) state.vegetationSeed = ThreadLocalRandom.current()
-                    .nextLong();
-            });
+        var request = planting();
+        submit(request, result -> {
+            if (!result.placementChanged() || state.vegetationSeed != request.seed()) return;
+            long next = state.vegetationSeed = ThreadLocalRandom.current()
+                .nextLong();
+            if (result.outcome() == Outcome.COMPLETED) rememberPreview(
+                Tool.VEGETATION,
+                () -> !state.scatter && state.vegetationSeed == next
+                    && state.vegetation == request.plant()
+                    && state.vegetationDensity == request.density(),
+                () -> state.vegetationSeed = request.seed());
+        });
     }
 
     public boolean canRelight() {
@@ -880,7 +909,15 @@ public final class BuildActions {
 
     public void formula() {
         if (!canFormula()) return;
-        submit(formulaRequest(List.of()));
+        var request = formulaRequest(List.of());
+        submit(request, result -> {
+            if (result.outcome() == Outcome.COMPLETED && state.generating()) rememberPreview(
+                Tool.DEFORM,
+                () -> state.generating() && !state.formulaBrush
+                    && formulaProblem().isEmpty()
+                    && request.equals(formulaRequest(List.of())),
+                () -> {});
+        });
     }
 
     /** Preview and submission use the same selection, pattern and brush coordinates. */
@@ -1123,11 +1160,15 @@ public final class BuildActions {
             && !state.mirroredShapeTooLarge
             && (!state.revisingShape
                 || revisionProblem().isEmpty() && state.affected <= BuildRequest.PlaceShape.MAX_REVISION_CELLS)
-            && (!state.pathMode || state.deck == null && state.path.surface() == null && !state.copyPath()
-                || hasRoadCells());
+            && (!state.pathMode
+                || state.deck == null && state.path.surface() == null
+                    && !state.copyPath()
+                    && state.shapeLimit()
+                        .count() == 0
+                || hasPathCells());
     }
 
-    private boolean hasRoadCells() {
+    private boolean hasPathCells() {
         Map<BlockPos, BlockVariant> cells = state.needsPathPreview() ? state.maskedDeckCells()
             : state.pathCells(worldHeight());
         return cells != null && !cells.isEmpty();
@@ -1194,11 +1235,15 @@ public final class BuildActions {
         }
         BlockPos pin = state.shapePin;
         var submitted = state.placement();
+        Runnable restore = state.capturePlacement(submitted);
+        ShapeDraft previousShape = lastShape;
+        long previousId = lastShapeId;
         Map<BlockPos, BlockVariant> cells = state.editingSection() ? state.sectionCells(pin, worldHeight())
             : state.needsPathPreview() ? state.maskedDeckCells()
                 : state.pathMode ? state.pathCells(worldHeight.getAsInt()) : null;
         List<BlockPos> blocks = !state.pathMode ? state.shapeBlocks(pin, worldHeight.getAsInt())
             : cells == null ? null : new ArrayList<>(cells.keySet());
+        if (state.pathMode && blocks != null && blocks.isEmpty()) return;
         if (blocks == null) {
             state.mirroredShapeTooLarge = true;
             return;
@@ -1255,7 +1300,18 @@ public final class BuildActions {
             }
             if (road && result.outcome() == Outcome.COMPLETED && result.placementChanged())
                 completedRoadSerial = resultSerial;
+            boolean visible = saved && state.tool == Tool.SHAPE && submitted.equals(state.placement());
             if (result.placementChanged() || saved) state.finishPlacement(submitted);
+            if (visible && !state.shapePinned()) {
+                var cleared = state.placement();
+                rememberPreview(Tool.SHAPE, () -> !state.editingPins() && cleared.equals(state.placement()), () -> {
+                    if (submitted.revision()) {
+                        lastShape = previousShape;
+                        lastShapeId = previousId;
+                    }
+                    restore.run();
+                });
+            }
         });
     }
 
@@ -1523,9 +1579,12 @@ public final class BuildActions {
     }
 
     public void recolor() {
-        if (canRecolor()) submit(
-            physics(state.recolor.request(state.selection, null)),
-            result -> { if (result.placementChanged()) state.recolor.refreshAfterEdit(); });
+        if (canRecolor()) submit(physics(state.recolor.request(state.selection, null)), result -> {
+            if (!result.placementChanged()) return;
+            state.recolor.refreshAfterEdit();
+            if (result.outcome() == Outcome.COMPLETED)
+                rememberPreview(Tool.RECOLOR, state.recolor::awaitingUndo, () -> {});
+        });
     }
 
     public void fill() {
@@ -1534,6 +1593,52 @@ public final class BuildActions {
 
     private void recordFill(BuildResult result) {
         if (result.outcome() == Outcome.COMPLETED && result.placementChanged()) completedFillSerial = resultSerial;
+    }
+
+    private record AppliedPreview(Tool tool, long selection, int serial, BooleanSupplier unchanged, Runnable restore) {}
+
+    private AppliedPreview appliedPreview;
+
+    private void rememberPreview(Tool tool, BooleanSupplier unchanged, Runnable restore) {
+        if (recentEdit && state.tool == tool)
+            appliedPreview = new AppliedPreview(tool, state.selection.revision(), resultSerial, unchanged, restore);
+    }
+
+    private boolean untouched(AppliedPreview preview) {
+        return state.tool == preview.tool && state.first == null
+            && state.selection.revision() == preview.selection
+            && preview.unchanged.getAsBoolean();
+    }
+
+    public boolean canRestorePreview() {
+        return appliedPreview != null && appliedPreview.serial == resultSerial
+            && recentEdit
+            && !timeline.interrupted()
+            && untouched(appliedPreview);
+    }
+
+    public void rememberPaste(Runnable show, Runnable advance) {
+        EditorState.PasteDraft draft = state.detachPaste(clipboard);
+        advance.run();
+        PasteHistory next = state.pasteHistory;
+        long revision = next.revision();
+        rememberPreview(
+            Tool.CLIPBOARD,
+            () -> draft.source() == clipboard && next == state.pasteHistory
+                && revision == next.revision()
+                && state.pasteAnchor == null,
+            () -> {
+                state.restorePaste(draft);
+                show.run();
+            });
+    }
+
+    public void forgetPaste() {
+        if (appliedPreview != null && appliedPreview.tool == Tool.CLIPBOARD) appliedPreview = null;
+    }
+
+    public boolean canRestorePaste() {
+        return state.tool == Tool.CLIPBOARD && canRestorePreview();
     }
 
     public void undo() {
@@ -1554,12 +1659,15 @@ public final class BuildActions {
 
     public void navigate(int target) {
         if (!canNavigate(target)) return;
-        boolean redo = timeline.replaysForward(target);
-        historyProgress = redo ? "Redoing edit…" : "Undoing edit…";
-        boolean filling = state.tool == Tool.FILL && state.selection.count() > 0;
+        AppliedPreview preview = target == timeline.undoTarget() && canRestorePreview() ? appliedPreview : null;
+        historyProgress = timeline.replaysForward(target) ? "Redoing edit…" : "Undoing edit…";
         submit(new BuildRequest.Navigate(target), result -> {
-            // An active Fill would immediately cover the restored blocks with the same preview.
-            if (filling && state.tool == Tool.FILL && result.outcome() == Outcome.COMPLETED) state.original = !redo;
+            if (preview != null && appliedPreview == preview
+                && result.outcome() == Outcome.COMPLETED
+                && timeline.position == target
+                && !timeline.interrupted()
+                && untouched(preview)) preview.restore.run();
+            appliedPreview = null;
         });
     }
 
@@ -1599,6 +1707,7 @@ public final class BuildActions {
                 && !(edit instanceof BuildRequest.Recolor)) state.recolor.refreshAfterWorldChange();
             copied = !sectionCapture && request instanceof BuildRequest.Copy && outcome == Outcome.COMPLETED;
             resultSerial++;
+            if (!(edit instanceof BuildRequest.Navigate)) appliedPreview = null;
             boolean recorded = result.placementChanged()
                 || outcome == Outcome.COMPLETED && (edit instanceof BuildRequest.DetachSection
                     || edit instanceof BuildRequest.PlaceShape shape && shape.revise());

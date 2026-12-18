@@ -16,6 +16,12 @@ public final class Selection {
     private int activeIndex = -1;
     private long count;
     private long revision;
+    private long recordedEdits;
+
+    /** Unlike revision, this only advances when a distinct undo step was recorded. */
+    public long recordedEdits() {
+        return recordedEdits;
+    }
 
     private History history;
 
@@ -68,6 +74,7 @@ public final class Selection {
     private void remember(Snapshot before) {
         if (before == null || before.matches(this)) return;
         if (history.undo.size() == history.limit) history.undo.removeFirst();
+        recordedEdits++;
         history.undo.addLast(before);
         history.redo.clear();
     }

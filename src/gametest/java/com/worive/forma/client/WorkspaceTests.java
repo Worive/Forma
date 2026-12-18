@@ -1177,6 +1177,17 @@ public final class WorkspaceTests {
             })
             .click(FormaUi.widget("columns", w -> "Split side by side".equals(w.tooltip(0, 0))))
             .capture("columns")
+            .key(Keyboard.KEY_RSHIFT, '\0')
+            .awaitClient("close split workspace", c -> assertClosed(c.screen()))
+            .client("reopen split workspace", c -> FormaUi.pressWorkspaceKey())
+            .awaitScreen(EditorScreen.class)
+            .awaitClient("split and active camera survived", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                var views = workspace(screen).views;
+                if (views.count() != 2 || views.active() != 1 || camera(screen).pitch() != 30)
+                    throw new AssertionError("Lost split or active camera");
+            })
+            .click(FormaUi.label("side"))
             .click(FormaUi.help("rows", "Split top and bottom"))
             .capture("rows")
             .click(FormaUi.help("quad", "Four views"))
@@ -1996,13 +2007,19 @@ public final class WorkspaceTests {
                 if (workspace(screen).input.popupOpen()) throw new AssertionError("Popup still open");
             })
             .escape()
-            .awaitClient("viewport paused", c -> {
-                if (!c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Expected pause");
-            })
+            .awaitClient(
+                "viewport paused",
+                c -> {
+                    if (!c.screen(EditorScreen.class)
+                        .doesGuiPauseGame()) throw new AssertionError("Expected pause");
+                })
             .escape()
-            .awaitClient("editor resumed", c -> {
-                if (c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Still paused");
-            })
+            .awaitClient(
+                "editor resumed",
+                c -> {
+                    if (c.screen(EditorScreen.class)
+                        .doesGuiPauseGame()) throw new AssertionError("Still paused");
+                })
             .succeed();
     }
 
@@ -2098,13 +2115,19 @@ public final class WorkspaceTests {
                     throw new AssertionError("Waiting for default layout");
             })
             .escape()
-            .awaitClient("viewport paused", c -> {
-                if (!c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Expected pause");
-            })
+            .awaitClient(
+                "viewport paused",
+                c -> {
+                    if (!c.screen(EditorScreen.class)
+                        .doesGuiPauseGame()) throw new AssertionError("Expected pause");
+                })
             .escape()
-            .awaitClient("editor resumed", c -> {
-                if (c.screen(EditorScreen.class).doesGuiPauseGame()) throw new AssertionError("Still paused");
-            })
+            .awaitClient(
+                "editor resumed",
+                c -> {
+                    if (c.screen(EditorScreen.class)
+                        .doesGuiPauseGame()) throw new AssertionError("Still paused");
+                })
             .succeed();
     }
 
@@ -2760,8 +2783,8 @@ public final class WorkspaceTests {
             })
             .awaitServer("preview has not placed any blocks", () -> assertDeck(helper, platform, Map.of()))
             .key(Keyboard.KEY_ESCAPE, (char) 0)
-            .awaitClient("Escape clears the draft", c -> assertPins(c.screen(), 0, -1))
-            .client("undo the clear", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("Escape removes the last road pin", c -> assertPins(c.screen(), 1, 0))
+            .client("undo pin removal", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
             .awaitClient("both pins and focus return", c -> assertPins(c.screen(), 2, 1))
             .click(FormaUi.label("Clear pins"))
             .click(FormaUi.label("Restore 2 pins"))
@@ -3129,7 +3152,25 @@ public final class WorkspaceTests {
                 if (impact == null || !impact.unloaded() || impact.changes() != 0)
                     throw new AssertionError("Unloaded preview " + impact);
             })
+            .client("unloaded fill cannot open review", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (screen.builds()
+                    .canFill() || workspace(screen).applyRegionTool()
+                    || workspace(screen).input.popupOpen())
+                    throw new AssertionError("Unloaded fill offered confirmation");
+            })
             .capture("unloaded-fill")
+            .client(
+                "expand the loaded part past the model budget",
+                c -> state(c.screen(EditorScreen.class)).selection
+                    .commit(new Cuboid(platform.first, platform.first.add(new BlockPos(80, 60, 80))), true))
+            .awaitClient("unloaded still blocks an oversized fill", c -> {
+                var builds = c.screen(EditorScreen.class)
+                    .builds();
+                var impact = builds.impact();
+                if (impact == null || !impact.limited() || !impact.unloaded() || builds.canFill())
+                    throw new AssertionError("Missing chunk lost behind size limit");
+            })
             .client(
                 "exceed the model budget",
                 c -> state((EditorScreen) c.screen()).selection
@@ -4018,15 +4059,14 @@ public final class WorkspaceTests {
                         .builds()
                         .canRecoverResult()) throw new AssertionError("waiting");
                 })
-            .client("undo with an empty color draft", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
-            .awaitClient("show where to undo the world edit", c -> {
-                if (!workspace(c.screen(EditorScreen.class)).toastTexts()
-                    .contains("No color changes left. Use Edit → Undo world edit."))
-                    throw new AssertionError("Missing world undo hint");
-            })
-            .server("color undo left the world intact", () -> platform.assertAll(Blocks.stonebrick))
-            .click(FormaUi.button("Undo world edit toast", b -> b.primary && "Undo world edit".equals(b.label.get())))
+            .client("undo applied palette", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
             .awaitServer("one undo restores the build", () -> platform.assertAll(Blocks.stone))
+            .awaitClient("the palette is editable again", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (!screen.builds()
+                    .canRecolor() || !state(screen).recolor.canUndoColor())
+                    throw new AssertionError("Waiting for the restored color draft");
+            })
             .succeed();
     }
 
@@ -4415,17 +4455,16 @@ public final class WorkspaceTests {
             .click(FormaUi.label("Undo"))
             .withinTicks(200)
             .awaitServer("undo restored stone", () -> platform.assertAll(Blocks.stone))
-            .awaitClient("the restored floor is visible", c -> {
+            .awaitClient("the fill preview is editable after undo", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
-                if (!state(screen).original || screen.builds()
-                    .canFill()) throw new AssertionError("Preview still active");
+                if (state(screen).original || !screen.builds()
+                    .canFill()) throw new AssertionError("Waiting for editable preview");
                 assertComparableFill(c);
                 if (!workspace(screen).toastTexts()
                     .contains("Undid 25 blocks")) throw new AssertionError("Waiting for the restored floor");
-                assertHidden(platform.center, false);
+                assertHidden(platform.center, true);
             })
             .capture("fill-undone")
-            .click(FormaUi.label("Show result"))
             .awaitClient("the same fill is ready again", WorkspaceTests::assertComparableFill)
             .server("resuming the preview leaves stone", () -> platform.assertAll(Blocks.stone))
             .click(FormaUi.label("Edit"))
@@ -4831,7 +4870,7 @@ public final class WorkspaceTests {
             .click(
                 FormaUi.button(
                     "sample selected materials",
-                    b -> "Sample selection".equals(b.label.get()) && b.enabled.getAsBoolean()))
+                    b -> "Mix from region".equals(b.label.get()) && b.enabled.getAsBoolean()))
             .awaitClient("Paint uses the selected 4 to 1 mix", c -> {
                 EditorScreen screen = c.screen(EditorScreen.class);
                 EditorState state = state(screen);
@@ -4865,7 +4904,6 @@ public final class WorkspaceTests {
         Platform platform = platform(helper, Blocks.dirt);
         ClientTarget nameField = FormaUi
             .widget("set name", widget -> widget instanceof TextField field && field.help.startsWith("Name such"));
-        ClientTarget addOutput = FormaUi.help("add output block", "Add another block variant");
         ClientScenario scenario = selectPlatform(lookingDownAtPlatform(helper), platform)
             .client("Fill with stone and cobblestone 3:1", c -> {
                 EditorScreen screen = (EditorScreen) c.screen();
@@ -4888,7 +4926,7 @@ public final class WorkspaceTests {
                 state.fillMixStarted = true;
                 state.weightedFill = true;
             })
-            .click(addOutput)
+            .click(FormaUi.label("Add block"))
             .click(FormaUi.label("Sets"))
             .click(nameField);
         type(scenario, "hqarubble").click(FormaUi.label("Save"))
@@ -4973,7 +5011,6 @@ public final class WorkspaceTests {
                 state.material = null;
             })
             .click(FormaUi.help("output picker", "Choose a block from the palette"))
-            .click(FormaUi.label("Blocks"))
             .click(FormaUi.button("recent stone bricks", b -> b.help.endsWith("minecraft:stonebrick · 0")))
             .awaitClient("recent block is the output", c -> {
                 EditorState state = state((EditorScreen) c.screen());
@@ -5223,6 +5260,70 @@ public final class WorkspaceTests {
     }
 
     @GameTest(timeoutTicks = 1500)
+    public static void densePolygonIsolation(GameTestHelper helper) {
+        Platform platform = platform(helper, Blocks.stone);
+        lookingDownAtPlatform(helper).client("trace a sloped eight-point loop", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            workspace(screen).selectTool(Tool.POLYGON);
+            var state = state(screen);
+            state.operation = EditorState.Operation.REPLACE;
+            BlockPos base = platform.center.add(new BlockPos(-55, 0, -80));
+            for (BlockPos p : List.of(
+                new BlockPos(25, 0, 0),
+                new BlockPos(86, 0, 0),
+                new BlockPos(109, 0, 41),
+                new BlockPos(109, 0, 120),
+                new BlockPos(79, 0, 160),
+                new BlockPos(24, 0, 160),
+                new BlockPos(0, 60, 112),
+                new BlockPos(0, 0, 36))) state.addPolygonPoint(base.add(p), 256);
+            camera(screen).frame(state.polygonBoxes(256), null);
+        })
+            .capture("dense-preview")
+            .click(FormaUi.label("Select polygon"))
+            .awaitClient(
+                "large surface selected",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).selection.count() < 10000)
+                        throw new AssertionError("Incomplete surface");
+                })
+            .capture("dense-committed")
+            .client("undo to points", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .key(Keyboard.KEY_DELETE, '\0')
+            .awaitClient(
+                "Delete clears all points",
+                c -> {
+                    if (!state(c.screen(EditorScreen.class)).polygon.isEmpty())
+                        throw new AssertionError("Points remain");
+                })
+            .client(
+                "select the platform",
+                c -> state(c.screen(EditorScreen.class)).selection
+                    .commit(new Cuboid(platform.first, platform.last), false))
+            .click(FormaUi.label("Isolate"))
+            .client("switch to Fill", c -> {
+                armChips(c);
+                state(c.screen(EditorScreen.class)).replacing = false;
+            })
+            .awaitClient("isolated fill ready", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!state(screen).isolated || !screen.builds()
+                    .canCompareFill()) throw new AssertionError("Lost isolation or preview");
+            })
+            .click(FormaUi.label("Fill 25"))
+            .awaitServer("isolated fill applied", () -> platform.assertAll(Blocks.stonebrick))
+            .awaitClient("fill entered client history", c -> {
+                var builds = c.screen(EditorScreen.class)
+                    .builds();
+                if (builds.busy() || !builds.completedFill()) throw new AssertionError("Waiting for Fill result");
+            })
+            .client("undo isolated fill", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitServer("isolated fill undone", () -> platform.assertAll(Blocks.stone))
+            .click(FormaUi.label("Show world"))
+            .succeed();
+    }
+
+    @GameTest(timeoutTicks = 1500)
     public static void polygonThenShapeSelection(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);
         selectPlatform(lookingDownAtPlatform(helper), platform).client("trace an intersection", c -> {
@@ -5245,8 +5346,23 @@ public final class WorkspaceTests {
             .rightClick(FormaUi.block("fourth point", platform.block(0, 2)))
             .awaitClient("outline still pending", c -> assertCount(c.screen(), 25))
             .capture("polygon-preview")
+            .key(Keyboard.KEY_ESCAPE, '\0')
+            .awaitClient(
+                "Escape backs up one point",
+                c -> {
+                    if (state(c.screen(EditorScreen.class)).polygon.size() != 3)
+                        throw new AssertionError("Wrong points");
+                })
+            .rightClick(FormaUi.block("fourth point again", platform.block(0, 2)))
             .click(FormaUi.label("Keep overlap"))
             .awaitClient("keep the 3x3", c -> assertCount(c.screen(), 9))
+            .client("undo polygon", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("restore the first area and editable points", c -> {
+                assertCount(c.screen(), 25);
+                if (state(c.screen(EditorScreen.class)).polygon.size() != 4) throw new AssertionError("Lost points");
+            })
+            .client("redo polygon", c -> transformChord(c, Keyboard.KEY_Y, 'y'))
+            .awaitClient("recommit polygon", c -> assertCount(c.screen(), 9))
             .client("open Shape Select", c -> workspace(c.screen(EditorScreen.class)).selectTool(Tool.SHAPE_SELECT))
             .click(FormaUi.label("Sphere"))
             .click(FormaUi.label("Subtract"))
@@ -6264,6 +6380,12 @@ public final class WorkspaceTests {
                 })
             .click(FormaUi.help("toolbar undo", "Undo the last edit"))
             .awaitServer("undo clears the cube", () -> assertCube(helper, Blocks.air))
+            .awaitClient("undo restores the editable cube", c -> {
+                var state = state(c.screen(EditorScreen.class));
+                if (!platform.at(2, 2)
+                    .equals(state.shapePin) || state.revisingShape || state.affected != 27)
+                    throw new AssertionError("Waiting for pinned cube");
+            })
             .succeed();
     }
 
@@ -7609,12 +7731,22 @@ public final class WorkspaceTests {
             })
             .capture("path-inserted")
             .key(Keyboard.KEY_DELETE, '\0')
+            .awaitClient(
+                "Delete clears the full path",
+                c -> {
+                    if (!state(c.screen(EditorScreen.class)).pathPoints.isEmpty())
+                        throw new AssertionError("Pins remain");
+                })
+            .client("undo clearing the path", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
+            .awaitClient("path and focused pin restored", c -> assertPins(c.screen(), 4, 1))
+            .click(FormaUi.help("remove inserted pin", "Remove the focused pin"))
             .awaitClient("removed the inserted pin", c -> assertPins(c.screen(), 3, 1))
             .click(pathPoint("detour pin", platform.at(2, 4)))
             .awaitClient("refocused the detour", c -> assertPins(c.screen(), 3, 2))
             .capture("path-pins")
-            .key(Keyboard.KEY_DELETE, '\0')
-            .awaitClient("Delete removed the focused pin", c -> assertPins(c.screen(), 2, 1))
+            .click(FormaUi.help("remove detour", "Remove the focused pin"))
+            .awaitClient("removed the focused pin", c -> assertPins(c.screen(), 2, 1))
+            .click(pathPoint("return focus to the viewport", end))
             .key(Keyboard.KEY_PRIOR, '\0')
             .key(Keyboard.KEY_PRIOR, '\0')
             .awaitClient("the focused pin rose two blocks", c -> {
@@ -8035,6 +8167,9 @@ public final class WorkspaceTests {
             .awaitServer("paste matches preview", () -> assertPastePlatform(helper, true))
             .click(FormaUi.help("toolbar undo", "Undo the last edit"))
             .awaitServer("undo restores the platform", () -> assertPastePlatform(helper, false))
+            .awaitClient(
+                "undo reopens the transformed paste",
+                c -> assertPastePreview(c.screen(EditorScreen.class), Map.of(placed, dirt, cleared, air)))
             .succeed();
     }
 
@@ -8869,10 +9004,22 @@ public final class WorkspaceTests {
             .capture("path-" + query)
             .click(FormaUi.label("Place path"))
             .awaitServer("the placed blocks match the preview", () -> assertDeck(helper, platform, preview))
-            .click(FormaUi.help("toolbar undo", "Undo the last edit"))
+            .awaitClient("placement acknowledged and pins released", c -> {
+                var screen = c.screen(EditorScreen.class);
+                if (state(screen).shapePinned() || !screen.builds()
+                    .canRecoverResult()) throw new AssertionError("Waiting for placement receipt");
+            })
+            .client("undo applied path", c -> transformChord(c, Keyboard.KEY_Z, 'z'))
             .awaitServer("undo clears the entire path", () -> {
                 assertDeck(helper, platform, Map.of());
                 platform.assertAll(Blocks.stone);
+            })
+            .awaitClient("undo restores the editable path and all preview cells", c -> {
+                var screen = c.screen(EditorScreen.class);
+                var state = state(screen);
+                if (state.revisingShape || !screen.builds()
+                    .canPlaceShape() || !preview.equals(state.maskedDeckCells()))
+                    throw new AssertionError("Waiting for restored path");
             })
             .succeed();
     }

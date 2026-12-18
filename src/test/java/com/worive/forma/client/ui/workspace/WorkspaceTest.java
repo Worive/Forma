@@ -736,8 +736,8 @@ public class WorkspaceTest {
         state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), new BlockPos(1, 0, 0)), false);
         workspace.selectTool(Tool.FILL);
         state.material = bricks;
-        workspace
-            .restoreInterface(new ToolPreferences.Interface(4, 850, 127, false, false, 75, 4, true, DEFAULT.viewport()));
+        workspace.restoreInterface(
+            new ToolPreferences.Interface(4, 850, 127, false, false, 75, 4, true, DEFAULT.viewport()));
         assertEquals(1.5, workspace.scale(1920, 1080), 0.001);
         Predicate<Widget> guidedApply = widget -> widget instanceof Button button && button.primary
             && button.label.get()
@@ -818,7 +818,9 @@ public class WorkspaceTest {
             state.impact = new EditorState.Impact(request, null, 7, 0, 0, !unloaded, unloaded);
             workspace.layout(680, 410);
             assertTrue(controls(workspace, label("Fill 0")).isEmpty());
-            Rect action = controls(workspace, label("Review fill…").and(w -> ((Button) w).primary)).get(0);
+            Rect action = controls(
+                workspace,
+                label(unloaded ? "Unloaded chunks" : "Review fill…").and(w -> ((Button) w).primary)).get(0);
             assertEquals(
                 unloaded ? "Bounds only · unloaded chunks" : "Preview too large · 262,144 limit",
                 tooltipAt(action.x + 5, action.y + 5));
@@ -2036,6 +2038,11 @@ public class WorkspaceTest {
         builds.formula();
         assertTrue(backend.last instanceof BuildRequest.Formula);
         workspace.layout(1280, 1000);
+        backend.result = new BuildResult("Undone", BuildTimeline.EMPTY, null);
+        workspace.undo();
+        assertEquals(new BuildRequest.Navigate(0), backend.last);
+        assertEquals(adjusted, state.generateExpression);
+        workspace.layout(1280, 1000);
         clickControl(workspace, help("Undo formula edit"), 0);
         assertEquals(union, state.generateExpression);
         workspace.redo();
@@ -2044,16 +2051,15 @@ public class WorkspaceTest {
         workspace.undo();
         workspace.undo();
         assertEquals(base, state.generateExpression);
-        assertTrue(backend.last instanceof BuildRequest.Formula);
+        assertEquals(new BuildRequest.Navigate(0), backend.last);
         state.generateExpression = "radius=3; z<radius";
         workspace.redo();
         assertEquals("radius=3; z<radius", state.generateExpression);
-        assertTrue(backend.last instanceof BuildRequest.Formula);
+        assertEquals(new BuildRequest.Navigate(0), backend.last);
         clickControl(workspace, label("Edit"), 0);
         workspace.layout(1280, 1000);
         assertFalse(controls(workspace, label("Redo formula edit")).isEmpty());
-        clickControl(workspace, label("Undo world edit"), 0);
-        assertTrue(backend.last instanceof BuildRequest.Navigate);
+
     }
 
     @Test
@@ -2483,18 +2489,71 @@ public class WorkspaceTest {
     }
 
     @Test
+    public void polygonDepthChangesPreviewCommitAndUndoTogether() {
+        workspace.selectTool(Tool.POLYGON);
+        for (var point : List
+            .of(new BlockPos(0, 1, 0), new BlockPos(4, 3, 0), new BlockPos(4, 3, 2), new BlockPos(0, 1, 2)))
+            state.addPolygonPoint(point, 256);
+        workspace.layout(1280, 720);
+        assertEquals(
+            21,
+            state.polygonBoxes(256)
+                .stream()
+                .mapToLong(Cuboid::volume)
+                .sum());
+        clickControl(workspace, label("Connected surface"), 0);
+        assertTrue(state.commitPolygon(256));
+        assertEquals(45, state.selection.count());
+        workspace.undo();
+        workspace.layout(1280, 720);
+        clickControl(workspace, label("Solid columns"), 0);
+        assertFalse(state.canNavigatePoints(false));
+        assertTrue(state.commitPolygon(256));
+        assertEquals(15, state.selection.count());
+    }
+
+    @Test
+    public void polygonUndoKeepsThePreviousRegionAndRedoesPointsBeforeTheCommit() {
+        workspace.selectTool(Tool.POLYGON);
+        BlockPos first = new BlockPos(10, 64, 10);
+        state.selection.commit(new Cuboid(first, first), false);
+        var points = List.of(new BlockPos(0, 64, 0), new BlockPos(3, 64, 0), new BlockPos(3, 64, 3));
+        for (BlockPos point : points) state.addPolygonPoint(point, 256);
+        assertTrue(state.commitPolygon(256));
+        long count = state.selection.count();
+        workspace.undo();
+        assertEquals(points, state.polygon);
+        assertEquals(first, state.selection.activeBox().min);
+        for (int i = 0; i < 4; i++) workspace.undo();
+        assertTrue(state.polygon.isEmpty());
+        assertNull(backend.last);
+        for (int i = 0; i < 3; i++) workspace.redo();
+        assertEquals(points, state.polygon);
+        workspace.redo();
+        assertEquals(count, state.selection.count());
+        assertTrue(state.polygon.isEmpty());
+        for (BlockPos point : points) state.addPolygonPoint(point, 256);
+        assertTrue(state.commitPolygon(256));
+        workspace.undo();
+        assertEquals(count, state.selection.count());
+        assertEquals(points, state.polygon);
+        assertNull(backend.last);
+    }
+
+    @Test
     public void isolationSurvivesGrowthBeyondOneMillionCells() {
         workspace.selectTool(Tool.BOX);
         state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), new BlockPos(63, 255, 63)), false);
         workspace.layout(1920, 1080);
         clickControl(workspace, label("Isolate"), 0);
         assertTrue(state.isolated);
-        assertSame(Tool.INSPECT, state.tool);
+        assertSame(Tool.BOX, state.tool);
+        workspace.selectTool(Tool.FILL);
         state.selection.commit(new Cuboid(new BlockPos(64, 0, 0), new BlockPos(64, 0, 0)), true);
         workspace.layout(1920, 1080);
         assertTrue(state.isolated);
         clickControl(workspace, label("Show world"), 0);
-        assertSame(Tool.BOX, state.tool);
+        assertSame(Tool.FILL, state.tool);
         workspace.layout(1920, 1080);
         clickControl(workspace, label("Isolate"), 0);
         assertTrue(state.isolated);
@@ -2810,6 +2869,13 @@ public class WorkspaceTest {
         assertFalse(workspace.applyRegionTool());
         for (boolean unloaded : new boolean[] { true, false }) {
             state.impact = new EditorState.Impact(builds.fillRequest(), state.mask(), 0, 0, 0, !unloaded, unloaded);
+            if (unloaded) {
+                assertFalse(workspace.applyRegionTool());
+                assertFalse(workspace.input.popupOpen());
+                builds.fill();
+                assertNull(backend.last);
+                continue;
+            }
             assertTrue(workspace.applyRegionTool());
             workspace.layout(1280, 720);
             assertNull(backend.last);
@@ -2865,6 +2931,29 @@ public class WorkspaceTest {
         state.recolor.tick(state.selection, p -> material.block(), b -> "Stone");
         workspace.layout(1280, 720);
         state.target = new EditorState.Target(origin, mossy.name, mossy.registry, mossy.metadata);
+    }
+
+    @Test
+    public void undoReopensTheRecolorDraftOnlyWhenSourceBlocksReturn() {
+        startRecolor();
+        state.recolor.set(mossy.block());
+        backend.result = new BuildResult(
+            "Recolored",
+            new BuildTimeline(List.of(new BuildTimeline.Entry("Recolor", 1)), 1, -1),
+            null,
+            true);
+        builds.recolor();
+        for (int i = 0; i < 5; i++) state.recolor.tick(state.selection, p -> mossy.block(), b -> "Mossy");
+        assertFalse(state.recolor.canUndoColor());
+        backend.result = new BuildResult("Undone", BuildTimeline.EMPTY, null);
+        workspace.undo();
+        assertEquals(new BuildRequest.Navigate(0), backend.last);
+        for (int i = 0; i < 5; i++) state.recolor.tick(state.selection, p -> material.block(), b -> "Stone");
+        assertEquals(
+            mossy.block(),
+            state.recolor.active()
+                .output());
+        assertTrue(state.recolor.canUndoColor());
     }
 
     @Test
@@ -3078,6 +3167,25 @@ public class WorkspaceTest {
             80,
             state.recolor.active()
                 .count());
+    }
+
+    @Test
+    public void groupListCanBeShortenedAndRestored() {
+        state.selection.commit(new Cuboid(new BlockPos(0, 60, 0), new BlockPos(15, 60, 0)), false);
+        workspace.selectTool(Tool.RECOLOR);
+        state.recolor.tick(state.selection, p -> new BlockVariant("minecraft:wool", p.x), b -> "Tone " + b.metadata());
+        workspace.layout(1280, 720);
+        var handle = help("Drag to resize groups · Right-click for automatic height");
+        Rect grip = controls(workspace, handle).get(0);
+        workspace.input.down(grip.x + 48, grip.y + 3, 0);
+        workspace.input.up(grip.x + 48, grip.y - 100, 0);
+        workspace.layout(1280, 720);
+        assertTrue(controls(workspace, handle).get(0).y < grip.y);
+        Rect smaller = controls(workspace, handle).get(0);
+        workspace.input.down(smaller.x + 48, smaller.y + 3, 1);
+        workspace.input.up(smaller.x + 48, smaller.y + 3, 1);
+        workspace.layout(1280, 720);
+        assertEquals(grip.y, controls(workspace, handle).get(0).y);
     }
 
     @Test

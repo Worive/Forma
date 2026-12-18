@@ -90,12 +90,22 @@ public final class SelectionShapes {
         return cuboids(join(strips, 0));
     }
 
+    public enum PolygonMode {
+        THIN,
+        CONNECTED,
+        COLUMNS
+    }
+
     /**
      * Fills a loop through the picked 3D block centers. Triangulate in its dominant plane and interpolate the
      * remaining coordinate on each triangle. Returns null when the raster budget is exceeded, or an empty list
      * when the projected loop has no interior.
      */
     public static List<Cuboid> polygonSurface(List<BlockPos> points, int worldHeight) {
+        return polygonSurface(points, worldHeight, PolygonMode.THIN);
+    }
+
+    public static List<Cuboid> polygonSurface(List<BlockPos> points, int worldHeight, PolygonMode mode) {
         if (points.size() < 3 || points.size() > MAX_POLYGON_POINTS) return List.of();
         long[] normal = new long[3];
         for (int i = 1; i < points.size() - 1; i++) {
@@ -104,6 +114,7 @@ public final class SelectionShapes {
         }
         int drop = 0;
         for (int axis = 1; axis < 3; axis++) if (Math.abs(normal[axis]) > Math.abs(normal[drop])) drop = axis;
+        if (mode == PolygonMode.COLUMNS) drop = 1;
         int orientation = Long.signum(normal[drop]);
         if (orientation == 0) return List.of();
         List<Projected> loop = new ArrayList<>();
@@ -115,7 +126,7 @@ public final class SelectionShapes {
             });
         }
         if (!simpleLoop(loop)) return List.of();
-        Set<BlockPos> cells = new LinkedHashSet<>();
+        Map<Pixel, Integer> surface = new HashMap<>();
         long scanned = 0;
         while (loop.size() >= 3) {
             boolean found = false;
@@ -145,22 +156,52 @@ public final class SelectionShapes {
                     double offset = (edge(c, a, u, v) * (double) (b.w - a.w) + edge(a, b, u, v) * (double) (c.w - a.w))
                         / area;
                     int w = a.w + (int) Math.round(offset);
-                    BlockPos cell = switch (drop) {
-                        case 0 -> new BlockPos(w, u, v);
-                        case 1 -> new BlockPos(v, w, u);
-                        default -> new BlockPos(u, v, w);
-                    };
-                    if (cell.y >= 0 && cell.y < worldHeight) cells.add(cell);
-                    if (cells.size() > MAX_SOLID) return null;
+                    surface.put(new Pixel(u, v), w);
+                    if (surface.size() > MAX_SOLID) return null;
                 }
                 loop.remove(i);
                 found = true;
                 break;
             }
-            if (!found) return loop.size() == 3 && !cells.isEmpty() ? merge(cells) : List.of();
+            if (!found) {
+                if (loop.size() != 3) return List.of();
+                break;
+            }
+        }
+        int bottom = worldHeight, top = -1;
+        for (BlockPos point : points) {
+            bottom = Math.min(bottom, point.y);
+            top = Math.max(top, point.y);
+        }
+        Set<BlockPos> cells = new LinkedHashSet<>();
+        for (var entry : surface.entrySet()) {
+            int u = entry.getKey().u, v = entry.getKey().v;
+            int low = entry.getValue(), high = low;
+            if (mode == PolygonMode.COLUMNS) {
+                low = bottom;
+                high = top;
+            } else if (mode == PolygonMode.CONNECTED) {
+                // Extend the higher pixel to meet each neighbor, without expanding the outline.
+                low = Math.min(low, surface.getOrDefault(new Pixel(u - 1, v), high));
+                low = Math.min(low, surface.getOrDefault(new Pixel(u + 1, v), high));
+                low = Math.min(low, surface.getOrDefault(new Pixel(u, v - 1), high));
+                low = Math.min(low, surface.getOrDefault(new Pixel(u, v + 1), high));
+            }
+            if (drop == 1) {
+                low = Math.max(low, 0);
+                high = Math.min(high, worldHeight - 1);
+            } else if ((drop == 0 ? u : v) < 0 || (drop == 0 ? u : v) >= worldHeight) continue;
+            if ((long) high - low + 1 > MAX_SOLID - cells.size()) return null;
+            for (int w = low; w <= high; w++) cells.add(switch (drop) {
+                case 0 -> new BlockPos(w, u, v);
+                case 1 -> new BlockPos(v, w, u);
+                default -> new BlockPos(u, v, w);
+            });
         }
         return merge(cells);
     }
+
+    private record Pixel(int u, int v) {}
 
     private record Projected(int u, int v, int w) {}
 

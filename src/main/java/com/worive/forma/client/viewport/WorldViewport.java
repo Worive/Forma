@@ -1231,6 +1231,13 @@ public final class WorldViewport {
                 keyedOutline(bounds(new Cuboid(state.shapeConflict, state.shapeConflict)), INVALID);
             if (guide != null) drawAxisGuide(guide);
             sweepReplaced();
+            denseHulls.values()
+                .removeIf(mesh -> {
+                    if (!mesh.used) mesh.close();
+                    boolean expired = !mesh.used;
+                    mesh.used = false;
+                    return expired;
+                });
         } finally {
             GL11.glPopAttrib();
         }
@@ -1591,7 +1598,10 @@ public final class WorldViewport {
             for (List<Cuboid> part : selection.parts()) {
                 List<Cuboid> placed = new ArrayList<>(part.size());
                 for (Cuboid box : part) placed.add(landed.apply(box));
-                hulls.add(new SelectionHull(placed, OFFSET * 2));
+                // A just-committed polygon normally retains the same immutable cuboids.
+                hulls.add(
+                    polygonHull != null && placed.equals(polygonBoxes) ? polygonHull
+                        : new SelectionHull(placed, OFFSET * 2));
             }
             hullSelection = selection;
             hullRevision = revision;
@@ -1626,7 +1636,18 @@ public final class WorldViewport {
         hullOutline(hull, edge, 0.68f, SELECTION_EDGE_RADIUS);
     }
 
+    private final Map<SelectionHull, HullMesh> denseHulls = new HashMap<>();
+
+    private boolean denseHull(SelectionHull hull, boolean edges, int color, float alpha, double radius) {
+        if (hull.edges.size() <= 1024 && hull.faces.size() <= 4096) return false;
+        HullMesh mesh = denseHulls.computeIfAbsent(hull, HullMesh::new);
+        mesh.used = true;
+        mesh.draw(frame, edges, color, alpha, radius);
+        return true;
+    }
+
     private void hullFaces(SelectionHull hull, int color, float alpha) {
+        if (denseHull(hull, false, color, alpha, 0)) return;
         Tessellator mesh = Tessellator.instance;
         mesh.startDrawingQuads();
         color(mesh, color, alpha);
@@ -1639,6 +1660,7 @@ public final class WorldViewport {
 
     private void hullOutline(SelectionHull hull, int edge, float alpha, double radius) {
         GL11.glDisable(GL11.GL_CULL_FACE);
+        if (denseHull(hull, true, edge, alpha, radius)) return;
         GL11.glPushMatrix();
         try {
             GL11.glLoadIdentity();
@@ -2186,6 +2208,9 @@ public final class WorldViewport {
     public void close() {
         if (watchedWorld != null) watchedWorld.removeWorldAccess(sourceWatch);
         watchedWorld = null;
+        denseHulls.values()
+            .forEach(HullMesh::close);
+        denseHulls.clear();
         isolation.close();
         closeShape();
         regionErase.close();
@@ -2467,6 +2492,23 @@ public final class WorldViewport {
         invalidPart = false;
     }
 
+    /** A model-budget failure still permits a cheap check of the actual selected chunk columns. */
+    private boolean missingFillChunk(BuildRequest request) {
+        List<Cuboid> boxes = request instanceof BuildRequest.Fill fill ? fill.selection()
+            : ((BuildRequest.Replace) request).selection();
+        for (Cuboid part : boxes) {
+            for (int x = part.min.x >> 4; x <= part.max.x >> 4; x++) {
+                for (int z = part.min.z >> 4; z <= part.max.z >> 4; z++) {
+                    if (!mc.theWorld.blockExists(x << 4, 0, z << 4)
+                        || mc.theWorld.getChunkFromBlockCoords(x << 4, z << 4)
+                            .isEmpty())
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private void refreshTarget(BuildRequest request, BlockMask mask, boolean fill, TargetPreview preview) {
         invalidPart = preview.invalidPart != null;
         targetLimited = preview.limited && preview.formulaProblem() == null;
@@ -2480,7 +2522,7 @@ public final class WorldViewport {
                 preview.masked,
                 count,
                 preview.limited,
-                preview.unloaded)
+                preview.unloaded || preview.limited && missingFillChunk(request))
             : null;
         String blocks = count == 1 ? "1 block" : count + " blocks";
         if (request instanceof BuildRequest.Sculpt || request instanceof PaintStroke) {
@@ -2517,9 +2559,22 @@ public final class WorldViewport {
             });
             return;
         }
-        boolean additionsOnly = targetChanges.removals().isEmpty() && targetChanges.replacements().isEmpty();
+        if (targetChanges.solid() != null) {
+            if (placement == null || placement.fill != targetChanges.solid()) {
+                closePlacement();
+                placement = new PlacementPreview(targetChanges.solid());
+            }
+            drawModels(placement, targetChanges.first(), state.hoveringTarget() ? opacity() * 0.5f : opacity());
+            return;
+        }
+        boolean additionsOnly = targetChanges.removals()
+            .isEmpty()
+            && targetChanges.replacements()
+                .isEmpty();
         if (targetGhost == null) {
-            targetGhost = ghostClipboard(targetChanges.incoming(), additionsOnly && state.heightBrush() ? placement : null);
+            targetGhost = ghostClipboard(
+                targetChanges.incoming(),
+                additionsOnly && state.heightBrush() ? placement : null);
             if (targetGhost == null)
                 targetGhost = new Ghost(new BlockClipboard(new BlockPos(0, 0, 0), List.of()), targetChanges.first());
         }

@@ -33,6 +33,7 @@ final class SelectionToolInspector extends Widget {
     private final Button[] match = new Button[Match.values().length];
     private final Button[] directions = new Button[4];
     private final NumberSlider limit;
+    private final Button polygonMode;
     private final Button undoPoint;
     private final Button clearPoints;
     final Button commit;
@@ -85,11 +86,23 @@ final class SelectionToolInspector extends Widget {
         limit = add(
             new NumberSlider(SelectionShapes.MAX_CONNECTED, () -> state.wandLimit, value -> state.wandLimit = value));
         limit.help = "Stop each search after this many matches";
-        undoPoint = add(new Button("Undo point", null, () -> state.polygon.remove(state.polygon.size() - 1)));
+        polygonMode = add(new Button("", null, () -> {
+            var modes = SelectionShapes.PolygonMode.values();
+            state.polygonMode = modes[(state.polygonMode.ordinal() + 1) % modes.length];
+        }));
+        polygonMode.label = () -> switch (state.polygonMode) {
+            case THIN -> "Thin surface";
+            case CONNECTED -> "Connected surface";
+            case COLUMNS -> "Solid columns";
+        };
+        polygonMode.help = "Click to switch depth\nThin follows the points one block thick"
+            + "\nConnected bridges steps between neighboring blocks"
+            + "\nColumns fill the footprint from lowest to highest point";
+        undoPoint = add(new Button("Undo point", null, () -> state.removeDrawingPoints(false)));
         undoPoint.centerLabel = true;
         undoPoint.enabled = () -> !state.polygon.isEmpty();
         undoPoint.disabledHelp = () -> "Pick a polygon point first";
-        clearPoints = add(new Button("Clear points", null, state.polygon::clear));
+        clearPoints = add(new Button("Clear points", null, () -> state.removeDrawingPoints(true)));
         clearPoints.centerLabel = true;
         clearPoints.enabled = undoPoint.enabled;
         clearPoints.disabledHelp = undoPoint.disabledHelp;
@@ -136,21 +149,22 @@ final class SelectionToolInspector extends Widget {
     }
 
     int contentHeight() {
-        return state.tool == Tool.WAND ? 262 : 96;
+        return state.tool == Tool.WAND ? 262 : 126;
     }
 
     void layout(int x, int y, int width, boolean shown, boolean active, Rect action) {
         visible = shown;
         bounds = new Rect(x, y + MODE_HEIGHT, width, contentHeight() - MODE_HEIGHT);
         boolean polygon = state.tool == Tool.POLYGON;
-        undoPoint.visible = clearPoints.visible = polygon;
+        polygonMode.visible = undoPoint.visible = clearPoints.visible = polygon;
+        polygonMode.bounds = new Rect(x, y + 60, width, 26);
         range.visible = gap.visible = limit.visible = !polygon;
         for (Button button : match) button.visible = !polygon;
         for (Button button : directions) button.visible = !polygon;
-        undoPoint.bounds = new Rect(x, y + 60, (width - 4) / 2, 26);
+        undoPoint.bounds = new Rect(x, y + 90, (width - 4) / 2, 26);
         clearPoints.bounds = new Rect(
             undoPoint.bounds.right() + 4,
-            y + 60,
+            y + 90,
             x + width - undoPoint.bounds.right() - 4,
             26);
         range.bounds = new Rect(x + 60, y + 36, width - 60, 24);
@@ -196,6 +210,8 @@ final class SelectionToolInspector extends Widget {
         if (points < 3) return points == 1 ? "Add at least 2 more points" : "Add at least 1 more point";
         state.polygonBoxes(builds.worldHeight());
         if (state.polygonTooLarge) return "Too large · trace a smaller loop";
+        if (state.polygonInvalid && state.polygonMode == SelectionShapes.PolygonMode.COLUMNS)
+            return "Trace a footprint from above or choose a surface";
         if (state.polygonInvalid) return "Undo a point · avoid a line or crossed loop";
         return "";
     }

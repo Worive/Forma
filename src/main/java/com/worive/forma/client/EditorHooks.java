@@ -49,6 +49,7 @@ public final class EditorHooks {
     private World world;
     private int dimension;
     private EditorState state;
+    private EditorScreen.Views views;
     private IntegratedWorldSession session;
     private RemoteWorldSession remote;
     private BuildActions builds;
@@ -214,6 +215,7 @@ public final class EditorHooks {
         }
         if (state == null) {
             state = new EditorState();
+            views = new EditorScreen.Views();
             if (privateWorld()) {
                 session = new IntegratedWorldSession(mc);
                 builds = new BuildActions(
@@ -265,7 +267,8 @@ public final class EditorHooks {
                 config.save();
             });
         }
-        mc.displayGuiScreen(new EditorScreen(mc, toggle, state, materials, builds, worldActions, toolPreferences));
+        mc.displayGuiScreen(
+            new EditorScreen(mc, toggle, state, materials, builds, worldActions, toolPreferences, views));
     }
 
     private boolean privateWorld() {

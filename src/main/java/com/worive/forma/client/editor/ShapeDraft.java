@@ -48,6 +48,10 @@ record ShapeDraft(Shape shape, ShapeRepeat repeat, boolean separate, BlockPos pi
 
     void restore(EditorState state) {
         state.clearShape();
+        restoreVisible(state);
+    }
+
+    void restoreVisible(EditorState state) {
         state.setSection(section);
         if (!pathMode) state.shapeRepeat = repeat;
         state.openedGroup = section != null || repeat.active() || detached != null;

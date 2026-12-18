@@ -62,8 +62,7 @@ final class FillDifference {
             ForgeDirection normal = ForgeDirection.getOrientation(side);
             exposed.clear();
             seen.clear();
-            for (BlockPos pos : changes.incoming()
-                .keySet()) {
+            for (BlockPos pos : changes.incomingPositions()) {
                 if (!changes.contains(offset(pos, normal))) exposed.put(
                     pos,
                     changes.replacements()

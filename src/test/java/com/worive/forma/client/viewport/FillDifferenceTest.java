@@ -122,6 +122,33 @@ public class FillDifferenceTest {
     }
 
     @Test
+    public void compactFillKeepsAllChangesAndOnlyModelsTheShell() {
+        BlockPos last = FIRST.add(new BlockPos(41, 51, 53));
+        var fill = new TargetPreview.SolidFill(FIRST, last, STONE);
+        Changes changes = new Changes(Map.of(), Set.of(), Set.of(), List.of(), Set.of(), fill);
+        assertEquals(117936, changes.size());
+        assertEquals(FIRST, changes.first());
+        assertEquals(
+            List.of(Map.entry(STONE, 117936)),
+            changes.incomingCounts(true)
+                .rows());
+        assertEquals(Map.of(Mark.ADD, 2 * (42 * 52 + 52 * 54 + 54 * 42)), surface(changes));
+
+        List<BlockPos> shell = new ArrayList<>();
+        PlacementPreview.shell(shell, 42, 52, 54);
+        assertEquals(117936 - 40 * 50 * 52, shell.size());
+        for (int depth = 1; depth <= 4; depth++) {
+            shell.clear();
+            PlacementPreview.shell(shell, 3, 3, depth);
+            List<BlockPos> expected = new ArrayList<>();
+            for (BlockPos p : new Cuboid(new BlockPos(0, 0, 0), new BlockPos(2, 2, depth - 1))) {
+                if (p.x != 1 || p.y != 1 || p.z == 0 || p.z == depth - 1) expected.add(p);
+            }
+            assertEquals(expected, shell);
+        }
+    }
+
+    @Test
     public void modelBudgetCompilesOnlyTheOutsideAndLargerRegionsNeverReadTheWorld() {
         Cuboid box = new Cuboid(FIRST, FIRST.add(new BlockPos(63, 63, 63)));
         Map<BlockPos, BlockVariant> cells = new HashMap<>();

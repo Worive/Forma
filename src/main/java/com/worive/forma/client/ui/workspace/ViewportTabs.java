@@ -150,6 +150,45 @@ public final class ViewportTabs extends Widget {
         }
     }
 
+    /** Session data only. Widgets and render frames belong to the screen that created them. */
+    public static final class Session {
+
+        private final Map<Integer, String> names = new LinkedHashMap<>();
+        private List<Integer> order = List.of();
+        private Layout layout;
+        private int active, nextId;
+
+        public boolean multiple() {
+            return order.size() > 1;
+        }
+    }
+
+    public void save(Session session) {
+        session.names.clear();
+        tabs.forEach((id, button) -> session.names.put(id, ((Tab) button).name));
+        session.order = List.copyOf(order);
+        session.layout = layout;
+        session.active = active;
+        session.nextId = nextId;
+    }
+
+    public void restore(Session session) {
+        if (session.order.isEmpty()) return;
+        tabs.values()
+            .forEach(this::remove);
+        tabs.clear();
+        order.clear();
+        session.names.forEach((id, name) -> {
+            Tab tab = add(new Tab(id));
+            tab.name = name;
+            tabs.put(id, tab);
+        });
+        order.addAll(session.order);
+        layout = session.layout;
+        active = session.active;
+        nextId = session.nextId;
+    }
+
     public int active() {
         return active;
     }

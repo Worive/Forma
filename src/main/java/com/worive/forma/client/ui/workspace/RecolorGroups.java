@@ -38,7 +38,38 @@ final class RecolorGroups extends Widget {
     private final Row[] rows = new Row[10];
     private final ScrollBar scroll;
     private final List<Role> matches = new ArrayList<>();
-    private int first, capacity;
+    private int first, capacity, requestedRows;
+    private static final int GRIP = 9;
+    private final Widget resize = add(new Widget() {
+
+        private int origin, start;
+
+        @Override
+        protected boolean down(Input input, int x, int y, int button) {
+            if (button == 1) requestedRows = 0;
+            if (button != 0) return false;
+            origin = y;
+            start = capacity;
+            return true;
+        }
+
+        @Override
+        protected void move(Input input, int x, int y) {
+            requestedRows = Math.max(1, Math.min(rows.length, start + Math.round((float) (y - origin) / step)));
+        }
+
+        @Override
+        protected void draw(Paint paint, Input input) {
+            paint.fill(
+                new Rect(bounds.x + bounds.width / 2 - 20, bounds.y + 3, 40, 2),
+                input.hovered(this) ? Theme.ACCENT : Theme.MUTED);
+        }
+
+        @Override
+        public String tooltip(int x, int y) {
+            return "Drag to resize groups · Right-click for automatic height";
+        }
+    });
     private String query = "";
     private long indexed = -1, selectionVersion;
     private Role shown;
@@ -187,14 +218,16 @@ final class RecolorGroups extends Widget {
         step = room < HEADER + 2 * 62 ? 48 : 62;
         scroll.keyboardStep = step;
         int n = Math.min(rows.length, Math.max(room >= 100 ? 2 : 1, (room - HEADER) / step));
-        return HEADER + Math.min(n, Math.max(1, results().size())) * step;
+        if (requestedRows > 0) n = requestedRows;
+        return HEADER + Math.min(n, Math.max(1, results().size())) * step + GRIP;
     }
 
     void layout(Rect area, boolean tools) {
         bounds = area;
         int x = area.x, y = area.y, w = area.width;
         int previous = capacity;
-        capacity = (area.height - HEADER) / step;
+        resize.bounds = new Rect(x, area.bottom() - GRIP, w, GRIP);
+        capacity = (area.height - HEADER - GRIP) / step;
         if (selectionChanged() || previous != capacity) {
             selectionVersion = draft.selectionVersion();
             shown = draft.active();

@@ -41,7 +41,8 @@ final class MaterialSetList extends Widget {
     private final Button copy, paste;
     private Rect list = Rect.EMPTY;
     private int first;
-    private Set selected;
+    private Set selected, lastClick;
+    private long clickedAt;
     /** The button waiting for a second click to confirm, or null. */
     private Button armed;
     MaterialPalette.SetTarget target;
@@ -71,11 +72,12 @@ final class MaterialSetList extends Widget {
             : "Use a name without < or >";
         name.enter = () -> { if (save.enabled.getAsBoolean()) save(false); };
         load = add(new Button("Load", null, this::load));
+        load.help = "Apply the highlighted saved set. You can also double-click its row.";
         load.primary = true;
         load.centerLabel = true;
         load.enabled = () -> loadProblem().isEmpty();
         load.disabledHelp = this::loadProblem;
-        sample = add(new Button("Sample selection", null, this::sample));
+        sample = add(new Button("Mix from region", null, this::sample));
         sample.centerLabel = true;
         sample.help = "Replace the output with a weighted mix of selected non-air blocks.";
         sample.enabled = () -> sampleProblem().isEmpty();
@@ -123,6 +125,7 @@ final class MaterialSetList extends Widget {
     }
 
     void reset() {
+        lastClick = null;
         armed = null;
         if (!sets.sets()
             .contains(selected)) selected = null;
@@ -380,6 +383,14 @@ final class MaterialSetList extends Widget {
             .get(index);
         armed = null;
         name.set(selected.name());
+        long now = System.nanoTime();
+        if (lastClick == selected && now - clickedAt < 350_000_000L) {
+            lastClick = null;
+            load.press();
+        } else {
+            lastClick = selected;
+            clickedAt = now;
+        }
         return false;
     }
 

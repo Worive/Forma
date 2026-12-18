@@ -268,11 +268,16 @@ public final class Input {
     }
 
     public void reset() {
+        releasePointer();
+        closePopup();
+        focus(null);
+    }
+
+    /** Losing OS focus ends gestures but keeps the modal and its text editing context. */
+    public void releasePointer() {
         if (capture != null) capture.cancelCapture();
         capture = null;
         cancelDrag();
-        closePopup();
-        focus(null);
         x = -1;
         y = -1;
     }

@@ -25,6 +25,8 @@ import com.worive.forma.common.core.BlockVariant;
 final class PlacementPreview extends PreviewAccess {
 
     final BlockClipboard clipboard;
+    final TargetPreview.SolidFill fill;
+    private final PreviewBlock uniform;
     final List<BlockPos> outlines = new ArrayList<>();
     private final PreviewSections grid;
     private final PreviewBlock[] dense;
@@ -57,6 +59,33 @@ final class PlacementPreview extends PreviewAccess {
     private final World light;
     private final BlockPos lightOrigin;
 
+    PlacementPreview(TargetPreview.SolidFill fill) {
+        this.fill = fill;
+        clipboard = null;
+        light = null;
+        lightOrigin = null;
+        parts = null;
+        dense = null;
+        uniform = PreviewBlock.resolve(fill.block());
+        cubes = solid = coversTerrain = true;
+        int width = fill.max().x - fill.min().x + 1;
+        int height = fill.max().y - fill.min().y + 1;
+        int depth = fill.max().z - fill.min().z + 1;
+        grid = new PreviewSections(width, height, depth);
+        meshes = new Mesh[] { new Mesh() };
+        shell(meshes[0].modeled, width, height, depth);
+    }
+
+    static void shell(List<BlockPos> positions, int width, int height, int depth) {
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                boolean edge = x == 0 || x == width - 1 || y == 0 || y == height - 1;
+                int step = edge ? 1 : Math.max(1, depth - 1);
+                for (int z = 0; z < depth; z += step) positions.add(new BlockPos(x, y, z));
+            }
+        }
+    }
+
     PlacementPreview(BlockClipboard clipboard) {
         this(clipboard, null, null, null);
     }
@@ -73,6 +102,8 @@ final class PlacementPreview extends PreviewAccess {
 
     PlacementPreview(BlockClipboard clipboard, World light, BlockPos lightOrigin, PlacementPreview previous,
         List<PartPreview> parts) {
+        fill = null;
+        uniform = null;
         this.parts = parts;
         this.clipboard = clipboard;
         this.light = light;
@@ -110,6 +141,7 @@ final class PlacementPreview extends PreviewAccess {
         meshes = new Mesh[split ? grid.count : glass ? 2 : 1];
         for (int i = 0; i < meshes.length; i++) meshes[i] = new Mesh();
         if (split && previous != null
+            && previous.fill == null
             && previous.parts == null
             && previous.meshes.length == meshes.length
             && previous.outlines.isEmpty()
@@ -155,7 +187,7 @@ final class PlacementPreview extends PreviewAccess {
 
     private PreviewBlock at(int x, int y, int z) {
         int i = grid == null ? -1 : grid.index(x, y, z);
-        if (i >= 0) return dense[i];
+        if (i >= 0) return uniform != null ? uniform : dense[i];
         return sparse.isEmpty() ? null : sparse.get(new BlockPos(x, y, z));
     }
 

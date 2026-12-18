@@ -29,6 +29,7 @@ public class Button extends Widget {
     public boolean tool;
     public Face face = Face.BODY;
     public boolean primary;
+    public BooleanSupplier invalid = () -> false;
     public boolean danger;
     public int markerColor;
     public int iconColor;
@@ -67,7 +68,10 @@ public class Button extends Widget {
         boolean solid = usable && primary;
         int radius = Theme.CORNER;
         int background = usable && pressed ? Theme.PRESSED : usable && hovered ? Theme.HOVER : Theme.CONTROL;
-        if (solid) {
+        boolean blocked = !usable && invalid.getAsBoolean();
+        if (blocked) {
+            Theme.surface(paint, bounds, Theme.DANGER, Theme.DANGER_BORDER);
+        } else if (solid) {
             paint.roundedFill(
                 bounds,
                 radius,
@@ -92,8 +96,9 @@ public class Button extends Widget {
             paint.roundedFill(new Rect(bounds.x + 10, bounds.y + (bounds.height - 8) / 2, 8, 8), 4, markerColor);
         }
 
-        int color = !usable ? Theme.DISABLED
-            : solid ? Theme.ON_ACCENT : selected || !tool || hovered ? Theme.TEXT : Theme.MUTED;
+        int color = blocked ? Theme.INVALID
+            : !usable ? Theme.DISABLED
+                : solid ? Theme.ON_ACCENT : selected || !tool || hovered ? Theme.TEXT : Theme.MUTED;
         String caption = label.get();
         Object imageHandle = image.get();
         int iconSize = imageHandle != null ? 20 : icon == null ? 0 : iconPixels > 0 ? iconPixels : icon.size();

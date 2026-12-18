@@ -15,6 +15,7 @@ import org.junit.Test;
 import com.worive.forma.client.editor.BuildActions;
 import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.Material;
+import com.worive.forma.client.editor.Tool;
 import com.worive.forma.common.api.BuildBackend;
 import com.worive.forma.common.api.BuildRequest;
 import com.worive.forma.common.api.BuildResult;
@@ -62,6 +63,34 @@ public class ViewportToolsTest {
             pos -> loaded,
             pos -> air,
             (mask, pos) -> false);
+    }
+
+    @Test
+    public void repeatPasteUndoRestoresThePoseOnlyAfterWorldUndoSucceeds() {
+        state.tool(Tool.CLIPBOARD);
+        state.keepPlacing = true;
+        tools.confirm();
+        backend.finish(Outcome.COMPLETED, 1);
+        assertTrue(builds.canRestorePaste());
+        builds.undo();
+        assertNull(state.pasteAnchor);
+        backend.finish(Outcome.COMPLETED, 0);
+        assertTrue(tools.pastePinned());
+        assertEquals(PIN, state.pasteAnchor);
+        assertEquals(TURN, state.pasteTransform);
+    }
+
+    @Test
+    public void lateWorldUndoCannotReopenAPasteOverANewerPlacement() {
+        state.tool(Tool.CLIPBOARD);
+        tools.confirm();
+        backend.finish(Outcome.COMPLETED, 1);
+        assertTrue(builds.canRestorePaste());
+        builds.undo();
+        tools.cancelPlacement();
+        backend.finish(Outcome.COMPLETED, 0);
+        assertFalse(tools.placing());
+        assertNull(state.pasteAnchor);
     }
 
     @Test
@@ -418,9 +447,15 @@ public class ViewportToolsTest {
         }
 
         void finish(Outcome outcome) {
+            finish(outcome, -1);
+        }
+
+        void finish(Outcome outcome, int position) {
+            BuildTimeline timeline = position < 0 ? BuildTimeline.EMPTY
+                : new BuildTimeline(List.of(new BuildTimeline.Entry("Paste", 1)), position, -1);
             Consumer<BuildResult> callback = complete;
             complete = null;
-            callback.accept(new BuildResult("", BuildTimeline.EMPTY, null, outcome == Outcome.COMPLETED, outcome));
+            callback.accept(new BuildResult("", timeline, null, outcome == Outcome.COMPLETED, outcome));
         }
     }
 }

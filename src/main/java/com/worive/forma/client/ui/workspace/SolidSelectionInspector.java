@@ -65,11 +65,11 @@ final class SolidSelectionInspector extends Widget {
         chunks.help = "Radius in chunks · 0 selects only the targeted chunk";
         cylinderHeight.help = "Blocks upward, including the base";
         for (Slider slider : sliders) slider.help = "Radius in blocks · right-click a second block to set it";
-        undoPoint = add(new Button("Undo point", null, () -> state.polygon.remove(state.polygon.size() - 1)));
+        undoPoint = add(new Button("Undo point", null, () -> state.removeDrawingPoints(false)));
         undoPoint.centerLabel = true;
         undoPoint.enabled = () -> !state.polygon.isEmpty();
         undoPoint.disabledHelp = () -> "Pick a hull point first";
-        clearPoints = add(new Button("Clear points", null, state.polygon::clear));
+        clearPoints = add(new Button("Clear points", null, () -> state.removeDrawingPoints(true)));
         clearPoints.centerLabel = true;
         clearPoints.enabled = undoPoint.enabled;
         clearPoints.disabledHelp = undoPoint.disabledHelp;
