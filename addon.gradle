@@ -45,3 +45,8 @@ tasks.register("downgradeGametestClasses", xyz.wagyourtail.jvmdg.gradle.task.fil
     multiReleaseOriginal = false
     multiReleaseVersions = []
 }
+
+// Checkstyle runs in a separate worker and exhausts its default heap on the editor sources.
+tasks.withType(Checkstyle).configureEach {
+    if (name == "checkstyleMain") maxHeapSize = "1g"
+}
