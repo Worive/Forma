@@ -153,8 +153,8 @@ final class MaterialPalette extends Widget {
             Material source = current.get();
             List<Material> matches = new ArrayList<>();
             for (int shade : controls.shades()) {
-                List<Material> ranked = MaterialColors.search(
-                    byVariant.values(), this::validDesignMaterial, source.sample, shade, 8, filters.filters);
+                List<Material> ranked = MaterialColors
+                    .search(byVariant.values(), this::validDesignMaterial, source.sample, shade, 8, filters.filters);
                 if (!ranked.isEmpty() && !matches.contains(ranked.get(0))) matches.add(ranked.get(0));
             }
             if (matches.size() < 2) {
@@ -311,9 +311,14 @@ final class MaterialPalette extends Widget {
         color.visible = sample.visible = filters.visible = colors;
         color.bounds = new Rect(area.x + 30, area.y + 26, panel - 124, 30);
         sample.bounds = new Rect(panelRight - 90, area.y + 26, 90, 30);
-        generate.visible = colors && output && state.tool == Tool.FILL && !state.fillingNearest()
-            && state.selection.count() > 1 && current.get() != null && current.get().sample != null
-            && MaterialColors.parse(color.value()) != null && area.height >= 310;
+        generate.visible = colors && output
+            && state.tool == Tool.FILL
+            && !state.fillingNearest()
+            && state.selection.count() > 1
+            && current.get() != null
+            && current.get().sample != null
+            && MaterialColors.parse(color.value()) != null
+            && area.height >= 310;
         generate.bounds = new Rect(panelRight - 112, area.y + 26, 112, 30);
         if (generate.visible) {
             sample.bounds = new Rect(panelRight - 182, area.y + 26, 66, 30);

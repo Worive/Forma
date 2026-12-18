@@ -52,8 +52,14 @@ final class RecolorBrowser extends Widget {
         grid = new PaletteGrid(materials, this::output, this::choose);
         grid.colorTiles = true;
         grid.available = m -> !m.blockEntity;
-        color = add(new TextField(new TextEdit("", 32, s -> true, clipboard), "Hex, RGB or HSB", null,
-            value -> readColor(), () -> {}, s -> MaterialColors.parse(s) != null));
+        color = add(
+            new TextField(
+                new TextEdit("", 32, s -> true, clipboard),
+                "Hex, RGB or HSB",
+                null,
+                value -> readColor(),
+                () -> {},
+                s -> MaterialColors.parse(s) != null));
         color.help = "Paste #cd8436, 205 132 54 or hsb 31 74 80";
         sample = button("Sample", this::sampleOutput);
         sample.help = "Match the current replacement's texture";

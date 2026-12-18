@@ -53,7 +53,8 @@ final class EditorPreferences {
         Property contrast = config.get("interface", "highContrast", false);
         Property motion = config.get("interface", "reducedMotion", false);
         Property opacity = config.get("interface", "previewOpacity", 75);
-        Property speed = config.get("viewport", "flightSpeedSteps", ToolPreferences.Interface.DEFAULT.cameraSpeedSteps());
+        Property speed = config
+            .get("viewport", "flightSpeedSteps", ToolPreferences.Interface.DEFAULT.cameraSpeedSteps());
         Property shortcuts = config.get("interface", "showShortcuts", true);
         Map<ViewportPart, Property> visibility = new EnumMap<>(ViewportPart.class);
         EnumSet<ViewportPart> viewport = EnumSet.noneOf(ViewportPart.class);

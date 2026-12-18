@@ -183,8 +183,7 @@ final class WorkspaceLayout {
         if ((!hasPickers && !value.startsWith("v1,")) || value.length() > 1024) return null;
         List<String> fields = List.of(value.split(",", -1));
         int end = 14 + sectionCount + 4 * Resource.values().length;
-        if (fields.size() != end + (hasPickers ? 8 : 0) || !MODES.contains(fields.get(1)))
-            return null;
+        if (fields.size() != end + (hasPickers ? 8 : 0) || !MODES.contains(fields.get(1))) return null;
         WorkspaceLayout layout = new WorkspaceLayout(sectionCount);
         try {
             layout.mode = fields.get(1);

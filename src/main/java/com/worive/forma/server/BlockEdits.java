@@ -2001,7 +2001,8 @@ public final class BlockEdits {
 
     private static boolean unchanged(EditJob job, WorldServer world, Change old) {
         if (!loaded(world, old.pos)) job.blockedAt("Unloaded chunk at " + old.pos, old.pos);
-        else if (!snapshot(world, old.pos).matchesWorld(old.after)) job.blockedAt("Block changed at " + old.pos, old.pos);
+        else if (!snapshot(world, old.pos).matchesWorld(old.after))
+            job.blockedAt("Block changed at " + old.pos, old.pos);
         else return true;
         return false;
     }

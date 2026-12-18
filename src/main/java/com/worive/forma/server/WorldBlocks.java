@@ -401,7 +401,9 @@ final class WorldBlocks {
         }
 
         boolean matchesWorld(State expected) {
-            return sameSaved(expected) || recoverable && expected.recoverable && tile == null && expected.tile == null
+            return sameSaved(expected) || recoverable && expected.recoverable
+                && tile == null
+                && expected.tile == null
                 && TerrainColumns.grassTransition(expected.block, expected.metadata, block, metadata);
         }
 

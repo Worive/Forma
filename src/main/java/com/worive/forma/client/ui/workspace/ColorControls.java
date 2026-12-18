@@ -26,8 +26,8 @@ final class ColorControls {
     ColorControls(Widget owner, TextField color, Runnable refresh) {
         for (int i = 0; i < 3; i++) {
             int channel = i;
-            NumberSlider slider = sliders[i] = owner.add(
-                new NumberSlider(0, i == 0 ? 360 : 100, () -> levels[channel], value -> {
+            NumberSlider slider = sliders[i] = owner
+                .add(new NumberSlider(0, i == 0 ? 360 : 100, () -> levels[channel], value -> {
                     levels[channel] = value;
                     color.set(ColorMath.hex(rgb(-1, 0)));
                     step = source != null && source.rgb() == rgb(-1, 0) ? 4 : 8;
