@@ -19,6 +19,7 @@ import com.worive.forma.common.core.Brush;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Distort;
 import com.worive.forma.common.core.Expression;
+import com.worive.forma.common.core.GridRotation;
 import com.worive.forma.common.core.Revolve;
 import com.worive.forma.common.core.Scatter;
 import com.worive.forma.common.core.Symmetry;
@@ -385,9 +386,22 @@ public final class EditCodec {
         private void transform(BlockTransform value) throws IOException {
             out.writeBoolean(value != null);
             if (value == null) return;
+            if (value.angled()) out.writeInt(0);
             out.writeInt(value.x());
             out.writeInt(value.y());
             out.writeInt(value.z());
+            if (value.angled()) {
+                GridRotation angles = value.rotation();
+                out.writeInt(
+                    angles.x()
+                        .micros());
+                out.writeInt(
+                    angles.y()
+                        .micros());
+                out.writeInt(
+                    angles.z()
+                        .micros());
+            }
         }
 
         private void symmetry(Symmetry value) throws IOException {
@@ -848,7 +862,13 @@ public final class EditCodec {
 
         private BlockTransform transform() throws IOException {
             if (!in.readBoolean()) return null;
-            return new BlockTransform(in.readInt(), in.readInt(), in.readInt());
+            int x = in.readInt();
+            if (x != 0) return new BlockTransform(x, in.readInt(), in.readInt());
+            return new BlockTransform(
+                in.readInt(),
+                in.readInt(),
+                in.readInt(),
+                new GridRotation(in.readInt(), in.readInt(), in.readInt()));
         }
 
         private Symmetry symmetry() throws IOException {

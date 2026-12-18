@@ -13,7 +13,8 @@ Draw roofs, arches, stairways, roads and curves from adjustable points.
 
 1. Press **P**. Choose a shape, set its dimensions and pick a material.
 2. Right-click to pin the shape preview. For a path, right-click points and drag pins to change the route. Click **Delete** in the inspector to remove the focused pin. The **Delete** key clears all path pins. **Backspace** or **Esc** removes the last pin while drawing.
-3. Apply the design. Use **Edit → Revise last shape or path** to reopen an editable design.
+3. To rotate a pinned shape, press **H** until the rings appear. Drag a ring in 1° steps. Release to check the grid placement or press **Esc** during the drag to cancel the turn.
+4. Apply the design. Use **Edit → Revise last shape or path** to reopen an editable design.
 
 ## Settings and behavior
 

@@ -16,7 +16,7 @@ Leave **Paste air**, **Keep placing** and **Stamp grid** off for a single placem
 ## Place a single copy
 
 1. Select a structure and press **Ctrl+C**, then **Ctrl+V**.
-2. Right-click to pin the minimum corner of the turned bounds. **Ctrl+R** turns clockwise 90° from above. **Ctrl+F** mirrors along the axis you face.
+2. Right-click to pin the minimum corner of the turned bounds. Drag a [rotation ring](/Forma/schematics/placement/#can-i-rotate-a-bridge-by-30-degrees) in 1° steps or use **Ctrl+R** for 90° clockwise from above. **Ctrl+F** mirrors along the axis you face.
 3. Check the footprint, facing and data options. Press **Enter** to place or **Esc** to cancel the preview.
 
 ## Settings and behavior

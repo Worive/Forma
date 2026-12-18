@@ -11,6 +11,14 @@ import com.worive.forma.common.core.Cuboid;
 public class TransformGizmoTest {
 
     @Test
+    public void ringSnapsToSingleDegreesInBothDirectionsAndWraps() {
+        assertEquals(1, TransformGizmo.snappedDegrees(Math.toRadians(0.6)));
+        assertEquals(-37, TransformGizmo.snappedDegrees(Math.toRadians(-37.4)));
+        assertEquals(0, TransformGizmo.snappedDegrees(Math.toRadians(359.8)));
+        assertEquals(1, TransformGizmo.snappedDegrees(Math.toRadians(361)));
+    }
+
+    @Test
     public void draggingAwayFromCameraKeepsMovingPastThirtyBlocks() {
         Cuboid box = new Cuboid(new BlockPos(0, 64, 0), new BlockPos(22, 89, 8));
         double grab = position(80);

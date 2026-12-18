@@ -57,6 +57,7 @@ Release a brush stroke to apply it or press **Esc** while dragging to discard it
 
 ## Working around an existing build
 
+- In **Move Blocks** or on a pinned paste or shape, drag a rotation ring in 1° steps. Release to check the grid placement or press **Esc** during the drag to cancel.
 - **Guides** shows chunk borders and snaps horizontal resize handles. **Inspect** can select or exclude the expected bounds of supported pinned controllers. **Isolate → Cutaway → Single layer** lets you inspect one floor without changing the selection.
 - Return to the first path pin to close an outline. **Path → Surface** spans two editable profiles and bridges diagonal gaps. **Rotated copies** and **Revolve** work around X, Y or Z. **Array → Follow path** turns supported copies at bends.
 - **Generate** combines tests with Union, Cut and Keep. Switch on **Nodes** to edit the sequence and reuse named results. **Deform** offers adjustable Taper, Twist, Shear and Bend examples. Use **Presets** to copy or load a shared design.

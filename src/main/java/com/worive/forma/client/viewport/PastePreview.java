@@ -153,14 +153,23 @@ final class PastePreview {
         Cuboid local = source.span(new BlockPos(0, 0, 0));
         BlockPos origin = key.turn()
             .apply(local, local).min;
-        // A turn maps each copied box to a box. Union its rows, then remove omissions and ALL solids,
-        // including those hidden by the current destination mask.
-        for (Cuboid box : source.region) grid.include(
-            bits,
-            key.turn()
-                .apply(box, local),
-            origin);
         BlockPos shift = origin.times(-1);
+        for (Cuboid box : source.region) {
+            if (key.turn()
+                .angled()) {
+                // A rotated bounding box also contains cells outside the copied region.
+                for (BlockPos cell : box) {
+                    BlockPos p = key.turn()
+                        .apply(cell, local)
+                        .add(shift);
+                    bits.set(grid.index(p.x, p.y, p.z));
+                }
+            } else grid.include(
+                bits,
+                key.turn()
+                    .apply(box, local),
+                origin);
+        }
         for (BlockPos offset : source.omitted) grid.exclude(
             bits,
             key.turn()

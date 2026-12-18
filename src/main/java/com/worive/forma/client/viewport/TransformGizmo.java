@@ -46,11 +46,10 @@ final class TransformGizmo {
     private static final int MIN_CUBE_SIZE = 19;
     private static final int MAX_CUBE_SIZE = 22;
     // Rotation rings around the Move tool's arrows, one per axis.
-    private static final double RING_SCALE = 1.22;
+    static final double RING_SCALE = 1.22;
     private static final int RING_SEGMENTS = 64;
     private static final int RING_HIT_RADIUS = 6;
     private static final double MIN_RING_FILL = 0.08;
-    private static final double QUARTER = Math.PI / 2;
     private static final int[] CUBE_FACE_COLORS = { 0xc7b5b5b5, 0xc7e9e9e9, 0xc7d8d8d8, 0xc7d8d8d8, 0xc7c5c5c5,
         0xc7c5c5c5 };
 
@@ -111,10 +110,14 @@ final class TransformGizmo {
         return ring == null ? -1 : ring.axis;
     }
 
+    Vec3 ringCenter() {
+        return ring.center;
+    }
+
     /**
-     * The whole quarter turns, right-handed about the ring's axis, that the cursor has swept around the grabbed ring.
+     * The whole degrees, right-handed about the ring's axis, that the cursor has swept around the grabbed ring.
      */
-    int ringSteps(WorldViewport scene, ScreenMetrics screen, int x, int y) {
+    int ringDegrees(WorldViewport scene, ScreenMetrics screen, int x, int y) {
         if (ring == null) return 0;
         Ring projected = projectRing(scene, screen, ring.axis, ring.center, ring.radius, Double.NaN);
         if (projected != null) {
@@ -123,7 +126,11 @@ final class TransformGizmo {
             ring.turned += change;
             ring.lastAngle = angle;
         }
-        return (int) Math.round(ring.turned / QUARTER);
+        return snappedDegrees(ring.turned);
+    }
+
+    static int snappedDegrees(double radians) {
+        return (int) (Math.round(Math.toDegrees(radians)) % 360);
     }
 
     boolean begin(WorldViewport scene, Cuboid box, ScreenMetrics screen, Rect panel, int x, int y) {
@@ -654,8 +661,7 @@ final class TransformGizmo {
         for (Marker marker : markers) {
             if (marker.pivot == Pivot.PATH_PIN) continue;
             if (!marker.pivot.isShape() && marker.pivot != pivot) continue;
-            double reach = Math.max(MIN_ARM_SIZE, Math.min(panel.width, panel.height) * ARM_VIEWPORT_FRACTION);
-            double size = worldSize(scene, marker.point, screen, reach);
+            double size = rigSize(scene, marker.point, screen, panel);
             // An axis drag keeps the side that was grabbed until release.
             Vec3 facingPivot = drag != null && drag.arm != null ? drag.marker.position : marker.position;
             double[] steps = scene.gizmoAxisSteps(facingPivot, size);
@@ -766,6 +772,11 @@ final class TransformGizmo {
         if (cube == null) return null;
         int size = cube.hitSize;
         return new Marker(pivot, position, point, x, y, new Rect(x - size / 2, y - size / 2, size, size), cube, pin);
+    }
+
+    static double rigSize(WorldViewport scene, ProjectedPoint pivot, ScreenMetrics screen, Rect panel) {
+        double reach = Math.max(MIN_ARM_SIZE, Math.min(panel.width, panel.height) * ARM_VIEWPORT_FRACTION);
+        return worldSize(scene, pivot, screen, reach);
     }
 
     private static double worldSize(WorldViewport scene, ProjectedPoint pivot, ScreenMetrics screen, double pixels) {
@@ -945,33 +956,28 @@ final class TransformGizmo {
         }
     }
 
-    /**
-     * The wedge a ring drag sweeps from the axis nearest where it was grabbed, in whole quarter turns, so the user sees
-     * the exact turn
-     * before releasing.
-     */
+    /** Draw the snapped sweep from the actual grab point, in the direction of the drag. */
     private Sweep sweep(WorldViewport scene, ScreenMetrics screen) {
         if (ring == null) return null;
-        // Java's remainder keeps the sign, so the wedge opens the way the cursor went, at most three quarters.
-        int quarters = (int) Math.round(ring.turned / QUARTER) % 4;
-        if (quarters == 0) return null;
+        int degrees = snappedDegrees(ring.turned);
+        if (degrees == 0) return null;
         int u = (ring.axis + 1) % 3;
         int v = (ring.axis + 2) % 3;
         double[] origin = { ring.center.xCoord, ring.center.yCoord, ring.center.zCoord };
         Vertex center = projectVertex(scene, screen, origin);
         if (center == null) return null;
-        // Start on the axis nearest the grab, so both edges of a whole-quarter wedge lie on gizmo axes.
-        double start = Math.round(ring.startAngle / QUARTER) * QUARTER;
-        int count = Math.abs(quarters) * RING_SEGMENTS / 4;
+        double start = ring.startAngle;
+        double radians = Math.toRadians(degrees);
+        int count = (int) Math.ceil(Math.abs(degrees) * RING_SEGMENTS / 360.0);
         Vertex[] arc = new Vertex[count + 1];
         for (int i = 0; i <= count; i++) {
-            double angle = start + quarters * QUARTER * i / count;
+            double angle = start + radians * i / count;
             arc[i] = projectVertex(scene, screen, ringPoint(origin, u, v, ring.radius, angle));
             if (arc[i] == null) return null;
         }
-        double middle = start + quarters * QUARTER / 2;
+        double middle = start + radians / 2;
         Vertex label = projectVertex(scene, screen, ringPoint(origin, u, v, ring.radius * 0.6, middle));
-        return label == null ? null : new Sweep(center, arc, label, Math.abs(quarters) * 90 + "°");
+        return label == null ? null : new Sweep(center, arc, label, Math.abs(degrees) + "°");
     }
 
     private static double[] ringPoint(double[] origin, int u, int v, double radius, double angle) {

@@ -16,6 +16,16 @@ import com.worive.forma.common.core.Shape;
 public class BoundsEditTest {
 
     @Test
+    public void grabbingAnAngledShapeDoesNotExpandItToItsBoundingBox() {
+        Shape shape = new Shape(Shape.Type.BOX, Shape.Fill.SOLID, Shape.Anchor.BASE_CENTER, 13, 3, 5);
+        BlockTransform turn = BlockTransform.NONE.rotatedDegrees(1, 37);
+        Cuboid source = shape.bounds(START);
+        BoundsEdit.Fit fit = BoundsEdit.fit(turn.apply(source, source), shape, turn);
+        assertEquals(shape, fit.shape());
+        assertEquals(START, fit.pin());
+    }
+
+    @Test
     public void copyUsesWholeBoxOrOneExposedLayerAndRejectsContractionAndEdges() {
         Cuboid box = new Cuboid(new BlockPos(3, 5, 7), new BlockPos(-1, 0, 0));
         BlockPos offset = new BlockPos(4, -1, 2);

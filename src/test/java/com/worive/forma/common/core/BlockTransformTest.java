@@ -34,6 +34,39 @@ public class BlockTransformTest {
     }
 
     @Test
+    public void degreeTurnsKeepEveryCellAndInvertEvenAfterTiltingAndMirroring() {
+        for (int axis = 0; axis < 3; axis++) {
+            for (int degrees = -180; degrees <= 180; degrees++) {
+                BlockTransform turn = BlockTransform.NONE.rotatedDegrees(axis, degrees);
+                assertTrue(
+                    turn.rotatedDegrees(axis, -degrees)
+                        .identity());
+                if (degrees == 90) assertEquals(BlockTransform.NONE.rotated(axis, 1), turn);
+                for (BlockTransform t : List.of(
+                    turn,
+                    turn.rotatedDegrees((axis + 1) % 3, 32)
+                        .mirrored(2))) {
+                    Cuboid bounds = t.apply(SPAN, SPAN);
+                    for (BlockPos cell : SPAN) {
+                        BlockPos to = t.apply(cell, SPAN);
+                        assertTrue(bounds.contains(to.x, to.y, to.z));
+                        assertEquals(cell, t.source(to, SPAN));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void oneDegreeMovesTheTipOfALongRow() {
+        Cuboid row = new Cuboid(new BlockPos(-60, 64, 0), new BlockPos(60, 64, 0));
+        BlockTransform turn = BlockTransform.NONE.rotatedDegrees(1, 1);
+        assertEquals(new BlockPos(60, 64, -1), turn.apply(row.max, row));
+        assertEquals(-1, turn.yaw(0), 0.001);
+        assertEquals(BlockTransform.NONE.rotated(1, 1), turn.rotatedDegrees(1, 89));
+    }
+
+    @Test
     public void everyCellLandsInsideTheLandedSpanAndMapsBack() {
         for (BlockTransform t : all()) {
             Cuboid landed = t.apply(SPAN, SPAN);

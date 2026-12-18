@@ -13,7 +13,8 @@ Relocate a selected structure and clear its former position.
 
 1. Select a small freestanding object. Check its base and top.
 2. Choose **Move Blocks**. Use **H** to cycle handles, arrow keys to nudge and **Page Up** or **Page Down** for height.
-3. Check the source and destination from the side before confirming.
+3. To rotate, drag a ring in 1° steps. Press **Esc** during the drag to cancel the turn.
+4. Release to check the exact block positions and overlaps. Confirm with **Move blocks**. Use **Edit → Undo world edit** to reverse a completed move.
 
 ## Settings and behavior
 

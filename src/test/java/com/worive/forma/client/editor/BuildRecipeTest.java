@@ -30,6 +30,20 @@ public class BuildRecipeTest {
     private static final BlockPos B = new BlockPos(18, 80, 40);
 
     @Test
+    public void angledShapeReopensAtTheSameAngle() {
+        EditorState source = new EditorState();
+        source.tool(Tool.SHAPE);
+        source.material = STONE;
+        source.shapePin = A;
+        source.shapeTurn = BlockTransform.NONE.rotatedDegrees(1, 37);
+        Design model = new Design(4, BuildRecipe.encode(source, 256), List.of());
+        EditorState restored = new EditorState();
+        BuildRecipe.decode(model, List.of(STONE), 256)
+            .restore(restored);
+        assertEquals(source.shapeTurn, restored.shapeTurn);
+    }
+
+    @Test
     public void touchingProfilesKeepIndependentPinsButDuplicatesWithinAProfileAreInvalid() {
         var state = new EditorState();
         state.tool(Tool.SHAPE);

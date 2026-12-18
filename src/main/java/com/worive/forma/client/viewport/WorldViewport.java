@@ -980,6 +980,37 @@ public final class WorldViewport {
     private record PaintHover(BlockPos point, int size, Footprint footprint, long selection, long worldTick,
         Symmetry symmetry, boolean buried, Terrain.Profile profile, boolean volume) {}
 
+    record RingPreview(Vec3 center, int axis, int degrees) {}
+
+    RingPreview ringPreview;
+
+    boolean canRotateModel(boolean placing) {
+        if (placing) return paste != null && paste.ghosts != null && !paste.ghosts.cells.isEmpty();
+        return moving != null && !moving.cells.isEmpty()
+            && moving.cells.size() <= MAX_MODELED_CLIPBOARD_CELLS
+            && state.selection.count() <= MAX_MOVE_PREVIEW_VOLUME;
+    }
+
+    /** Spin the existing display lists around the grabbed world pivot, relative to this pane's camera. */
+    private void drawRotating(Runnable draw) {
+        if (ringPreview == null) {
+            draw.run();
+            return;
+        }
+        Vec3 center = ringPreview.center;
+        double x = center.xCoord - frame.originX, y = center.yCoord - frame.originY, z = center.zCoord - frame.originZ;
+        int axis = ringPreview.axis;
+        GL11.glPushMatrix();
+        try {
+            GL11.glTranslated(x, y, z);
+            GL11.glRotated(ringPreview.degrees, axis == 0 ? 1 : 0, axis == 1 ? 1 : 0, axis == 2 ? 1 : 0);
+            GL11.glTranslated(-x, -y, -z);
+            draw.run();
+        } finally {
+            GL11.glPopMatrix();
+        }
+    }
+
     // Secondary passes run before the focused pass. Replay its last world-space preview without
     // running input, picking or tool updates for a second time.
     private Runnable preview;
@@ -1052,7 +1083,8 @@ public final class WorldViewport {
             OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
 
             drawIsolation();
-            if (shapePreview != null && shapePreview.count() > 0 && shapeGhost == null && showGhost()) drawShape();
+            if (shapePreview != null && shapePreview.count() > 0 && shapeGhost == null && showGhost())
+                drawRotating(this::drawShape);
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             GL11.glShadeModel(GL11.GL_SMOOTH);
             if (state.guides.chunkBorders) {
@@ -1063,8 +1095,10 @@ public final class WorldViewport {
             }
             if (!paintPreview.isEmpty()) drawPaint(paintPreview);
             // Moved blocks go first so the selection tint and hidden edges layer over them like real blocks.
-            boolean displaced = moveOffset != null
-                && (moveOffset.x != 0 || moveOffset.y != 0 || moveOffset.z != 0 || !state.moveTransform.identity());
+            boolean displaced = moveOffset != null && (ringPreview != null || moveOffset.x != 0
+                || moveOffset.y != 0
+                || moveOffset.z != 0
+                || !state.moveTransform.identity());
             // Extrusion reads just the face, without resizing the actual selection until release.
             Cuboid source = copies == null ? null : copies.source();
             if (source != dragSource && (source == null || dragSource == null
@@ -1119,11 +1153,12 @@ public final class WorldViewport {
                 : box -> state.moveTransform.apply(box, span)
                     .translated(moveOffset);
             List<SelectionHull> hulls = selectionHulls(selection, landed, moveOffset);
-            for (int i = 0; i < hulls.size(); i++) {
+            boolean rotatingMove = modeledMove && ringPreview != null;
+            for (int i = 0; !rotatingMove && i < hulls.size(); i++) {
                 if (eraseWholeRegion) selectionVolume(hulls.get(i), REMOVED, REMOVED, breath);
                 else if (i != active) hullOutline(hulls.get(i), SELECTION_EDGE, 0.42f, SELECTION_EDGE_RADIUS);
             }
-            if (active >= 0 && !eraseWholeRegion) {
+            if (!rotatingMove && active >= 0 && !eraseWholeRegion) {
                 if (resized != null) selectionVolume(resized, PENDING_TINT, PENDING_EDGE, breath);
                 // Moved blocks fill their landed selection themselves, so it shows only its edges and holds still.
                 else if (modeledMove || state.tool == Tool.RECOLOR) selectionEdges(hulls.get(active), SELECTION_EDGE);
@@ -1768,15 +1803,16 @@ public final class WorldViewport {
      */
     private void drawMove(BlockPos offset) {
         BlockTransform turn = state.moveTransform;
-        if (turn.identity()) {
-            // The selection volume already marks the destination, so the preview needs no bounds outline.
-            state.moveOverwritten = drawReplaced(moving, movingFrom.add(offset), false, true);
-            drawPlacement(moving, movingFrom.add(offset), opacity(), false);
-        } else {
-            if (turned == null || !turn.equals(turnedBy)) turnMove(turn);
-            state.moveOverwritten = drawReplaced(turned, turnedFrom.add(offset), false, true);
-            drawPlacement(turned, turnedFrom.add(offset), opacity(), false);
+        if (!turn.identity() && (turned == null || !turn.equals(turnedBy))) turnMove(turn);
+        BlockClipboard model = turn.identity() ? moving : turned;
+        BlockPos anchor = (turn.identity() ? movingFrom : turnedFrom).add(offset);
+        if (ringPreview != null) {
+            state.moveOverwritten = state.moveCleared = 0;
+            drawRotating(() -> drawPlacement(model, anchor, opacity(), false));
+            return;
         }
+        state.moveOverwritten = drawReplaced(model, anchor, false, true);
+        drawPlacement(model, anchor, opacity(), false);
         // After the opaque blocks, so a shadow in front of them still shades them.
         drawShadow(offset);
     }
@@ -1845,6 +1881,11 @@ public final class WorldViewport {
     /** Shows the clipboard turned and mirrored like the paste will be, with its unturned minimum corner at anchor. */
     private void drawPaste(BlockClipboard clipboard, BlockPos anchor) {
         BlockTransform turn = state.pasteTransform;
+        if (ringPreview != null && paste != null && paste.ghosts != null && pasteSource == clipboard) {
+            state.pasteTotals = "";
+            if (showGhost()) drawRotating(() -> drawPlacement(paste.ghosts, paste.from, opacity(), false));
+            return;
+        }
         if (state.pasteEntities() == Entities.INCLUDE) {
             // Outlines the cell each included entity lands in, turned like the server will.
             Cuboid span = clipboard.span(anchor);
@@ -2380,16 +2421,16 @@ public final class WorldViewport {
         World world = mc.theWorld;
         BlockTransform turn = state.moveTransform;
         for (Cuboid box : movingBoxes) {
-            for (BlockPos pos : turn.apply(box, movingSpan)
-                .translated(offset)) {
+            for (BlockPos from : box) {
+                if (filled.contains(from)) continue;
+                BlockPos pos = turn.apply(from, movingSpan)
+                    .add(offset);
                 // Selected cells are hidden already; the vacated shadow covers them.
                 if (state.selection.allows(pos.x, pos.y, pos.z) || !world.blockExists(pos.x, pos.y, pos.z)
                     || world.getBlock(pos.x, pos.y, pos.z)
                         .isAir(world, pos.x, pos.y, pos.z))
                     continue;
-                BlockPos from = turn
-                    .source(new BlockPos(pos.x - offset.x, pos.y - offset.y, pos.z - offset.z), movingSpan);
-                if (!filled.contains(from)) cleared.add(pos);
+                cleared.add(pos);
             }
         }
         return cleared;
@@ -2606,7 +2647,8 @@ public final class WorldViewport {
                 publishGhost(cells == null ? Collections.emptyMap() : cells, 0);
             }
         }
-        if (ghost != null && showGhost()) drawPlacement(ghost.clipboard, ghost.from, opacity(), false);
+        if (ghost != null && showGhost())
+            drawRotating(() -> drawPlacement(ghost.clipboard, ghost.from, opacity(), false));
     }
 
     private void publishGhost(Map<BlockPos, BlockVariant> cells, int copies) {

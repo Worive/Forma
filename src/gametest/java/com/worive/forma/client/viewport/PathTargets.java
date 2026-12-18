@@ -5,6 +5,7 @@ import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.ScreenMetrics;
 import com.worive.forma.client.viewport.WorldViewport.ProjectedPoint;
 import com.worive.forma.common.core.BlockPos;
+import com.worive.forma.common.core.Cuboid;
 
 /** Resolves the painted gizmo targets for the client mouse driver. */
 public final class PathTargets {
@@ -36,6 +37,20 @@ public final class PathTargets {
         ProjectedPoint point = scene.projectPoint(x, y, z);
         if (point == null) return null;
         return around(screen.logicalX((int) Math.floor(point.x())), screen.logicalY((int) Math.floor(point.y())));
+    }
+
+    public static Rect ring(WorldViewport scene, ScreenMetrics screen, Rect panel, Cuboid box, int degrees) {
+        double x = (box.min.x + box.max.x + 1) * 0.5;
+        double y = (box.min.y + box.max.y + 1) * 0.5;
+        double z = (box.min.z + box.max.z + 1) * 0.5;
+        double radius = TransformGizmo.rigSize(scene, scene.projectGizmoVertex(x, y, z), screen, panel)
+            * TransformGizmo.RING_SCALE;
+        double angle = Math.toRadians(degrees);
+        return point(scene, screen, x + radius * Math.sin(angle), y, z + radius * Math.cos(angle));
+    }
+
+    public static int ringDegrees(WorldViewport scene) {
+        return scene.ringPreview == null ? 0 : scene.ringPreview.degrees();
     }
 
     public static Rect incoming(WorldViewport scene, ScreenMetrics screen, Rect panel, EditorState state, int extend) {

@@ -36,6 +36,25 @@ public class PastePreviewTest {
         List.of());
 
     @Test
+    public void angledAirClearsOnlyCellsInTheRotatedRow() {
+        BlockTransform turn = BlockTransform.NONE.rotatedDegrees(1, 38);
+        BlockClipboard source = new BlockClipboard(x(10), List.of());
+        Cuboid span = source.span(ANCHOR);
+        Cuboid bounds = turn.apply(span, span);
+        BlockClipboard turned = new BlockClipboard(bounds.max.add(bounds.min.times(-1)), List.of());
+        PastePreview preview = new PastePreview(
+            new PastePreview.Key(source, ANCHOR, turn, true, null, false, 0),
+            turned,
+            null,
+            pos -> true,
+            pos -> true,
+            cell -> false);
+        Set<BlockPos> expected = new HashSet<>();
+        for (BlockPos cell : span) expected.add(turn.apply(cell, span));
+        assertEquals(expected, preview.clears);
+    }
+
+    @Test
     public void pinnedTotalsExcludeUnchangedBlocksAndCountProtectedAirOnce() {
         PastePreview preview = new PastePreview(
             new PastePreview.Key(SOURCE, ANCHOR, BlockTransform.NONE, true, null, true, 0),

@@ -168,8 +168,11 @@ public final class ViewportTransform {
             state.finishPinDrag(false);
             return;
         }
-        // A ring drag already shows its turn in the state, so releasing keeps it.
         if (gizmo.rotatingAxis() >= 0) {
+            if (scene.ringPreview != null) {
+                setTurn(turnBeforeRing.rotatedDegrees(gizmo.rotatingAxis(), scene.ringPreview.degrees()));
+                scene.ringPreview = null;
+            }
             if (placing.getAsBoolean()) state.pasteHistory.finish(false);
             turnBeforeRing = null;
         } else if (movableBounds() != null) {
@@ -201,6 +204,7 @@ public final class ViewportTransform {
             resize = null;
         }
         curveDrag = null;
+        scene.ringPreview = null;
         if (pathBeforeDrag == null && turnBeforeRing != null) {
             if (placing.getAsBoolean()) state.pasteHistory.finish(true);
             else setTurn(turnBeforeRing);
@@ -361,6 +365,10 @@ public final class ViewportTransform {
         return pins.draw(paint, screen.logicalX(x), screen.logicalY(y), interactive);
     }
 
+    private void previewRing(int degrees) {
+        scene.ringPreview = new WorldViewport.RingPreview(gizmo.ringCenter(), gizmo.rotatingAxis(), degrees);
+    }
+
     /** Update the live state before both the world preview and the overlay handles read it. */
     public void updateGesture(ScreenMetrics screen, int x, int y) {
         if (resize != null && resize.shape != null) {
@@ -372,11 +380,11 @@ public final class ViewportTransform {
         }
         int ringAxis = gizmo.rotatingAxis();
         if (ringAxis >= 0 && turnBeforeRing != null) {
-            // Snap to whole quarter turns while the ring is dragged, so the preview shows the exact result.
-            int steps = gizmo.ringSteps(scene, screen, x, y);
-            BlockTransform turned = turnBeforeRing;
-            for (int i = 0; i < Math.floorMod(steps, 4); i++) turned = turned.rotated(ringAxis, 1);
-            setTurn(turned);
+            int degrees = gizmo.ringDegrees(scene, screen, x, y);
+            // Keep the compiled mesh and the world scan stable until release. Paths and composite shapes
+            // need their geometry regenerated because their parts do not rotate as one rigid object.
+            if (scene.ringPreview != null) previewRing(degrees);
+            else setTurn(turnBeforeRing.rotatedDegrees(ringAxis, degrees));
         }
     }
 
@@ -604,6 +612,7 @@ public final class ViewportTransform {
             boolean grabbed = gizmo.beginBlocks(scene, blocksPivot(blocks, pending()), screen, panel, x, y);
             if (gizmo.rotatingAxis() >= 0) {
                 turnBeforeRing = turn();
+                if (scene.canRotateModel(placing.getAsBoolean())) previewRing(0);
                 if (placing.getAsBoolean()) state.pasteHistory.begin();
             }
             return grabbed;
@@ -650,7 +659,11 @@ public final class ViewportTransform {
         if (pin != null) {
             boolean grabbed = shapeTurnable() ? gizmo.beginBlocks(scene, pinPivot(pin), screen, panel, x, y)
                 : gizmo.begin(scene, pinPivot(pin), centeredPin(), screen, panel, x, y);
-            if (gizmo.rotatingAxis() >= 0) turnBeforeRing = turn();
+            if (gizmo.rotatingAxis() >= 0) {
+                turnBeforeRing = turn();
+                if (!state.groupingShape() && !state.symmetry.active()
+                    && !(state.clipsShape() && state.selection.count() > 0)) previewRing(0);
+            }
             return grabbed;
         }
         Cuboid box = editableBox();

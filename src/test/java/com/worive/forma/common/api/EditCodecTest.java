@@ -173,12 +173,15 @@ public class EditCodecTest {
             var paste = new BuildRequest.Paste(
                 source,
                 origin,
-                BlockTransform.NONE,
+                BlockTransform.NONE.rotatedDegrees(1, 37),
                 true,
                 BuildRequest.BlockEntities.SKIP,
                 BuildRequest.Entities.SKIP,
                 false,
                 review);
+            assertEquals(
+                paste.transform(),
+                ((BuildRequest.Paste) new EditCodec.Reader(input(paste)).request()).transform());
             assertEquals(review, ((BuildRequest.Paste) new EditCodec.Reader(input(paste)).request()).reviewedClears());
         }
     }

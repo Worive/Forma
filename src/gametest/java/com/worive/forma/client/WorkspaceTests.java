@@ -837,6 +837,56 @@ public final class WorkspaceTests {
         }
     }
 
+    @GameTest(timeoutTicks = 900)
+    public static void rotationDrag(GameTestHelper helper) {
+        Platform p = platform(helper, Blocks.stone);
+        Point end = new Point();
+        selectPlatform(lookingDownAtPlatform(helper), p).client("prepare Move rings", c -> {
+            EditorScreen screen = c.screen(EditorScreen.class);
+            restoreCopySettings(c, state(screen));
+            workspace(screen).selectTool(Tool.MOVE);
+            state(screen).handles = EditorState.Handles.ROTATE;
+        })
+            .client("grab the horizontal ring", c -> beginRingDrag(c, end))
+            .awaitClient("drag reuses the original block model", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                int degrees = PathTargets.ringDegrees(screen.viewport());
+                if (Math.abs(degrees - 27) > 2 || !state(screen).moveTransform.identity()) throw new AssertionError(
+                    "Unexpected ring preview " + degrees + " / " + state(screen).moveTransform);
+            })
+            .client("release commits the displayed angle", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                int degrees = PathTargets.ringDegrees(screen.viewport());
+                LwjglInput.mouse(screen, end.x, end.y, 0, false);
+                if (!state(screen).moveTransform.equals(BlockTransform.NONE.rotatedDegrees(1, degrees))
+                    || PathTargets.ringDegrees(screen.viewport()) != 0) throw new AssertionError("Lost ring turn");
+            })
+            .client("start another rotation", c -> beginRingDrag(c, end))
+            .awaitClient("second preview keeps the first angle", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (PathTargets.ringDegrees(screen.viewport()) == 0) throw new AssertionError("Missing second ring");
+                BlockTransform before = state(screen).moveTransform;
+                LwjglInput.key(screen, Keyboard.KEY_ESCAPE, '\0', true);
+                LwjglInput.key(screen, Keyboard.KEY_ESCAPE, '\0', false);
+                LwjglInput.mouse(screen, end.x, end.y, 0, false);
+                if (!state(screen).moveTransform.equals(before) || PathTargets.ringDegrees(screen.viewport()) != 0)
+                    throw new AssertionError("Cancel changed the turn");
+            })
+            .succeed();
+    }
+
+    private static void beginRingDrag(ClientTest c, Point end) {
+        EditorScreen screen = c.screen(EditorScreen.class);
+        Rect panel = workspace(screen).viewport();
+        ScreenMetrics metrics = pathMetrics(screen);
+        Cuboid span = Cuboid.span(state(screen).selection.outlines());
+        Cuboid center = state(screen).moveTransform.apply(span, span);
+        Point start = offsetGrip(screen, PathTargets.ring(screen.viewport(), metrics, panel, center, 135), 0, 0);
+        end.setLocation(offsetGrip(screen, PathTargets.ring(screen.viewport(), metrics, panel, center, 162), 0, 0));
+        LwjglInput.mouse(screen, start.x, start.y, 0, true);
+        LwjglInput.dragMove(screen, end.x, end.y);
+    }
+
     @GameTest(timeoutTicks = 1200)
     public static void directManipulation(GameTestHelper helper) {
         Platform platform = platform(helper, Blocks.stone);

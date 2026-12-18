@@ -118,6 +118,18 @@ final class BoundsEdit {
             int local = Math.abs(TransformFrame.component(turn, axis)) - 1;
             size[local] = value(box.max, axis) - value(box.min, axis) + 1;
         }
+        if (turn.angled()) {
+            // Drag deltas change local dimensions. The angled outline already includes the other axes' reach.
+            Cuboid source = original.bounds(new BlockPos(0, 0, 0));
+            Cuboid before = turn.apply(source, source);
+            int[] dimensions = { original.width(), original.height(), original.depth() };
+            for (int axis = 0; axis < 3; axis++) {
+                int local = Math.abs(TransformFrame.component(turn, axis)) - 1;
+                int delta = size[local] - (value(before.max, axis) - value(before.min, axis) + 1);
+                size[local] = Math
+                    .max(original.minimumSize(local), Math.min(Shape.MAX_SIZE, dimensions[local] + delta));
+            }
+        }
         Shape next = new Shape(
             original.type(),
             original.fill(),

@@ -129,7 +129,7 @@ For a reusable group, turn off clipping, masks, symmetry and settling. The group
 
 Select one box with **Select**. Drag its center or an axis arrow to set the distance to the first copy. Hold **Left Shift** while dragging to see the blocks that will be copied. Scroll to add or remove copies at that spacing. For example, drag one window bay six blocks to the right, then scroll up twice to preview three new bays at six-block intervals.
 
-Press **H** to cycle handles. **Resize** shows a small cube on an axis extending from each face. Red controls X, green Y and blue Z. Pull a cube to resize along one axis, or drag a face or edge directly. Watch the dimensions while dragging. **Move** uses arrows. On a pinned paste or in **Move Blocks**, drag a rotation ring to turn the build in quarter turns.
+Press **H** to cycle handles. **Resize** shows a small cube on an axis extending from each face. Red controls X, green Y and blue Z. Pull a cube to resize along one axis, or drag a face or edge directly. Watch the dimensions while dragging. **Move** uses arrows. In **Move Blocks** or on a pinned paste or shape, drag a rotation ring to turn the preview in 1° steps. Press **Esc** during the drag to cancel the turn. Release to see the blocks snap to the grid, then check the footprint before applying. **Ctrl+R** still turns 90° clockwise from above.
 
 To extend a wall, select one box and hold **Left Shift** in **Resize**. The cubes turn into arrows. Pull an arrow outward to repeat the outer layer of blocks. The pull distance sets the number of layers. To fly down while these handles are visible, hold Shift while looking around with the mouse.
 

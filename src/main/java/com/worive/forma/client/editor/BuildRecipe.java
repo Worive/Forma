@@ -21,6 +21,7 @@ import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.BuildSection;
 import com.worive.forma.common.core.Cuboid;
+import com.worive.forma.common.core.GridRotation;
 import com.worive.forma.common.core.ShapeRepeat;
 import com.worive.forma.common.core.Symmetry;
 
@@ -75,9 +76,22 @@ final class BuildRecipe {
             out.writeByte(state.pathMode && state.path.closed() ? CLOSED_PATH : VERSION);
             out.writeUTF(ToolPreset.capture(state));
             BlockTransform turn = state.shapeTurn;
+            if (turn.angled()) out.writeByte(0);
             out.writeByte(turn.x());
             out.writeByte(turn.y());
             out.writeByte(turn.z());
+            if (turn.angled()) {
+                GridRotation angles = turn.rotation();
+                out.writeInt(
+                    angles.x()
+                        .micros());
+                out.writeInt(
+                    angles.y()
+                        .micros());
+                out.writeInt(
+                    angles.z()
+                        .micros());
+            }
             out.writeByte(state.symmetry.axes());
             if (state.symmetry.active()) write(out, state.symmetry.sums());
             if (state.pathMode) {
@@ -215,9 +229,14 @@ final class BuildRecipe {
                 state.path = state.path.withClosed(true);
             }
             if (version == 1 && !ShapeRepeat.SINGLE.equals(state.shapeRepeat)) return null;
-            int x = in.readByte(), y = in.readByte(), z = in.readByte();
+            int x = in.readByte();
+            boolean angled = x == 0;
+            if (angled) x = in.readByte();
+            int y = in.readByte(), z = in.readByte();
             if (Math.abs(x) > 3 || Math.abs(y) > 3 || Math.abs(z) > 3) return null;
-            state.shapeTurn = new BlockTransform(x, y, z);
+            state.shapeTurn = angled
+                ? new BlockTransform(x, y, z, new GridRotation(in.readInt(), in.readInt(), in.readInt()))
+                : new BlockTransform(x, y, z);
             int planes = in.readUnsignedByte();
             if (planes > 7) return null;
             if (planes != 0) state.symmetry = new Symmetry(read(in), planes);

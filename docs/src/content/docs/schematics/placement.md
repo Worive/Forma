@@ -21,7 +21,9 @@ Pin the preview, press **Ctrl+P** and left-click a point on the preview to set t
 
 **Ctrl+R** turns a paste 90° clockwise as seen from above. **Ctrl+Shift+R** turns around the axis you face. **Ctrl+F** mirrors along that axis. Recheck the footprint and directional blocks after every turn.
 
-A single paste uses quarter turns. [Rotated copies](/Forma/tools/build/stack/#rotated-copies) can distribute pieces at intermediate angles, but blocks snap to the grid and retain their original facing between quarter turns. For a diagonal bridge, [draw a deck between endpoints](/Forma/guides/road/) and check stair directions manually.
+Yes. Pin the bridge and press **H** until the rotation rings appear. Drag the green Y ring until the label reads **30°**. The rings move in 1° steps. Press **Esc** while dragging to cancel the turn.
+
+During the drag, Forma can rotate the existing preview for smoother movement. Release to see the exact grid positions and check which blocks the paste would replace. Small turns may leave a short build looking unchanged. Check both ends of the bridge and the facing of stairs before pressing **Enter**. To try another angle, press **Ctrl+Z** before placing.
 
 ## Check block data
 
