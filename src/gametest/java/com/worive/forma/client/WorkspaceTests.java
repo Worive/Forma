@@ -242,13 +242,19 @@ public final class WorkspaceTests {
                 previous.material = material;
                 previous.weightedFill = weighted;
             });
+            // The footer returns to Paint's saved size. A larger sphere buries the second stamp target.
+            previous.brushSize = 3;
             workspace(screen).selectTool(Tool.SCULPT);
-            state(screen).brushSize = 3;
             state(screen).weightedFill = false;
             camera(screen).lookAlong(-28, 32);
             camera(screen).frame(List.of(new Cuboid(p.first, p.at(4, 4))), null);
         })
             .click(FormaUi.label("Sphere brush · Material / Air"))
+            .awaitClient("restore the three-block Paint brush", c -> {
+                EditorState state = state(c.screen(EditorScreen.class));
+                if (state.tool != Tool.PAINT || state.brushSize != 3 || state.brushFootprint != Brush.Footprint.SPHERE)
+                    throw new AssertionError(state.tool + " " + state.brushSize + " " + state.brushFootprint);
+            })
             .click(FormaUi.help("Paint output picker", "Choose a block from the palette"));
         type(scenario, "air").capture("air-search")
             .key(Keyboard.KEY_RETURN, (char) 13)
@@ -6303,6 +6309,20 @@ public final class WorkspaceTests {
             state.material = new Material("Stone Bricks", "minecraft:stonebrick", 0, null);
             state.globalMask.maxY = region.min.y + 1;
         })
+            .client("hold Control for exact shell thickness", c -> {
+                c.afterTest(LwjglInput::release);
+                LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', true);
+            })
+            .click(FormaUi.widget("shell thickness", w -> w instanceof Slider s && s.help.startsWith("Keep this many")))
+            .client("release Control", c -> LwjglInput.key(c.screen(), Keyboard.KEY_LCONTROL, '\0', false))
+            .key(Keyboard.KEY_2, '2')
+            .awaitClient("draft leaves the shell unchanged", c -> {
+                EditorScreen screen = c.screen(EditorScreen.class);
+                if (!workspace(screen).editingText() || state(screen).shellThickness != 1)
+                    throw new AssertionError("Expected a pending thickness");
+            })
+            .capture("hollow-draft")
+            .key(Keyboard.KEY_ESCAPE, '\0')
             .capture("hollow-air")
             .click(FormaUi.label("Clear interior"))
             .awaitServer("only the unmasked chest is cleared", () -> assertHollow(helper, Blocks.air, Blocks.stone))

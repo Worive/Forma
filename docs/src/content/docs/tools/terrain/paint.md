@@ -29,7 +29,7 @@ For a small test, choose a three-block brush. Turn on **Include buried blocks** 
 
 ## Paint or carve a volume
 
-In **Sculpt & Raise**, choose **Sphere brush · Material / Air**. You can also search for **Sphere brush**. This switches to **Paint** with **Fill volume** on. Size is the width in blocks. A one-block brush starts at five blocks when you choose the shortcut. Aim at a block to center the sphere there. Choose a material to replace the volume, including empty cells, or search for **Air** (`minecraft:air`) to carve. Volume strokes skip bedrock and block entities. Turn off **Fill volume** for ordinary surface painting. Air also works as an explicit Fill or Replace output. Check the removal preview before applying. Undo restores one stroke or edit at a time.
+In **Sculpt & Raise**, choose **Sphere brush · Material / Air**. You can also search for **Sphere brush**. This switches to **Paint** with **Fill volume** on. The shortcut uses Paint’s saved width and increases a one-block brush to five blocks. Aim at a block to center the sphere there. Choose a material to replace the volume, including empty cells, or search for **Air** (`minecraft:air`) to carve. Volume strokes skip bedrock and block entities. Turn off **Fill volume** for ordinary surface painting. Air also works as an explicit Fill or Replace output. Check the removal preview before applying. Undo restores one stroke or edit at a time.
 
 ## Next steps
 

@@ -34,6 +34,7 @@ final class ToolInspector extends Widget {
 
     static final String NEED_CLIPBOARD = "Copy a selection or load a schematic";
     private static final Paint.PixelArt EMPTY_CLIPBOARD = new Paint.PixelArt("empty/clipboard");
+    private static final int FORMULA_BRUSH_GAP = 6;
 
     private static final Terrain.Mode[] SCULPT_MODES = { Terrain.Mode.RAISE, Terrain.Mode.LOWER, Terrain.Mode.FLATTEN,
         Terrain.Mode.TERRACE, Terrain.Mode.TALUS, Terrain.Mode.ROUGHEN, Terrain.Mode.BLEND, Terrain.Mode.RIVERBED,
@@ -70,19 +71,8 @@ final class ToolInspector extends Widget {
     private final Button browseSchematics;
     private final Button discard;
     private final Supplier<String> placementStatus;
-    private final BrushProfile brushProfile = new BrushProfile();
-    private final NumberSlider brushSize;
-    private final Button[] brushFootprints = new Button[Footprint.values().length];
-    private final Button paintBuried, paintVolume, sphere;
-    private final NumberSlider smoothPasses;
-    private static final int INTENT_ROW = 38;
-    private final Button[] smoothIntents = new Button[Terrain.Intent.values().length];
-    private static final int WIDE_SCULPT = 316;
-    private final Button[] sculptModes = new Button[SCULPT_MODES.length];
+    private final InspectorForm brush = new InspectorForm();
     private final NumberSlider sculptStrength;
-    private final NumberSlider sculptTaper;
-    private final NumberSlider terraceStep;
-    private final Button[] falloffs = new Button[Terrain.Falloff.values().length];
     private final Button naturalTerrain;
     private final Button smoothSelection;
     private final BlockChips match;
@@ -279,8 +269,10 @@ final class ToolInspector extends Widget {
         clear.help = "Clear all regions and pending picks · recover regions with Undo selection";
         clear.disabledHelp = () -> "Select a region first";
         clear.enabled = () -> state.selection.count() > 0 || state.first != null || state.solidCenter != null;
-        brushSize = add(new NumberSlider(25, Brush.MAX_SIZE, () -> state.brushSize, size -> state.brushSize = size));
+        NumberSlider brushSize = add(
+            new NumberSlider(25, Brush.MAX_SIZE, () -> state.brushSize, size -> state.brushSize = size));
         brushSize.help = "Width in blocks · Drag up to 25 or type up to " + Brush.MAX_SIZE;
+        Button[] brushFootprints = new Button[Footprint.values().length];
         for (Footprint footprint : Footprint.values()) {
             Button button = add(new Button(footprint.label, null, () -> state.brushFootprint = footprint));
             button.active = () -> state.brushFootprint == footprint;
@@ -288,25 +280,28 @@ final class ToolInspector extends Widget {
             button.centerLabel = true;
             brushFootprints[footprint.ordinal()] = button;
         }
-        sphere = add(new Button("Sphere brush · Material / Air", null, () -> {
+        Button sphere = add(new Button("Sphere brush · Material / Air", null, () -> {
             selectTool.accept(Tool.PAINT);
             state.sphereBrush();
         }));
         sphere.help = "Switch to Paint volume · Choose Air to carve or a block to build";
-        paintVolume = add(new Button("Fill volume · Air carves", null, () -> state.paintVolume = !state.paintVolume));
+        Button paintVolume = add(
+            new Button("Fill volume · Air carves", null, () -> state.paintVolume = !state.paintVolume));
         paintVolume.checkbox = true;
         paintVolume.active = () -> state.paintVolume;
         paintVolume.help = "Replace the whole brush volume, including empty space · Turn off for surface paint";
-        paintBuried = add(new Button("Include buried blocks", null, () -> state.paintBuried = !state.paintBuried));
+        Button paintBuried = add(
+            new Button("Include buried blocks", null, () -> state.paintBuried = !state.paintBuried));
         paintBuried.checkbox = true;
         paintBuried.active = () -> state.paintBuried;
         paintBuried.help = "Paint solid blocks inside the brush, including those under the surface";
-        smoothPasses = add(
+        NumberSlider smoothPasses = add(
             new NumberSlider(
                 BuildRequest.Sculpt.MAX_STRENGTH,
                 () -> state.smoothPasses,
                 passes -> state.smoothPasses = passes));
         smoothPasses.help = "Repeat smoothing over the brush or selection";
+        Button[] smoothIntents = new Button[Terrain.Intent.values().length];
         for (Terrain.Intent intent : Terrain.Intent.values()) {
             Button button = add(new Button(intent.label, null, () -> state.smoothIntent = intent));
             button.active = () -> state.smoothIntent == intent;
@@ -319,6 +314,7 @@ final class ToolInspector extends Widget {
             };
             smoothIntents[intent.ordinal()] = button;
         }
+        Button[] sculptModes = new Button[SCULPT_MODES.length];
         for (int i = 0; i < SCULPT_MODES.length; i++) {
             Terrain.Mode mode = SCULPT_MODES[i];
             Button button = add(new Button(mode.label, null, () -> state.sculptMode = mode));
@@ -339,6 +335,7 @@ final class ToolInspector extends Widget {
             };
             sculptModes[i] = button;
         }
+        Button[] falloffs = new Button[Terrain.Falloff.values().length];
         for (Terrain.Falloff curve : Terrain.Falloff.values()) {
             Button button = add(new Button(curve.label, null, () -> state.sculptFalloff = curve));
             button.active = () -> state.sculptFalloff == curve;
@@ -357,11 +354,11 @@ final class ToolInspector extends Widget {
                 BuildRequest.Sculpt.MAX_STRENGTH,
                 () -> state.sculptStrength,
                 strength -> state.sculptStrength = strength));
-        sculptTaper = add(
+        NumberSlider sculptTaper = add(
             new NumberSlider(Terrain.FULL_TAPER, () -> state.sculptTaper, taper -> state.sculptTaper = taper)
                 .format(1, "%"));
         sculptTaper.help = "Share of the brush radius that fades toward the edge. Reduce for a wider flat center";
-        terraceStep = add(
+        NumberSlider terraceStep = add(
             new NumberSlider(
                 2,
                 BuildRequest.Sculpt.MAX_STRENGTH,
@@ -373,6 +370,45 @@ final class ToolInspector extends Widget {
             new Button("Natural terrain only", null, () -> state.naturalTerrain = !state.naturalTerrain));
         naturalTerrain.checkbox = true;
         naturalTerrain.active = () -> state.naturalTerrain;
+
+        BrushProfile profile = new BrushProfile();
+        BooleanSupplier sculpting = () -> state.tool == Tool.SCULPT;
+        BooleanSupplier smoothing = () -> state.tool == Tool.SMOOTH;
+        brush.grid(sculptModes, (width, first) -> {
+            // Keep the longer names in pairs after the first two lines.
+            int leading = width >= 316 ? 4 : 3;
+            return first < 2 * leading ? leading : 2;
+        })
+            .when(sculpting);
+        brush.options(smoothIntents)
+            .gapAfter(10)
+            .when(smoothing);
+        brush.slider(() -> "Passes", 62, smoothPasses)
+            .gapAfter(6)
+            .when(smoothing);
+        brush.slider(() -> "Size", 62, brushSize)
+            .decorate((paint, label) -> profile.drawSize(paint, state, label.x + 46, label.y + 12));
+        brush.options(brushFootprints);
+        brush.button(paintVolume)
+            .when(() -> state.tool == Tool.PAINT);
+        brush.button(paintBuried)
+            .when(() -> state.tool == Tool.PAINT && !state.paintVolume);
+        brush.button(naturalTerrain)
+            .when(
+                () -> smoothing.getAsBoolean()
+                    || sculpting.getAsBoolean() && (shiftsSurface() || state.sculptMode == Terrain.Mode.FLATTEN));
+        brush.slider(() -> "Step", 84, terraceStep)
+            .when(() -> sculpting.getAsBoolean() && state.sculptMode == Terrain.Mode.TERRACE);
+        brush.slider(() -> strength().label, 84, sculptStrength)
+            .when(() -> sculpting.getAsBoolean() && shiftsSurface() && state.sculptMode != Terrain.Mode.TERRACE)
+            .decorate((paint, label) -> profile.drawFalloff(paint, state, label.x + 58, label.y + 12));
+        brush.options("Falloff", 56, falloffs)
+            .when(() -> sculpting.getAsBoolean() && state.sculptMode.usesFalloff());
+        brush.slider(() -> "Taper", 84, sculptTaper)
+            .when(state::usesSculptTaper);
+        brush.button(sphere)
+            .when(sculpting);
+
         smoothSelection = actions.add(new Button("Smooth selection", Icon.SMOOTH, builds::smoothSelection));
         smoothSelection.centerLabel = true;
         smoothSelection.enabled = () -> builds.canSmoothSelection() && placementStatus.get()
@@ -622,17 +658,26 @@ final class ToolInspector extends Widget {
     boolean editingText() {
         return blockOperation.editingText() || shape.editingText()
             || transform.editingText()
-            || brushSize.editing()
-            || smoothPasses.editing()
-            || sculptStrength.editing()
-            || sculptTaper.editing()
-            || terraceStep.editing()
+            || brush.editing()
             || formula.editingText()
             || biome.editingText();
     }
 
-    private static int sculptHeight(int width) {
-        return width >= WIDE_SCULPT ? 73 : 97;
+    private record Strength(String label, String help) {
+
+        static final Strength LAYERS = new Strength("Layers", "Maximum layers moved per column");
+        static final Strength DEPTH = new Strength(
+            "Depth",
+            "Depth below the starting height and maximum cut per stroke");
+        static final Strength HEIGHT = new Strength("Height", "Maximum height change in blocks");
+    }
+
+    private Strength strength() {
+        return switch (state.sculptMode) {
+            case TALUS -> Strength.LAYERS;
+            case RIVERBED -> Strength.DEPTH;
+            default -> Strength.HEIGHT;
+        };
     }
 
     int bodyHeight(int width, int available) {
@@ -680,30 +725,27 @@ final class ToolInspector extends Widget {
             case SHAPE -> shape.contentHeight();
             case STACK, MOVE -> transform.contentHeight();
             case RECOLOR -> recolor.contentHeight();
-            case HOLLOW -> hollow.contentHeight();
+            case HOLLOW -> hollow.contentHeight(width);
             case FILL -> fillRows() + matchHeight();
             case ERASE, FLOOD, SURFACE -> blockOperation.contentHeight();
             case POLYGON, WAND -> selectionTool.contentHeight();
             case SHAPE_SELECT -> solidSelection.contentHeight();
-            case DEFORM -> formula.contentHeight() + formulaBrushHeight();
+            case DEFORM -> formula.contentHeight() + (formulaBrush() ? FORMULA_BRUSH_GAP + brush.height(width) : 0);
             case BIOME -> biome.contentHeight();
             case VEGETATION -> vegetation.contentHeight();
             case LIGHTING -> lighting.contentHeight();
             case INSPECT -> inspect.contentHeight();
             case CLEANUP -> cleanup.contentHeight();
             case CLIPBOARD -> placing() ? transform.contentHeight() : 89;
-            case PAINT -> state.paintVolume ? 89 : 119;
-            case SMOOTH -> INTENT_ROW + 120;
-            case SCULPT -> sculptHeight(width) + 30
-                + (state.usesSculptTaper() ? 180
-                    : state.sculptMode.usesFalloff() ? 150
-                        : shiftsSurface() ? 120 : state.sculptMode == Terrain.Mode.FLATTEN ? 90 : 60);
+            // Leave four pixels before the symmetry strip instead of the usual five.
+            case PAINT, SMOOTH -> brush.height(width) - 1;
+            case SCULPT -> brush.height(width);
             default -> 0;
         };
     }
 
     boolean statusOnly() {
-        return !placing() && (state.tool == Tool.PAINT || state.tool == Tool.SCULPT || formulaBrushHeight() > 0);
+        return !placing() && (state.tool == Tool.PAINT || state.tool == Tool.SCULPT || formulaBrush());
     }
 
     String actionStatus(boolean guided, boolean maskOffscreen) {
@@ -861,9 +903,8 @@ final class ToolInspector extends Widget {
         return source + " → " + output;
     }
 
-    /** The brush size and footprint rows under Generate / Deform in brush mode. */
-    private int formulaBrushHeight() {
-        return state.tool == Tool.DEFORM && state.formulaBrush ? 62 : 0;
+    private boolean formulaBrush() {
+        return state.tool == Tool.DEFORM && state.formulaBrush;
     }
 
     private boolean shiftsSurface() {
@@ -963,50 +1004,16 @@ final class ToolInspector extends Widget {
         }
         boolean painting = state.tool == Tool.PAINT;
         boolean smoothing = state.tool == Tool.SMOOTH;
-        boolean sculpting = state.tool == Tool.SCULPT;
-        boolean formulaBrush = formulaBrushHeight() > 0;
-        boolean brushing = painting || smoothing || sculpting || formulaBrush;
-        int sizeY = top + (painting ? 0
-            : smoothing ? INTENT_ROW + 31 : formulaBrush ? formula.contentHeight() + 6 : sculptHeight(w));
-        brushSize.layout(slider(sizeY), brushing);
-        row(brushFootprints, brushing, sizeY + 30);
-        sphere.visible = sculpting;
-        sphere.bounds = new Rect(x, top + toolHeight(w) - 30, w, 25);
-        paintVolume.visible = painting;
-        paintVolume.bounds = new Rect(x, sizeY + 60, w, 25);
-        paintBuried.bounds = new Rect(x, sizeY + 90, w, 25);
-        paintBuried.visible = painting && !state.paintVolume;
-        smoothPasses.visible = smoothing;
-        smoothPasses.bounds = slider(top + INTENT_ROW);
-        row(smoothIntents, smoothing, top);
-        int leading = w >= WIDE_SCULPT ? 4 : 3;
-        for (int i = 0; i < sculptModes.length; i++) {
-            // Keep the longer names in pairs on narrow panels.
-            int columns = i < 2 * leading ? leading : 2;
-            int row = i < 2 * leading ? i / leading : 2 + (i - 2 * leading) / 2;
-            int column = i % columns;
-            int left = (w + 3) * column / columns;
-            int right = (w + 3) * (column + 1) / columns;
-            sculptModes[i].bounds = new Rect(x + left, top + row * 24, right - left - 3, 22);
-            sculptModes[i].visible = sculpting;
-        }
-        boolean strength = sculpting && shiftsSurface();
-        boolean terrace = state.sculptMode == Terrain.Mode.TERRACE;
-        sculptStrength.visible = strength && !terrace;
-        terraceStep.visible = strength && terrace;
-        sculptStrength.help = switch (state.sculptMode) {
-            case TALUS -> "Maximum layers moved per column";
-            case RIVERBED -> "Depth below the starting height and maximum cut per stroke";
-            default -> "Maximum height change in blocks";
-        };
-        Theme.row(falloffs, bounds, sizeY + 120, 56, sculpting && state.sculptMode.usesFalloff());
-        sculptTaper.layout(new Rect(x + 84, sizeY + 150, w - 84, 25), state.usesSculptTaper());
-        terraceStep.bounds = sculptStrength.bounds = new Rect(x + 84, sizeY + 90, w - 84, 25);
-        naturalTerrain.visible = smoothing
-            || sculpting && (shiftsSurface() || state.sculptMode == Terrain.Mode.FLATTEN);
+        boolean formulaBrush = formulaBrush();
+        int brushTop = formulaBrush ? top + formula.contentHeight() + FORMULA_BRUSH_GAP : top;
+        brush.layout(
+            x,
+            brushTop,
+            w,
+            toolsVisible && (painting || smoothing || state.tool == Tool.SCULPT || formulaBrush));
+        sculptStrength.help = strength().help;
         naturalTerrain.help = smoothing ? "Protect non-terrain blocks during smoothing"
             : "Look through trees and buildings to find the ground";
-        naturalTerrain.bounds = new Rect(x, sizeY + 60, w, 25);
         match.visible = replacing();
         match.layout(new Rect(x, top + fillRows(), w, match.contentHeight()));
         swapMatch.visible = match.visible;
@@ -1107,14 +1114,6 @@ final class ToolInspector extends Widget {
         solidSelection.layout(x, top, w, toolsVisible && shaping, !placing && shaping, selectAction);
     }
 
-    private Rect slider(int y) {
-        return new Rect(bounds.x + 62, y, bounds.width - 62, 25);
-    }
-
-    private void row(Button[] buttons, boolean visible, int y) {
-        Theme.row(buttons, bounds, y, 0, visible);
-    }
-
     @Override
     protected void draw(Paint paint, Input input) {
         Rect area = bounds;
@@ -1137,45 +1136,12 @@ final class ToolInspector extends Widget {
                         Align.LEFT);
                 }
             }
-            case PAINT -> {
-                drawSlider(paint, "Size", brushSize);
-            }
-            case SMOOTH -> {
-                drawSlider(paint, "Passes", smoothPasses);
-                drawSlider(paint, "Size", brushSize);
-            }
-            case SCULPT -> {
-                drawSlider(paint, "Size", brushSize);
-                if (terraceStep.visible) drawSlider(paint, "Step", terraceStep);
-                if (sculptStrength.visible) drawSlider(paint, switch (state.sculptMode) {
-                    case TALUS -> "Layers";
-                    case RIVERBED -> "Depth";
-                    default -> "Height";
-                }, sculptStrength);
-                if (sculptTaper.visible) drawSlider(paint, "Taper", sculptTaper);
-                if (falloffs[0].visible) paint.label(
-                    "Falloff",
-                    new Rect(bounds.x, falloffs[0].bounds.y, 56, 25),
-                    Theme.MUTED,
-                    Face.SMALL,
-                    Align.LEFT);
-            }
-            case DEFORM -> {
-                if (formulaBrushHeight() > 0) drawSlider(paint, "Size", brushSize);
-            }
+            case PAINT, SMOOTH, SCULPT, DEFORM -> brush.draw(paint);
             case CLIPBOARD -> {
                 if (!placing()) drawClipboard(paint, area.x, area.width, top);
             }
             default -> {}
         }
-    }
-
-    private void drawSlider(Paint paint, String label, Widget slider) {
-        paint.label(label, new Rect(bounds.x, slider.bounds.y, 60, 25), Theme.MUTED, Face.SMALL, Align.LEFT);
-        int y = slider.bounds.y + 12;
-        if (slider == brushSize) brushProfile.drawSize(paint, state, bounds.x + 46, y);
-        if (slider == sculptStrength && state.sculptMode.usesFalloff())
-            brushProfile.drawFalloff(paint, state, bounds.x + 58, y);
     }
 
     private void drawSelection(Paint paint, int x, int w, int top) {

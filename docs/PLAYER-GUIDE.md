@@ -90,7 +90,7 @@ If a saved wall revision conflicts with a hand-cut opening, **Replace matching t
 
 **Recolor a façade.** Choose **Recolor** and right-click a wall to pick its group. Click its texture to browse replacements. Try **Mix** for a weathered wall or **Gradient** for a transition along an axis. Use **Limit area** to change only the lower floors. Choose **Lock** on a group to keep its current output through palette changes, generation and **Reset all**. The status shows how many groups are locked. **Unlock** lets you change the output again. Use **Exclude** to leave the original blocks alone. Return to **After** before applying.
 
-**Hollow Existing** keeps a shell along exposed faces. Set the thickness and choose air for an empty interior. Check thin walls and openings before confirming.
+**Hollow Existing** keeps a shell along exposed faces. If you type a thickness, press **Enter** to accept it or **Esc** to discard it. Clicking the action while typing discards the draft without changing the world. Check thin walls and openings, then choose **Air → Clear interior** for an empty room.
 
 For a weathered wall, mix clean blocks first and stained blocks later. Choose **Damp**, adjust **Height** and **Strength**, then reseed to vary the pattern near the ground. Save the mix to reuse it.
 
@@ -193,7 +193,7 @@ At a shoreline, **Raise** and **Flatten** can build up the ground beneath water.
 
 **Sculpt & Raise** starts at size 10 and remembers its width separately from the other brushes. Switch to a narrow Paint brush and back to resume sculpting at the previous width.
 
-**Build or carve a sphere.** In **Sculpt & Raise**, choose **Sphere brush · Material / Air**. You can also search for **Sphere brush**. This switches to **Paint** with **Fill volume** on. Size is the width in blocks. A one-block brush starts at five blocks when you choose the shortcut. Aim at a block to center the sphere there. Choose a material to replace the volume, including empty cells, or search for **Air** (`minecraft:air`) to carve. Volume strokes skip bedrock and block entities. Turn off **Fill volume** for ordinary surface painting. Air also works as an explicit Fill or Replace output. Check the removal preview before applying. Undo restores one stroke or edit at a time.
+**Build or carve a sphere.** In **Sculpt & Raise**, choose **Sphere brush · Material / Air**. You can also search for **Sphere brush**. This switches to **Paint** with **Fill volume** on. The shortcut uses Paint’s saved width and increases a one-block brush to five blocks. Aim at a block to center the sphere there. Choose a material to replace the volume, including empty cells, or search for **Air** (`minecraft:air`) to carve. Volume strokes skip bedrock and block entities. Turn off **Fill volume** for ordinary surface painting. Air also works as an explicit Fill or Replace output. Check the removal preview before applying. Undo restores one stroke or edit at a time.
 
 1. In **Sculpt & Raise**, use **Lower** for the valley floor and **Raise** along the banks. Try **Soft** falloff with **Taper** at 35% for a broad, level center. At 100% the strength fades across the whole radius. **Flat** uses full strength throughout. Use **Terrace** for stepped slopes or **Riverbed** for a channel.
 2. Run **Smooth Brush** across sharp transitions. **Erode** favors cutting back protrusions. **Build up** favors filling gaps. Check both sides of narrow ridges.

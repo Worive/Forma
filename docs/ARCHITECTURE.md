@@ -19,6 +19,20 @@
 
 `WorkspaceDocks` handles panel drags and resizing. `WorkspaceLayout` fits the preferred geometry to the available viewport without overwriting it. Slot 0 holds the current layout on close. Slots 1–3 hold explicit saves and survive a layout reset. `MaterialShelf` and the picker share `PaletteGrid`. Group headers expand registry IDs. Only individual variants can be applied.
 
+## Inspector rows
+
+Create an [InspectorForm](../src/main/java/com/worive/forma/client/ui/workspace/InspectorForm.java) once per inspector. Add each control to its parent once, in the intended Tab order. Declare rows in visual order using those same controls. For example, [HollowInspector](../src/main/java/com/worive/forma/client/ui/workspace/HollowInspector.java) binds its inputs in the constructor.
+
+```java
+form.row("Shell (blocks)", thickness);
+form.choice("Interior", interior("Air", true), interior("Block", false));
+form.note("Can replace chests and signs");
+```
+
+Append `.when(predicate)` to a row to hide its controls and reclaim its space. Use `.decorate((paint, label) -> ...)` for a graphic beside the label. Keep predicates and drawing free of edits. Read `form.height(width)` for measurement, call `form.layout(x, y, width, shown)` to position the children and get the occupied height, then use `form.draw(paint)` for labels. The workspace calls `Input.reconcileLayout()` after the whole tree is laid out.
+
+Test the new row through `Input` at narrow and wide widths. Check label commands with `LabelPaint`, compare the last control with the measured height, and hide the row during an edit. Verify Tab skips it and a late release cannot run its action. Include `input.inspect()` in a failed assertion to see paths, bounds, effective clips and input ownership. See [the testing guide](TESTING.md) for client checks.
+
 ## Viewport integration
 
 [EditorScreen](../src/main/java/com/worive/forma/client/EditorScreen.java) routes each gesture to one owner. `ViewportTools` handles targeting and confirmation. `ViewportTransform` handles gizmo drags. Keep UI, framebuffer and world coordinates distinct. Check picking after resize or scale changes. See [visual language](VISUAL-LANGUAGE.md).

@@ -13,6 +13,7 @@ public final class Input {
     private Widget popup;
     private Widget focus;
     private Widget beforePopup;
+    private Widget focusAtPress;
     private Widget capture;
     private int captureButton;
     private int x = -1;
@@ -95,13 +96,18 @@ public final class Input {
     public boolean closePopup() {
         if (popup == null) return false;
         popup = null;
-        focus(beforePopup);
+        focus(beforePopup != null && root.contains(beforePopup, root.bounds) ? beforePopup : null);
         beforePopup = null;
         return true;
     }
 
     private Widget hit(int atX, int atY) {
         return clickable().hit(root.bounds, atX, atY);
+    }
+
+    /** True only while dispatching the press that moved focus away from this widget. */
+    public boolean blurredByPress(Widget widget) {
+        return widget != null && focusAtPress == widget && focus != widget;
     }
 
     public boolean down(int atX, int atY, int button) {
@@ -114,18 +120,20 @@ public final class Input {
         if (capture != null) return true;
         Widget target = hit(x, y);
         if (target == null && closePopup()) return true;
-        if (button == 0) focus(target != null && target.focusable() ? target : null);
-        if (target == null) return false;
-        pressX = x;
-        pressY = y;
-        controlClick = control;
+        focusAtPress = focus;
         try {
+            if (button == 0) focus(target != null && target.focusable() ? target : null);
+            if (target == null) return false;
+            pressX = x;
+            pressY = y;
+            controlClick = control;
             if (target.down(this, x, y, button)) {
                 capture = target;
                 captureButton = button;
             }
         } finally {
             controlClick = false;
+            focusAtPress = null;
         }
         return true;
     }
@@ -285,6 +293,39 @@ public final class Input {
     public String tooltip() {
         Widget target = hit(x, y);
         return target != null && capture == null && drag == null ? target.tooltip(x, y) : "";
+    }
+
+    /** On-demand failure context for tests and development. Paths use child indices in the retained tree. */
+    public String inspect() {
+        StringBuilder out = new StringBuilder();
+        Widget hover = hit(x, y);
+        inspect(out, "root", root, root.bounds, hover);
+        if (popup != null) inspect(out, "popup", popup, root.bounds, hover);
+        return out.toString();
+    }
+
+    private void inspect(StringBuilder out, String path, Widget widget, Rect clip, Widget hover) {
+        if (!widget.visible) return;
+        Rect area = clip.intersect(widget.bounds);
+        out.append(path)
+            .append(' ')
+            .append(
+                widget.getClass()
+                    .getSimpleName());
+        out.append(" bounds=")
+            .append(box(widget.bounds))
+            .append(" clip=")
+            .append(box(area));
+        if (widget == focus) out.append(" focus");
+        if (widget == hover) out.append(" hover");
+        if (widget == capture) out.append(" capture");
+        out.append('\n');
+        for (int i = 0; i < widget.children.size(); i++)
+            inspect(out, path + "/" + i, widget.children.get(i), area, hover);
+    }
+
+    private static String box(Rect area) {
+        return area.x + "," + area.y + " " + area.width + "x" + area.height;
     }
 
     public void draw(Paint paint) {

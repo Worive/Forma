@@ -35,7 +35,7 @@ Switch tools to pause a **Paste & Schematics** preview. Return with the same cli
 
 ## Materials and previews
 
-In **Sculpt & Raise**, choose **Sphere brush · Material / Air** to switch to volume painting. Choose **Air** to carve. In **Paint**, turn off **Fill volume** to return to surface painting.
+In **Sculpt & Raise**, choose **Sphere brush · Material / Air** to switch to volume painting. Check Paint’s saved size before stamping. The shortcut increases a one-block brush to five blocks. Choose **Air** to carve. In **Paint**, turn off **Fill volume** to return to surface painting.
 
 In **Paint → Sets**, **Save selection** stores the selected variants and proportions without switching outputs. In [schematic review](PLAYER-GUIDE.md#schematics), choose **Copy list** for a rebuild report.
 

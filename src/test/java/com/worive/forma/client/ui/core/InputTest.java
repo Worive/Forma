@@ -24,6 +24,9 @@ public class InputTest {
         input.down(45, 25, 0);
         assertTrue(input.focused(slider));
         assertTrue(input.hasCapture());
+        assertTrue(
+            input.inspect()
+                .contains("root/0/0 Probe bounds=40,20 30x20 clip=40,20 10x20 focus hover capture"));
         input.move(99, 99);
         input.up(99, 99, 1);
         assertTrue(input.hasCapture());

@@ -68,9 +68,14 @@ public final class Theme {
     }
 
     public static Rect property(Rect area, int y, int label, int column, int count) {
-        int span = area.width - label + GAP;
+        return cell(area.x + label, y, area.width - label, CONTROL_HEIGHT, GAP, column, count);
+    }
+
+    /** Distribute rounding across the row so the final cell ends at the right edge. */
+    public static Rect cell(int x, int y, int width, int height, int gap, int column, int count) {
+        int span = width + gap;
         int left = span * column / count;
-        return new Rect(area.x + label + left, y, span * (column + 1) / count - left - GAP, CONTROL_HEIGHT);
+        return new Rect(x + left, y, span * (column + 1) / count - left - gap, height);
     }
 
     public static void focus(Paint paint, Rect bounds) {

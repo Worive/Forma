@@ -8,13 +8,11 @@ import com.worive.forma.client.editor.EditorState;
 import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Paint;
-import com.worive.forma.client.ui.core.Paint.Align;
 import com.worive.forma.client.ui.core.Paint.Face;
 import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
 import com.worive.forma.client.ui.widget.Icon;
-import com.worive.forma.client.ui.widget.Theme;
 import com.worive.forma.common.api.BuildRequest.Hollow;
 import com.worive.forma.common.core.Cuboid;
 
@@ -24,10 +22,8 @@ final class HollowInspector extends Widget {
     private final BuildActions builds;
     private final NumberFormat numbers;
     private final NumberSlider thickness;
-    private final Button air;
-    private final Button material;
+    private final InspectorForm form = new InspectorForm();
     private final Button hollow;
-    private boolean editingThickness;
 
     HollowInspector(EditorState state, BuildActions builds, Supplier<String> placementStatus, NumberFormat numbers,
         Widget actions) {
@@ -37,13 +33,16 @@ final class HollowInspector extends Widget {
         thickness = add(
             new NumberSlider(Hollow.MAX_THICKNESS, () -> state.shellThickness, value -> state.shellThickness = value));
         thickness.help = "Keep this many layers along every exposed face";
-        air = interior("Air", true);
-        material = interior("Block", false);
+        form.row("Shell (blocks)", thickness);
+        form.choice("Interior", interior("Air", true), interior("Block", false));
+        form.note("Can replace chests and signs");
+
         hollow = actions.add(new Button("", Icon.HOLLOW, builds::hollow));
         hollow.label = () -> state.hollowWithAir ? "Clear interior" : "Fill interior";
         hollow.primary = true;
         hollow.centerLabel = true;
-        hollow.enabled = () -> !editingThickness && builds.canHollow()
+        hollow.enabled = () -> !thickness.editing() && !thickness.dismissingEdit()
+            && builds.canHollow()
             && placementStatus.get()
                 .isEmpty();
         hollow.disabledHelp = () -> {
@@ -61,8 +60,8 @@ final class HollowInspector extends Widget {
         return button;
     }
 
-    int contentHeight() {
-        return 90;
+    int contentHeight(int width) {
+        return form.height(width);
     }
 
     boolean apply() {
@@ -71,35 +70,18 @@ final class HollowInspector extends Widget {
 
     void layout(int x, int y, int width, boolean shown, boolean active, Rect actions) {
         visible = shown;
-        bounds = new Rect(x, y, width, contentHeight());
-        int left = x + 96;
-        int controls = width - 96;
-        int half = (controls - 4) / 2;
-        thickness.bounds = new Rect(left, y, controls, 26);
-        air.bounds = new Rect(left, y + 34, half, 26);
-        material.bounds = new Rect(left + half + 4, y + 34, controls - half - 4, 26);
-        // Typing into a NumberSlider commits on Enter. Don't apply the previous thickness on blur.
-        editingThickness = shown && thickness.editing();
+        bounds = new Rect(x, y, width, form.layout(x, y, width, shown));
         hollow.bounds = actions;
         hollow.visible = active;
     }
 
     @Override
     protected void draw(Paint paint, Input input) {
-        int x = bounds.x;
-        int y = bounds.y;
-        paint.label("Shell (blocks)", new Rect(x, y, 92, 26), Theme.MUTED, Face.BODY, Align.LEFT);
-        paint.label("Interior", new Rect(x, y + 34, 92, 26), Theme.MUTED, Face.BODY, Align.LEFT);
-        paint.label(
-            "Can replace chests and signs",
-            new Rect(x, y + 66, bounds.width, 22),
-            Theme.MUTED,
-            Face.SMALL,
-            Align.LEFT);
+        form.draw(paint);
     }
 
     String actionStatus() {
-        if (editingThickness) return "Type 1–" + Hollow.MAX_THICKNESS + " blocks and press Enter";
+        if (thickness.editing()) return "Type 1–" + Hollow.MAX_THICKNESS + " blocks and press Enter";
         long selected = state.selection.count();
         if (selected == 0) return "Select a region to hollow";
         long interior = builds.hollowInteriorCount();

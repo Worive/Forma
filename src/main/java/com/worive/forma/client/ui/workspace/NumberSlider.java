@@ -93,7 +93,12 @@ class NumberSlider extends Slider {
         return visible && exact != null && exact.visible;
     }
 
+    boolean dismissingEdit() {
+        return exact != null && input.blurredByPress(exact);
+    }
+
     void layout(Rect area, boolean shown) {
+        if (exact != null) exact.bounds = area;
         bounds = area;
         visible = shown;
     }

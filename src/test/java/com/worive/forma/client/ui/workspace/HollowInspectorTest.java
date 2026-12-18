@@ -17,6 +17,7 @@ import com.worive.forma.client.editor.Material;
 import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Rect;
+import com.worive.forma.client.ui.core.UiKey;
 import com.worive.forma.client.ui.core.Widget;
 import com.worive.forma.client.ui.widget.Button;
 import com.worive.forma.common.api.BuildBackend;
@@ -34,6 +35,7 @@ public class HollowInspectorTest {
     private final HollowInspector inspector;
     private final Button apply;
     private BuildRequest submitted;
+    private int submissions;
 
     public HollowInspectorTest() {
         state.tool = Tool.HOLLOW;
@@ -52,6 +54,7 @@ public class HollowInspectorTest {
 
             @Override
             public boolean submit(BuildRequest request, Consumer<BuildResult> complete, Runnable failed) {
+                submissions++;
                 submitted = request;
                 return false;
             }
@@ -68,6 +71,96 @@ public class HollowInspectorTest {
 
     private void layout() {
         inspector.layout(0, 0, 226, true, true, shelf);
+    }
+
+    @Test
+    public void aPressBetweenLayoutsOnlyDismissesTheUnfinishedEdit() {
+        state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), new BlockPos(8, 8, 8)), false);
+        input.down(186, 12, 0);
+        input.up(186, 12, 0);
+        input.key(UiKey.OTHER, '2', false, false);
+        input.down(100, 130, 0);
+        layout();
+        input.up(100, 130, 0);
+        assertEquals(0, submissions);
+        assertEquals(1, state.shellThickness);
+        assertFalse(input.hasFocus());
+        assertTrue(inspector.apply());
+        assertEquals(1, submissions);
+    }
+
+    @Test
+    public void labelsAndChoicesKeepTheirColumnsAtBothWidths() {
+        for (int width : new int[] { 226, 387 }) {
+            root.bounds = new Rect(0, 0, width, 150);
+            inspector.layout(0, 0, width, true, true, shelf);
+            LabelPaint paint = new LabelPaint();
+            input.draw(paint);
+            assertEquals(90, inspector.contentHeight(width));
+            assertEquals(92, paint.labels.get("Shell (blocks)").width);
+            assertEquals(34, paint.labels.get("Interior").y);
+            Rect warning = paint.labels.get("Can replace chests and signs");
+            assertEquals(66, warning.y);
+            assertEquals(width, warning.width);
+            var children = inspector.childrenView();
+            assertEquals(96, children.get(0).bounds.x);
+            assertEquals((width - 100) / 2, children.get(1).bounds.width);
+            assertEquals(width, children.get(2).bounds.right());
+            assertEquals(shelf, apply.bounds);
+        }
+    }
+
+    @Test
+    public void keyboardEditCommitsOnceBeforeExplicitApply() {
+        state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), new BlockPos(8, 8, 8)), false);
+        input.down(186, 12, 0);
+        input.up(186, 12, 0);
+        for (char c : "1+2".toCharArray()) input.key(UiKey.OTHER, c, false, false);
+        layout();
+        assertFalse(inspector.apply());
+        input.key(UiKey.ENTER, '\r', false, false);
+        assertEquals(3, state.shellThickness);
+        assertNull(submitted);
+        layout();
+        input.down(100, 130, 0);
+        layout();
+        input.up(100, 130, 0);
+        assertEquals(1, submissions);
+        assertEquals(3, ((BuildRequest.Hollow) submitted).thickness());
+    }
+
+    @Test
+    public void invalidDraftSurvivesRelayoutAndTabCancelsWithoutSubmitting() {
+        state.selection.commit(new Cuboid(new BlockPos(0, 0, 0), new BlockPos(8, 8, 8)), false);
+        input.draw(new LabelPaint());
+        input.key(UiKey.TAB, '\0', false, false);
+        input.key(UiKey.TAB, '\0', false, false);
+        input.key(UiKey.ENTER, '\r', false, false);
+        input.key(UiKey.OTHER, '0', false, false);
+        input.key(UiKey.ENTER, '\r', false, false);
+        for (int i = 0; i < 20; i++) {
+            inspector.contentHeight(320);
+            layout();
+            input.reconcileLayout();
+            input.draw(new LabelPaint());
+            assertFalse(inspector.apply());
+        }
+        assertEquals(1, state.shellThickness);
+        assertEquals(0, submissions);
+        input.key(UiKey.TAB, '\0', false, false);
+        assertTrue(
+            input.focused(
+                inspector.childrenView()
+                    .get(1)));
+        assertTrue(apply.enabled.getAsBoolean());
+        input.key(UiKey.TAB, '\0', true, false);
+        input.key(UiKey.ENTER, '\r', false, false);
+        input.key(UiKey.OTHER, '2', false, false);
+        input.key(UiKey.ENTER, '\r', false, false);
+        assertEquals(0, submissions);
+        assertTrue(inspector.apply());
+        assertEquals(1, submissions);
+        assertEquals(2, ((BuildRequest.Hollow) submitted).thickness());
     }
 
     @Test

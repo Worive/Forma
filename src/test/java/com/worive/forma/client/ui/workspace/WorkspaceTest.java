@@ -29,6 +29,7 @@ import com.worive.forma.client.editor.SchematicImport;
 import com.worive.forma.client.editor.Tool;
 import com.worive.forma.client.editor.ToolPreferences;
 import com.worive.forma.client.editor.ToolPreferences.ViewportPart;
+import com.worive.forma.client.ui.core.Input;
 import com.worive.forma.client.ui.core.Rect;
 import com.worive.forma.client.ui.core.TextEdit;
 import com.worive.forma.client.ui.core.UiKey;
@@ -50,6 +51,7 @@ import com.worive.forma.common.core.BlockTransform;
 import com.worive.forma.common.core.BlockVariant;
 import com.worive.forma.common.core.Cuboid;
 import com.worive.forma.common.core.Navigation;
+import com.worive.forma.common.core.Terrain;
 
 public class WorkspaceTest {
 
@@ -539,7 +541,7 @@ public class WorkspaceTest {
             Rect screen = editor.input.screen();
             editor.layout(screen.width, screen.height);
         }
-        throw new AssertionError("Control missing from Tab order");
+        throw new AssertionError("Control missing from Tab order\n" + editor.input.inspect());
     }
 
     @Test
@@ -2733,6 +2735,200 @@ public class WorkspaceTest {
         assertEquals(5.75, state.cameraSpeed(), 0);
     }
 
+    private ToolInspector sculptInspector() {
+        workspace.selectTool(Tool.SCULPT);
+        workspace.layout(1280, 720);
+        List<ToolInspector> found = new ArrayList<>();
+        controls(workspace, widget -> {
+            if (widget instanceof ToolInspector inspector) found.add(inspector);
+            return false;
+        });
+        return found.get(0);
+    }
+
+    private static int layoutInspector(ToolInspector inspector, int width) {
+        int height = inspector.bodyHeight(width, 500);
+        Rect area = new Rect(10, 20, width, height);
+        inspector.layout(area, true, area, Rect.EMPTY, false, false);
+        return height;
+    }
+
+    @Test
+    public void sculptGridAndConditionalRowsFitTheirMeasuredHeight() {
+        ToolInspector inspector = sculptInspector();
+        Input input = new Input(inspector);
+        for (int width : new int[] { 226, 315, 316, 317, 387 }) {
+            int grid = width < 316 ? 97 : 73;
+            for (Terrain.Mode mode : Terrain.Mode.values()) {
+                if (mode == Terrain.Mode.SMOOTH) continue;
+                state.sculptMode = mode;
+                for (Terrain.Falloff curve : List.of(Terrain.Falloff.SOFT, Terrain.Falloff.FLAT)) {
+                    state.sculptFalloff = curve;
+                    int height = layoutInspector(inspector, width);
+                    int rows = switch (mode) {
+                        case GRAVITY, NATURALIZE -> 3;
+                        case FLATTEN -> 4;
+                        case TERRACE, TALUS -> 5;
+                        default -> curve == Terrain.Falloff.FLAT ? 6 : 7;
+                    };
+                    assertEquals(mode.label, grid + rows * 30, height);
+                    LabelPaint paint = new LabelPaint();
+                    input.draw(paint);
+                    assertEquals(20 + grid, paint.labels.get("Size").y);
+                    assertEquals(mode.usesFalloff(), paint.labels.containsKey("Falloff"));
+                    assertEquals(state.usesSculptTaper(), paint.labels.containsKey("Taper"));
+                    assertEquals(mode == Terrain.Mode.TERRACE, paint.labels.containsKey("Step"));
+                    List<Rect> occupied = new ArrayList<>();
+                    for (Widget child : inspector.childrenView()) {
+                        if (!child.visible || !(child instanceof Button || child instanceof Slider)) continue;
+                        Rect area = child.bounds;
+                        assertTrue(area.x >= 10 && area.right() <= 10 + width);
+                        assertTrue(area.y >= 20 && area.bottom() <= 20 + height);
+                        for (Rect other : occupied) {
+                            Rect overlap = area.intersect(other);
+                            assertTrue(mode.label, overlap.width == 0 || overlap.height == 0);
+                        }
+                        occupied.add(area);
+                        if (label("Terrace").test(child)) assertEquals(width < 316 ? 44 : 20, area.y);
+                        if (label("Sphere brush · Material / Air").test(child))
+                            assertEquals(height + 15, area.bottom());
+                    }
+                    assertEquals(
+                        20 + height - 5,
+                        occupied.stream()
+                            .mapToInt(Rect::bottom)
+                            .max()
+                            .getAsInt());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void sculptDraftTracksItsSliderAcrossTheBreakpointAndDisappearsWithTheRow() {
+        ToolInspector inspector = sculptInspector();
+        Input input = new Input(inspector);
+        state.sculptMode = Terrain.Mode.RAISE;
+        state.sculptFalloff = Terrain.Falloff.SOFT;
+        layoutInspector(inspector, 315);
+        List<Widget> original = new ArrayList<>(inspector.childrenView());
+        int before = state.sculptStrength;
+        input.down(270, 20 + 97 + 90 + 10, 0, true);
+        input.up(270, 217, 0);
+        Widget draft = input.focusedWidget();
+        assertTrue(inspector.editingText());
+        input.key(UiKey.OTHER, '4', false, false);
+        for (int i = 0; i < 30; i++) {
+            int width = i % 2 == 0 ? 317 : 226;
+            layoutInspector(inspector, width);
+            input.reconcileLayout();
+            assertSame(draft, input.focusedWidget());
+            assertEquals(10 + width, draft.bounds.right());
+            assertEquals(20 + (width >= 316 ? 73 : 97) + 90, draft.bounds.y);
+            inspector.bodyHeight(316, 500);
+            input.draw(new LabelPaint());
+            assertSame(draft, input.focusedWidget());
+            assertEquals(before, state.sculptStrength);
+            assertEquals(original, inspector.childrenView());
+        }
+        input.key(UiKey.ENTER, '\r', false, false);
+        assertEquals(4, state.sculptStrength);
+        input.down(200, 217, 0, true);
+        input.up(200, 217, 0);
+        assertSame(draft, input.focusedWidget());
+        input.key(UiKey.OTHER, '2', false, false);
+        state.sculptMode = Terrain.Mode.TERRACE;
+        layoutInspector(inspector, 316);
+        input.reconcileLayout();
+        assertFalse(input.hasFocus());
+        assertFalse(input.key(UiKey.ENTER, '\r', false, false));
+        assertEquals(4, state.sculptStrength);
+        assertFalse(inspector.editingText());
+    }
+
+    @Test
+    public void aCapturedTaperSurvivesResizeButCannotDragAfterFlatOrPointerRelease() {
+        ToolInspector inspector = sculptInspector();
+        Input input = new Input(inspector);
+        state.sculptMode = Terrain.Mode.RAISE;
+        state.sculptFalloff = Terrain.Falloff.SOFT;
+        layoutInspector(inspector, 315);
+        input.down(110, 20 + 97 + 150 + 10, 0);
+        assertTrue(input.hasCapture());
+        layoutInspector(inspector, 316);
+        input.reconcileLayout();
+        assertTrue(input.hasCapture());
+        input.move(140, 250);
+        int taper = state.sculptTaper;
+        state.sculptFalloff = Terrain.Falloff.FLAT;
+        layoutInspector(inspector, 316);
+        input.reconcileLayout();
+        assertFalse(input.hasCapture());
+        input.up(500, 300, 0);
+        assertEquals(taper, state.sculptTaper);
+        state.sculptFalloff = Terrain.Falloff.SOFT;
+        layoutInspector(inspector, 316);
+        input.down(110, 253, 0);
+        assertTrue(input.hasCapture());
+        input.releasePointer();
+        int released = state.sculptTaper;
+        input.up(500, 300, 0);
+        assertEquals(released, state.sculptTaper);
+        assertFalse(input.hasCapture());
+    }
+
+    @Test
+    public void dismissingAPopupAfterAModeChangeDoesNotRestoreAHiddenSlider() {
+        ToolInspector inspector = sculptInspector();
+        Input input = new Input(inspector);
+        state.sculptMode = Terrain.Mode.RAISE;
+        layoutInspector(inspector, 316);
+        input.down(110, 193, 0);
+        input.up(110, 193, 0);
+        assertTrue(input.hasFocus());
+        int strength = state.sculptStrength;
+        Widget popup = new Widget();
+        popup.bounds = new Rect(10, 20, 40, 30);
+        input.openPopup(popup);
+        state.sculptMode = Terrain.Mode.FLATTEN;
+        layoutInspector(inspector, 316);
+        input.reconcileLayout();
+        assertTrue(input.down(140, 120, 0));
+        input.up(140, 120, 0);
+        assertFalse(input.popupOpen());
+        assertFalse(input.key(UiKey.RIGHT, '\0', false, false));
+        assertEquals(strength, state.sculptStrength);
+    }
+
+    @Test
+    public void sculptScrollClipsControlsAndToolSwitchCancelsCapturedButton() {
+        WorkspaceLayout saved = new WorkspaceLayout(7);
+        saved.heights[1] = 125;
+        Workspace editor = withLayout(saved);
+        editor.selectTool(Tool.SCULPT);
+        editor.layout(1280, 720);
+        Rect raise = controls(editor, label("Raise")).get(0);
+        editor.scroll(raise.x, raise.y, -2);
+        editor.layout(1280, 720);
+        assertTrue(controls(editor, label("Raise")).isEmpty());
+        tabTo(editor, label("Gravity"), false);
+        editor.layout(1280, 720);
+        assertEquals(22, controls(editor, label("Gravity")).get(0).height);
+        editor.input.key(UiKey.ENTER, '\r', false, false);
+        editor.layout(1280, 720);
+        assertEquals(Terrain.Mode.GRAVITY, state.sculptMode);
+        editor.selectTool(Tool.SCULPT);
+        editor.layout(1280, 720);
+        editor.input.down(raise.x + 5, raise.y + 5, 0);
+        assertTrue(editor.input.hasCapture());
+        editor.selectTool(Tool.HOLLOW);
+        editor.layout(1280, 720);
+        assertFalse(editor.input.hasCapture());
+        editor.input.up(raise.x + 5, raise.y + 5, 0);
+        assertEquals(Terrain.Mode.GRAVITY, state.sculptMode);
+        assertEquals(EditorState.Stroke.IDLE, state.stroke);
+    }
+
     @Test
     public void sculptKeepsTheFootprintAndFilterInPlaceAndHidesUnusedSettings() {
         workspace.selectTool(Tool.SCULPT);
@@ -2770,6 +2966,19 @@ public class WorkspaceTest {
         clickControl(workspace, label("Add output block"), 0);
         assertTrue(workspace.input.popupOpen());
         assertEquals(Tool.PAINT, state.tool);
+    }
+
+    @Test
+    public void formulaBrushFootprintsHaveTheirFullHitArea() {
+        workspace.selectTool(Tool.DEFORM);
+        workspace.layout(1280, 900);
+        clickControl(workspace, label("Brush"), 0);
+        workspace.layout(1280, 900);
+        Rect sphere = controls(workspace, label("Sphere")).get(0);
+        assertEquals(Theme.CONTROL_HEIGHT, sphere.height);
+        workspace.input.down(sphere.x + 5, sphere.bottom() - 1, 0);
+        workspace.input.up(sphere.x + 5, sphere.bottom() - 1, 0);
+        assertEquals("Sphere", state.brushFootprint.label);
     }
 
     @Test
